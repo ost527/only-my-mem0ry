@@ -25,6 +25,9 @@ LLM도, API 키도, 클라우드도 — 그리고 켜고 끄는 스위치도 없
   프로세스를 공유합니다 — 단일 Chroma writer, 중복 서버 없음, 좀비 없음.
 - 📌 **상시(always-on) 코어 메모리.** 절대 잊으면 안 되는 핵심 몇 개를 고정(pin)하면
   파일로 미러링되어 룰 파일이 매 세션 로드합니다 — 검색 없이 항상 컨텍스트에 있습니다.
+- 🔎 **Recall v2.** 한영 교차 검색, 프로젝트 별칭(옛 이름·옛 태그), 토큰 예산 회상
+  (`recall_context`) + 구조화 출력, 기억 계층·유효시간(`as_of`), 승인형 기억 정리 제안, 로컬 관계
+  기억, 명시적 피드백. 자세한 사용법·측정·적용/롤백: **[docs/recall-v2.ko.md](docs/recall-v2.ko.md)**
 
 ---
 
@@ -113,6 +116,13 @@ MEM0_MCP_PORT=8800 MEM0_IDLE_TIMEOUT=900 ./install.sh
 | `list_memories(user_id?, since?, until?)` | 저장된 모든 것을 나열(선택적으로 생성일 범위 안에서); ID + 📌/`[type]`/«provenance»/`(conf:…)`/`#tags` 표시. |
 | `pin_memory(id)` | 메모리를 상시 **코어**로 고정(룰 파일이 매 세션 로드하는 파일로 미러링). `MEM0_CORE_BUDGET`로 제한. |
 | `unpin_memory(id)` | 코어에서 해제; 메모리는 그대로 저장·검색됨. |
+| `recall_context(query, project?, token_budget?, as_of?, layer?, …)` | **권장 회상 경로.** 실제로 관련된 기억만, 토큰 예산 안에서 핵심 문장 위주로 반환(없으면 `no_answer`). 별칭·한영 교차 포함. structuredContent + 텍스트. |
+| `get_memories(ids)` | id로 원문 전체 + 메타 조회(사용자 범위). |
+| `memory_feedback(memory_id, signal, query?, project?, …)` | useful/irrelevant/wrong/outdated/correction/withdraw — 순위에 제한적으로 반영. |
+| `set_validity(id, valid_from?, valid_to?)` / `set_memory_layer(id, layer?)` | 사실의 유효기간 / 기억 계층(semantic·episodic·procedural·working). |
+| `project_aliases(project?, aliases?, shared_tags?, remove?)` | 프로젝트 옛 이름·태그 별칭과 공유 태그 관리(원본 재태깅 없음). |
+| `propose_consolidation()` / `review_consolidation(id, approve\|reject\|revert)` | 정리 **제안**(변경 없음) → 명시적 승인/거절/되돌리기. |
+| `add_relation` / `explore_relations` / `remove_relation` | 근거 기억이 붙은 개체 관계 기록·다단계 탐색. |
 
 **프롬프트 & 리소스** (지원하는 클라이언트에서 노출) — 에이전트가 검색을 *기억해서*
 호출할 필요 없이 회상을 저마찰로 만들어 줍니다:
@@ -457,6 +467,11 @@ Chroma writer는 정확히 하나뿐입니다.
 | `MEM0_CONFLICT_LOW` | `0.80` | 충돌 의심 코사인 대역의 하한(상한은 `MEM0_DUP_THRESHOLD`) |
 | `MEM0_RECENCY_BIAS` | `0` | 융합 랭킹 위의 선택적 최근성 동점 처리 가중치; `0`=끔(값 `<1`은 근접 동점만 깸; 올리기 전 측정) |
 | `MEM0_CONFIDENCE_BIAS` | `0` | 선택적 신뢰도 동점 처리 가중치; `0`=끔 |
+| `MEM0_RECALL_PIPELINE` | `v2` | `legacy`면 검색이 v2 이전 경로 그대로(즉시 롤백) |
+| `MEM0_RECALL_BUDGET` | `1200` | `recall_context` 기본 토큰 예산(추정) |
+| `MEM0_RERANKER` | (끔) | `bge-m3` = 선택형 로컬 다국어 reranker |
+| `MEM0_TELEMETRY` | `False` | mem0 익명 telemetry — 명시적으로 켜지 않으면 끔 |
+| 그 외 | | [docs/recall-v2.ko.md §4](docs/recall-v2.ko.md#4-설정-기본값) |
 | `MEM0_MCP_PORT` | `8765` | 백엔드 HTTP 포트(proxy와 일치해야 함) |
 
 **프록시** (`server/mem0_proxy.py`; MCP config의 `env` 블록으로 설정):

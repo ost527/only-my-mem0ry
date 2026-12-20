@@ -15,6 +15,7 @@ PORT="${MEM0_MCP_PORT:-8765}"
 IDLE="${MEM0_IDLE_TIMEOUT:-600}"
 EMBEDDER_MODEL="${MEM0_EMBEDDER_MODEL:-intfloat/multilingual-e5-small}"
 EMBEDDER_DIMS="${MEM0_EMBEDDER_DIMS:-384}"
+MAX_FILES="${MEM0_MAX_FILES:-8192}"
 LA="$HOME/Library/LaunchAgents"
 SERVER_LABEL="com.only-my-mem0ry.server"
 
@@ -24,6 +25,7 @@ echo "    mode:        direct store (no LLM); agent-driven memory"
 echo "    port:        $PORT"
 echo "    idle-exit:   ${IDLE}s"
 echo "    embedder:    $EMBEDDER_MODEL (${EMBEDDER_DIMS} dims)"
+echo "    max files:   $MAX_FILES (launchd NumberOfFiles soft/hard)"
 
 # ---- prerequisites ----
 command -v python3 >/dev/null || { echo "ERROR: python3 not found (need Python 3.10+)"; exit 1; }
@@ -40,6 +42,10 @@ PYBIN_DIR="$REPO/.venv/bin"
 
 # ---- render + load the on-demand backend launchd agent ----
 echo "==> installing on-demand launchd backend agent..."
+if [ -f "$LA/$SERVER_LABEL.plist" ]; then
+    # keep the previous agent definition (hand edits included) next to the new one
+    cp -p "$LA/$SERVER_LABEL.plist" "$LA/$SERVER_LABEL.plist.bak.$(date +%Y%m%d-%H%M%S)"
+fi
 sed -e "s|__PYTHON__|$PYTHON|g" \
     -e "s|__PYBIN_DIR__|$PYBIN_DIR|g" \
     -e "s|__SERVER_SCRIPT__|$REPO/server/mem0_mcp_server.py|g" \
@@ -47,6 +53,7 @@ sed -e "s|__PYTHON__|$PYTHON|g" \
     -e "s|__IDLE__|$IDLE|g" \
     -e "s|__EMBEDDER_MODEL__|$EMBEDDER_MODEL|g" \
     -e "s|__EMBEDDER_DIMS__|$EMBEDDER_DIMS|g" \
+    -e "s|__MAX_FILES__|$MAX_FILES|g" \
     -e "s|__HOME__|$HOME|g" \
     "$REPO/launchd/$SERVER_LABEL.plist.template" > "$LA/$SERVER_LABEL.plist"
 

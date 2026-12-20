@@ -1,0 +1,67 @@
+====================================================================================================
+Q: nova-recall에서 임베딩 모델은 어떤 걸 비교했지?   (project=nova-recall)
+
+--- before: search_memories(tags='nova-recall')  [pre-v2 pipeline]  1713 chars
+🔍 Results for 'nova-recall에서 임베딩 모델은 어떤 걸 비교했지?' [tags: nova-recall]:
+
+1. [id: 22af6505-0e19-417f-a8e2-425c6d116420] [context] 임시 메모: 지금 nova-recall에서 recall_context 토큰 예산 계산 버그를 고치는 중이다.  #nova-recall
+2. [id: 786a60ac-1d5d-464a-874f-e4f884c099d7] [fact] nova-recall 메모리 타입은 fact, preference, decision 등 13가지이고 사이드카 memory_meta.json에 저장된다.  #nova-recall
+3. [id: 65c61d7f-cbc6-4d7e-ba07-d08530f5d9d0] [fact] nova-recall 백엔드는 10분(MEM0_IDLE_TIMEOUT=600) 동안 요청이 없으면 스스로 종료해서 RAM을 돌려준다.  #nova-recall
+4. [id: c56380c2-2900-4ecc-9e15-88386bea0bd8] [fact] 프로젝트 이름을 recall-mcp에서 nova-recall로 변경했다. 저장소 이름과 launchd 라벨도 nova-recall 기준으로 바꿨다.  #nova-recall
+5. [id: 764e7f9f-2611-4623-9eb7-1b31d0684fb7] [fact] nova-recall 백엔드는 127.0.0.1:8765 에서 HTTP로 뜨고, 클라이언트마다 stdio 프록시가 붙어서 요청을 전달한다.  #nova-recall
+6. [id: 0b232941-10d0-4c8a-aabd-617e5cf77403] [event] 2026-11-20 nova-recall recall benchmark re-run after the hybrid search change: hybrid hit@1 0.81, dense-only hit@1 0.78, Korean-query MRR 0.74, English-query MRR 0.88. Three cross-lingual misses remain (Korean question, English answer). Latency p50 48ms on the laptop. Result file bench/results/2026-11-20.json.  #nova-recall
+7. [id: f2132f6a-9110-4bb3-9ab6-d60d190342b6] [event] 9월 14일 여러 클라이언트가 동시에 붙으면서 nova-recall 백엔드에 'Too many open files' 장애가 났다. 프록시 재시도가 겹치면서 파일 디스크립터가 바닥났다.  #nova-recall
+8. [id: 70c74f78-9960-4fe5-8910-03afd88db6cc] [fact] nova-recall stores its vectors in the Chroma volume named chroma-main under ~/.nova-recall/chroma.  #nova-recall
+9. [id: 76166f6e-a282-4c86-bf91-22f5ec9cc2b2] [decision] After the multi-client fd exhaustion, the nova-recall launchd agent sets SoftResourceLimits/HardResourceLimits NumberOfFiles to 4096.  #nova-recall
+
+--- after: recall_context(project='nova-recall')  1795 chars, no_answer=False
+🧠 Recall 'nova-recall에서 임베딩 모델은 어떤 걸 비교했지?' [project nova-recall (+local-recall-mcp, recall-mcp)] — 3 shown, ~636/1200 tokens (estimate)
+1. [id: 51b69280-0039-4e72-9194-32378a7e21b4] [event·episodic] (2026-05-10) local-recall-mcp embedder benchmark, run on the 31-memory bilingual eval set (Korean + English, 22 labeled queries, identifier-heavy). Candidates: sentence-transformers/all-MiniLM-L6-v2, sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 and intfloat/multilingual-e5-small, all 384 dims. Results: multilingual-e5-small hit@1 0.86 / hit@3 1.00 / MRR 0.92; paraphrase-multilingual-MiniLM-L12-v2 hit@1 0.77 / MRR 0.81; all-MiniLM-L6-v2 hit@1 0.73 / MRR 0.79. The English-only MiniLM missed every Korean paraphrase and both cross-lingual queries. Download sizes: about 470MB for e5-small versus 90MB for MiniLM. Index build took 4.1s for e5 and 2.2s for MiniLM on the laptop CPU. Raw numbers are in eval-2026-05-10.json next to the eval script. Conclusion: e5-small is the only candidate that handles the mixed-language store; re-embed the store before switching.  #local-recall-mcp
+2. [id: 63ef22c1-6ca2-4f2f-bbbd-6b180ef456de] [decision] (2026-05-11) Decision for recall-mcp: switch the default embedder to intfloat/multilingual-e5-small (384 dims) because the store mixes Korean and English; keep all-MiniLM-L6-v2 only as an English-only fallback.  #recall-mcp
+3. [id: 0b232941-10d0-4c8a-aabd-617e5cf77403] [event·episodic] (2026-11-20) 2026-11-20 nova-recall recall benchmark re-run after the hybrid search change: hybrid hit@1 0.81, dense-only hit@1 0.78, Korean-query MRR 0.74, English-query MRR 0.88. Three cross-lingual misses remain (Korean question, English answer). Latency p50 48ms on the laptop. Result file bench/results/2026-11-20.json.  #nova-recall  ↳ relation
+
+====================================================================================================
+Q: harbor-cms 페이지 캐시는 뭘 써?   (project=harbor-cms)
+
+--- before: search_memories(tags='harbor-cms')  [pre-v2 pipeline]  1018 chars
+🔍 Results for 'harbor-cms 페이지 캐시는 뭘 써?' [tags: harbor-cms]:
+
+1. [id: 116a5243-34f9-4087-b489-faed36d26061] [decision] harbor-cms 페이지 캐시는 Memcached에서 Redis로 옮겼고 TTL은 30분이다.  #harbor-cms
+2. [id: e8959b63-a167-468c-bf8b-50221e9c450f] [instruction] harbor-cms 배포는 금요일 오후에는 하지 않는다. 배포 창은 화~목 10:00-16:00이다.  #harbor-cms
+3. [id: bd2d1a6d-7275-4b4a-9984-b72ab4ef09e1] [fact] dockside-cms는 2026년 6월에 harbor-cms로 이름을 바꿨다.  #harbor-cms
+4. [id: f817da00-1c67-459c-8069-a7fec07b8802] [event] 2026-09-03 harbor-cms deploy failed during the 14:00 window. Alembic migration 0042 added an index to the pages table without CONCURRENTLY, which held an exclusive lock for about 6 minutes; editors saw 502s from the gateway and two scheduled posts missed their slot. We rolled back the app, killed the migration, and re-ran it at 23:00 with CREATE INDEX CONCURRENTLY. Follow-ups: lint migrations for blocking DDL in CI, and run schema changes outside the daytime deploy window. Nobody lost data; the rollback took 4 minutes.  #harbor-cms
+
+--- after: recall_context(project='harbor-cms')  861 chars, no_answer=False
+🧠 Recall 'harbor-cms 페이지 캐시는 뭘 써?' [project harbor-cms (+dockside-cms)] — 2 shown, ~289/1200 tokens (estimate)
+1. [id: 116a5243-34f9-4087-b489-faed36d26061] [decision] (2026-07-01) harbor-cms 페이지 캐시는 Memcached에서 Redis로 옮겼고 TTL은 30분이다.  #harbor-cms
+2. [id: f817da00-1c67-459c-8069-a7fec07b8802] [event·episodic] (2026-09-03) 2026-09-03 harbor-cms deploy failed during the 14:00 window. Alembic migration 0042 added an index to the pages table without CONCURRENTLY, which held an exclusive lock for about 6 minutes; editors saw 502s from the gateway and two scheduled posts missed their slot. We rolled back the app, killed the migration, and re-ran it at 23:00 with CREATE INDEX CONCURRENTLY. Follow-ups: lint migrations for blocking DDL in CI, and run schema changes outside the daytime deploy window. Nobody lost data; the rollback took 4 minutes.  #harbor-cms
+
+====================================================================================================
+Q: ledger-bot 1회 주문 한도는?   (project=ledger-bot, as_of=2026-08-15)
+
+--- before: search_memories(tags='ledger-bot')  [pre-v2 pipeline]  422 chars
+🔍 Results for 'ledger-bot 1회 주문 한도는?' [tags: ledger-bot]:
+
+1. [id: 38e38d7f-f4b9-48bc-97e3-386cae5195ae] [decision] ledger-bot 1회 주문 한도를 100만원으로 올렸다 (2026-10-01부터 적용).  #ledger-bot
+2. [id: a8dce417-b9af-494c-86a2-9274a253fd61] [fact] ledger-bot은 모의투자 계좌로만 주문을 보내고 실계좌 주문은 막혀 있다.  #ledger-bot
+3. [id: 2d9bf9d0-f003-403e-82f8-f09465d37e85] [fact] ledger-bot runs the rebalance job at 15:20 KST on trading days.  #ledger-bot
+
+--- after: recall_context(project='ledger-bot', as_of='2026-08-15')  397 chars, no_answer=False
+🧠 Recall 'ledger-bot 1회 주문 한도는?' [project ledger-bot; as_of=2026-08-15] — 2 shown, ~199/1200 tokens (estimate)
+1. [id: d5ae0381-c45a-4cf8-acbb-e00eba92f883] [decision] ⚠️SUPERSEDED (valid 2026-04-01→2026-10-01) ledger-bot 1회 주문 한도는 50만원이다.  #ledger-bot
+2. [id: a8dce417-b9af-494c-86a2-9274a253fd61] (weak match) [fact] (valid 2026-03-05→…) ledger-bot은 모의투자 계좌로만 주문을 보내고 실계좌 주문은 막혀 있다.  #ledger-bot
+
+====================================================================================================
+Q: harbor-cms CDN은 어디 걸 쓰지?   (project=harbor-cms)
+
+--- before: search_memories(tags='harbor-cms')  [pre-v2 pipeline]  1019 chars
+🔍 Results for 'harbor-cms CDN은 어디 걸 쓰지?' [tags: harbor-cms]:
+
+1. [id: e8959b63-a167-468c-bf8b-50221e9c450f] [instruction] harbor-cms 배포는 금요일 오후에는 하지 않는다. 배포 창은 화~목 10:00-16:00이다.  #harbor-cms
+2. [id: 116a5243-34f9-4087-b489-faed36d26061] [decision] harbor-cms 페이지 캐시는 Memcached에서 Redis로 옮겼고 TTL은 30분이다.  #harbor-cms
+3. [id: bd2d1a6d-7275-4b4a-9984-b72ab4ef09e1] [fact] dockside-cms는 2026년 6월에 harbor-cms로 이름을 바꿨다.  #harbor-cms
+4. [id: f817da00-1c67-459c-8069-a7fec07b8802] [event] 2026-09-03 harbor-cms deploy failed during the 14:00 window. Alembic migration 0042 added an index to the pages table without CONCURRENTLY, which held an exclusive lock for about 6 minutes; editors saw 502s from the gateway and two scheduled posts missed their slot. We rolled back the app, killed the migration, and re-ran it at 23:00 with CREATE INDEX CONCURRENTLY. Follow-ups: lint migrations for blocking DDL in CI, and run schema changes outside the daytime deploy window. Nobody lost data; the rollback took 4 minutes.  #harbor-cms
+
+--- after: recall_context(project='harbor-cms')  177 chars, no_answer=True
+🧠 No relevant memory for 'harbor-cms CDN은 어디 걸 쓰지?' [project harbor-cms (+dockside-cms)] (16 checked, none cleared the relevance bar). Say it is not stored rather than guessing.
+

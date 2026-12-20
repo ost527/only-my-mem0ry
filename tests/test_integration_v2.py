@@ -1,0 +1,501 @@
+"""Integration tests for recall v2 on the real server and a throwaway store
+(see conftest.py). Each test owns its user_id; project names are unique per
+test because projects.json is shared by the session."""
+import re
+import json
+
+import pytest
+
+FILLERS = [
+    "orbit-ui dashboard uses a dark color theme with Inter font",
+    "atlas-api rate limits clients to 600 requests per minute",
+    "quill-docs builds the static site with mkdocs on every merge",
+    "sonar-alerts pages the on-call through the paging app",
+    "mesa-etl loads parquet files into duckdb every night",
+    "kite-mobile ships the iOS build through TestFlight",
+    "delta-sync mirrors the shared drive to the NAS hourly",
+    "ember-chat stores messages in SQLite with WAL enabled",
+    "fjord-search indexes product pages with a trigram analyzer",
+    "glint-analytics keeps raw events for 90 days",
+    "orbit-ui 화면은 다크 테마와 Inter 폰트를 쓴다",
+    "atlas-api 배포는 매주 화요일 오전에 한다",
+    "quill-docs 문서 사이트는 merge마다 새로 빌드한다",
+    "sonar-alerts 알림은 당번에게 전화로 간다",
+    "mesa-etl 야간 작업은 duckdb로 데이터를 적재한다",
+    "kite-mobile 앱은 TestFlight로 배포한다",
+    "delta-sync 는 공유 드라이브를 한 시간마다 미러링한다",
+    "ember-chat 메시지는 SQLite에 저장한다",
+    "fjord-search 검색 인덱스는 trigram 분석기를 쓴다",
+    "glint-analytics 원본 이벤트는 90일 보관한다",
+    "harbor-metrics exports Prometheus metrics on /metrics",
+    "pixel-cast encodes video with ffmpeg presets",
+    "the office plant gets watered on Mondays",
+    "team lunch is usually on Friday",
+]
+
+
+def _id(out):
+    m = re.search(r"id: ([0-9a-fA-F-]{36})", out)
+    assert m, out
+    return m.group(1)
+
+
+def _seed(srv, uid, n=len(FILLERS)):
+    for t in FILLERS[:n]:
+        srv.add_memory(t, user_id=uid, tags="filler-proj")
+
+
+def _ids(res):
+    return [it["id"] for it in res.structured_content["items"]]
+
+
+# ---- 2. scoped bilingual search --------------------------------------------------
+
+def test_alias_scope_finds_old_tag_across_languages(srv, monkeypatch):
+    uid = "v2_alias"
+    _seed(srv, uid)
+    old = _id(srv.add_memory("zeta-mcp embedder benchmark: multilingual-e5-small beat MiniLM "
+                             "on the bilingual recall set", user_id=uid, tags="zeta-mcp",
+                             mem_type="event"))
+    other = _id(srv.add_memory("omega-cloud embedder comparison: bge-m3 beat "
+                               "text-embedding-3-small", user_id=uid, tags="omega-cloud"))
+    q = "zeta-recall에서 임베딩 모델은 어떤 걸 비교했지?"
+    # before the alias exists the current name alone cannot reach the old tag
+    assert old not in srv.search_memories(q, user_id=uid, tags="zeta-recall")
+    srv.project_aliases("zeta-recall", "zeta-mcp")
+    r = srv.recall_context(q, project="zeta-recall", user_id=uid)
+    assert _ids(r)[:1] == [old] and other not in _ids(r)
+    assert old in srv.search_memories(q, user_id=uid, tags="zeta-recall")
+    # instant rollback switch: the legacy pipeline keeps the old semantics
+    monkeypatch.setattr(srv, "_PIPELINE", "legacy")
+    assert old not in srv.search_memories(q, user_id=uid, tags="zeta-recall")
+
+
+def test_unscoped_query_naming_a_configured_project_is_scoped(srv):
+    uid = "v2_implicit"
+    _seed(srv, uid)
+    mine = _id(srv.add_memory("kappa-old backend listens on 127.0.0.1:8899", user_id=uid,
+                              tags="kappa-old"))
+    theirs = _id(srv.add_memory("lambda-cloud backend listens on port 9443", user_id=uid,
+                                tags="lambda-cloud"))
+    srv.project_aliases("kappa-new", "kappa-old")
+    r = srv.recall_context("kappa-new 백엔드 포트", user_id=uid)
+    assert _ids(r)[:1] == [mine] and theirs not in _ids(r)
+    assert r.structured_content["scope"].get("implicit") is True
+
+
+def test_no_answer_is_rejected_not_padded(srv):
+    uid = "v2_noans"
+    _seed(srv, uid)
+    srv.add_memory("mu-shop checkout uses PostgreSQL 15", user_id=uid, tags="mu-shop")
+    r = srv.recall_context("mu-shop CDN은 어디 걸 쓰지?", project="mu-shop", user_id=uid)
+    assert r.structured_content["no_answer"] is True and _ids(r) == []
+    assert "No relevant memory" in r.content[0].text
+    # legacy search pads to SEARCH_TOPK; v2 search drops clearly irrelevant hits
+    assert "Results" not in srv.search_memories("what is the office wifi password", user_id=uid)
+
+
+def test_weak_matches_are_labelled_and_never_claim_an_answer(srv, monkeypatch):
+    uid = "v2_weak"
+    _seed(srv, uid)
+    mid = _id(srv.add_memory("chi-svc nightly export goes to the reporting bucket",
+                             user_id=uid, tags="chi-svc"))
+    q = "chi-svc nightly export"
+    strong = srv.recall_context(q, project="chi-svc", user_id=uid).structured_content
+    assert strong["no_answer"] is False and strong["items"][0]["match"] == "strong"
+    # make the strict bar unreachable: the same memory may only come back as a WEAK match
+    monkeypatch.setattr(srv.recall, "COV_GATE", 9.0)
+    monkeypatch.setattr(srv.recall, "F_GATE", 9.0)
+    monkeypatch.setattr(srv.recall, "Z_GATE", 99.0)
+    monkeypatch.setattr(srv.recall, "Z_DENSE_ONLY", 99.0)
+    r = srv.recall_context(q, project="chi-svc", user_id=uid)
+    data = r.structured_content
+    assert data["no_answer"] is True
+    assert [it["id"] for it in data["items"]] == [mid] and data["items"][0]["match"] == "weak"
+    assert r.content[0].text.startswith("🧠 No strong match") and "(weak match)" in r.content[0].text
+
+
+def test_search_memories_v2_keeps_text_format(srv):
+    uid = "v2_format"
+    _seed(srv, uid)
+    mid = _id(srv.add_memory("nu-app crashes when CACHE_TTL is 0", user_id=uid, tags="nu-app",
+                             mem_type="error"))
+    out = srv.search_memories("CACHE_TTL", user_id=uid)
+    assert out.startswith("🔍 Results for 'CACHE_TTL'")
+    assert f"1. [id: {mid}] [error] nu-app crashes" in out and "#nu-app" in out
+
+
+def test_reranker_off_by_default_and_safe_fallback(srv, monkeypatch):
+    from mem0_rerank import Reranker
+    uid = "v2_rerank"
+    _seed(srv, uid)
+    srv.add_memory("xi-tool backup runs at 02:00", user_id=uid, tags="xi-tool")
+    srv.add_memory("xi-tool backup copies go to the NAS and are kept 30 days", user_id=uid,
+                   tags="xi-tool")
+    r = srv.recall_context("xi-tool 백업 시간", project="xi-tool", user_id=uid)
+    assert "reranker" not in r.structured_content            # off unless configured
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    broken = Reranker(model="no-such-org/no-such-reranker")
+    monkeypatch.setattr(srv, "_reranker", broken)
+    r2 = srv.recall_context("xi-tool 백업 시간", project="xi-tool", user_id=uid, rerank="on")
+    info = r2.structured_content["reranker"]
+    assert len(_ids(r)) >= 2
+    assert info["applied"] is False and info["state"] == "failed"
+    assert info["reason"].startswith("fallback")
+    assert _ids(r2) == _ids(r)                                # light ranking kept
+
+
+# ---- 3. budget, structured output, get_memories ---------------------------------
+
+LONG = (" ".join(f"Sentence {i} talks about the omicron-svc build cache layout and nothing "
+                 f"else of interest." for i in range(30))
+        + " The omicron-svc deploy key lives at ~/.ssh/omicron_deploy and rotates yearly.")
+
+
+def test_budget_truncates_and_reports(srv):
+    from mem0_budget import estimate_tokens
+    from jsonschema import validate
+    import mem0_schemas as schemas
+    uid = "v2_budget"
+    _seed(srv, uid)
+    mid = _id(srv.add_memory(LONG, user_id=uid, tags="omicron-svc"))
+    r = srv.recall_context("omicron-svc deploy key 위치", project="omicron-svc", user_id=uid,
+                           token_budget=300)
+    data = r.structured_content
+    validate(data, schemas.RECALL_SCHEMA)
+    assert estimate_tokens(r.content[0].text) <= 300
+    it = data["items"][0]
+    assert it["id"] == mid and it["truncated"] is True and it["chars"] == len(LONG)
+    assert "omicron_deploy" in it["text"]                     # key evidence kept
+    assert "get_memories" in data.get("next", "")
+    full = srv.get_memories(mid, user_id=uid)
+    validate(full.structured_content, schemas.GET_MEMORIES_SCHEMA)
+    assert full.structured_content["items"][0]["text"] == LONG
+    tiny = srv.recall_context("omicron-svc deploy key 위치", project="omicron-svc", user_id=uid,
+                              token_budget=60)
+    assert tiny.structured_content["budget"].get("too_small") is True
+    assert tiny.structured_content["items"] == []
+    assert tiny.structured_content["omitted"]["ids"] == [mid]
+
+
+def test_get_memories_is_user_scoped(srv):
+    mid = _id(srv.add_memory("pi-proj secret-free fact", user_id="v2_owner"))
+    r = srv.get_memories(f"{mid},does-not-exist", user_id="v2_intruder")
+    assert r.structured_content["items"] == []
+    assert r.structured_content["missing"] == [mid, "does-not-exist"]
+
+
+# ---- 4. layers and valid time ----------------------------------------------------
+
+def test_as_of_answers_with_then_valid_fact(srv):
+    uid = "v2_asof"
+    _seed(srv, uid)
+    old = _id(srv.add_memory("rho-bot order limit is 500,000 won", user_id=uid, tags="rho-bot",
+                             valid_from="2026-01-01"))
+    new = _id(srv.add_memory("rho-bot order limit raised to 1,000,000 won", user_id=uid,
+                             tags="rho-bot", valid_from="2026-06-01", supersedes=old))
+    q = "rho-bot order limit"
+
+    def top(**kw):
+        return _ids(srv.recall_context(q, project="rho-bot", user_id=uid, **kw))
+    assert top()[:1] == [new] and old not in top()
+    assert top(as_of="2026-03-01")[:1] == [old] and new not in top(as_of="2026-03-01")
+    assert new in top(as_of="2026-06-01") and old not in top(as_of="2026-06-01")   # boundary
+    assert old in top(as_of="2026-05-31")
+    assert top(as_of="2025-12-31") == []                      # nothing valid yet
+    assert old in srv.search_memories(q, user_id=uid, as_of="2026-03-01")
+    assert "Invalid" in srv.set_validity(new, "2026-07-01", "2026-06-01") or \
+        "must be after" in srv.set_validity(new, "2026-07-01", "2026-06-01")
+
+
+def test_expired_working_memory_leaves_current_recall(srv):
+    uid = "v2_working"
+    _seed(srv, uid)
+    mid = _id(srv.add_memory("sigma-app temporary note: fixing the login bug right now",
+                             user_id=uid, tags="sigma-app", layer="working",
+                             valid_to="2026-01-02"))
+    srv.set_validity(mid, "2026-01-01", "2026-01-02")
+    q = "sigma-app login bug note"
+    assert mid not in _ids(srv.recall_context(q, project="sigma-app", user_id=uid))
+    assert mid in _ids(srv.recall_context(q, project="sigma-app", user_id=uid,
+                                          as_of="2026-01-01"))
+    assert mid in srv.search_memories(q, user_id=uid, include_superseded=True)
+
+
+def test_old_data_without_validity_is_current(srv):
+    uid = "v2_olddata"
+    _seed(srv, uid)
+    mid = _id(srv.add_memory("tau-svc uses Redis for sessions", user_id=uid, tags="tau-svc"))
+    meta = srv._load_meta()
+    assert mid not in meta["validity"] and mid not in meta["layers"]
+    assert mid in _ids(srv.recall_context("tau-svc session store", project="tau-svc",
+                                          user_id=uid))
+
+
+def test_run_log_stays_out_of_the_way_unless_asked(srv):
+    uid = "v2_layers"
+    _seed(srv, uid)
+    dec = _id(srv.add_memory("upsilon-db default embedder decision: use multilingual-e5-small",
+                             user_id=uid, tags="upsilon-db", mem_type="decision"))
+    log = _id(srv.add_memory("2026-11-20 upsilon-db embedder benchmark run: multilingual-e5-small "
+                             "hit@1 0.86, MiniLM hit@1 0.73", user_id=uid, tags="upsilon-db",
+                             mem_type="event"))
+    assert _ids(srv.recall_context("upsilon-db 기본 임베더 결정", project="upsilon-db",
+                                   user_id=uid))[:1] == [dec]
+    assert _ids(srv.recall_context("upsilon-db 임베더 벤치마크 언제 돌렸지?",
+                                   project="upsilon-db", user_id=uid))[:1] == [log]
+    assert log in _ids(srv.recall_context("upsilon-db embedder", project="upsilon-db",
+                                          user_id=uid, layer="episodic"))
+
+
+# ---- 5. consolidation proposals ----------------------------------------------------
+
+def test_duplicate_proposal_approve_idempotent_revert(srv):
+    uid = "v2_consol"
+    _seed(srv, uid)
+    a = _id(srv.add_memory("phi-web serves static assets from the cdn bucket phi-assets",
+                           user_id=uid, tags="phi-web"))
+    b = _id(srv.add_memory("phi-web serves static assets from the cdn bucket phi-assets.",
+                           user_id=uid, tags="phi-web"))
+    before = json.loads(json.dumps(srv._load_meta()["status"]))
+    props = srv.propose_consolidation(user_id=uid, kinds="merge_duplicates").structured_content
+    mine = [p for p in props["proposals"] if set(p["member_ids"]) == {a, b}]
+    assert mine, props
+    pid = mine[0]["id"]
+    assert srv._load_meta()["status"] == before                  # proposing changed nothing
+    ok = srv.review_consolidation(pid, "approve", user_id=uid).structured_content
+    assert ok["ok"] and ok["status"] == "applied"
+    st = srv._load_meta()["status"]
+    assert (st.get(a), st.get(b)).count("superseded") == 1
+    again = srv.review_consolidation(pid, "approve", user_id=uid).structured_content
+    assert again["status"] == "applied" and "already" in again["message"]
+    rv = srv.review_consolidation(pid, "revert", user_id=uid).structured_content
+    assert rv["ok"] and rv["status"] == "reverted"
+    st = srv._load_meta()["status"]
+    assert st.get(a) is None and st.get(b) is None
+
+
+def test_rejected_proposal_is_not_reproposed_and_stale_is_refused(srv):
+    uid = "v2_consol2"
+    _seed(srv, uid)
+    a = _id(srv.add_memory("chi-app logs to /var/log/chi/app.log rotated daily", user_id=uid))
+    b = _id(srv.add_memory("chi-app logs to /var/log/chi/app.log, rotated daily", user_id=uid))
+    p = [x for x in srv.propose_consolidation(user_id=uid, kinds="merge_duplicates")
+         .structured_content["proposals"] if set(x["member_ids"]) == {a, b}][0]
+    assert srv.review_consolidation(p["id"], "reject", user_id=uid).structured_content["ok"]
+    again = srv.propose_consolidation(user_id=uid, kinds="merge_duplicates").structured_content
+    assert p["id"] not in [x["id"] for x in again["proposals"]]
+    c = _id(srv.add_memory("chi-app error log is /var/log/chi/err.log rotated daily",
+                           user_id=uid))
+    d = _id(srv.add_memory("chi-app error log is /var/log/chi/err.log, rotated daily",
+                           user_id=uid))
+    q = [x for x in srv.propose_consolidation(user_id=uid, kinds="merge_duplicates")
+         .structured_content["proposals"] if set(x["member_ids"]) == {c, d}][0]
+    srv.update_memory(c, "chi-app error log moved to /var/log/chi/error.log")
+    res = srv.review_consolidation(q["id"], "approve", user_id=uid).structured_content
+    assert res["ok"] is False and res["status"] == "stale"
+
+
+def test_pinned_memory_is_never_superseded_by_consolidation(srv):
+    uid = "v2_consol3"
+    _seed(srv, uid)
+    a = _id(srv.add_memory("psi-cli config lives in ~/.config/psi/config.toml", user_id=uid))
+    b = _id(srv.add_memory("psi-cli config lives in ~/.config/psi/config.toml.", user_id=uid))
+    srv.pin_memory(a)
+    try:
+        p = [x for x in srv.propose_consolidation(user_id=uid, kinds="merge_duplicates")
+             .structured_content["proposals"] if set(x["member_ids"]) == {a, b}][0]
+        assert p["action"]["keep"] == a                          # the pinned one is kept
+        srv.review_consolidation(p["id"], "approve", user_id=uid)
+        assert srv._load_meta()["status"].get(a) is None
+        assert a in srv._load_meta()["pinned"]
+    finally:
+        srv.unpin_memory(a)
+
+
+def test_rename_statement_becomes_alias_proposal(srv):
+    uid = "v2_alias_prop"
+    _seed(srv, uid)
+    srv.add_memory("chore: rebrand omicron-old -> omicron-prime", user_id=uid)
+    props = srv.propose_consolidation(user_id=uid, kinds="project_alias").structured_content
+    p = [x for x in props["proposals"] if x["action"].get("project") == "omicron-prime"][0]
+    assert p["action"]["aliases"] == ["omicron-old"]
+    assert srv._projects.resolve("omicron-old")[0] == "omicron-old"     # not applied yet
+    srv.review_consolidation(p["id"], "approve", user_id=uid)
+    assert srv._projects.resolve("omicron-old")[0] == "omicron-prime"
+    srv.review_consolidation(p["id"], "revert", user_id=uid)
+    assert srv._projects.resolve("omicron-old")[0] == "omicron-old"
+
+
+# ---- 6. relations ---------------------------------------------------------------------
+
+def test_multi_hop_recall_and_evidence_lifecycle(srv):
+    uid = "v2_graph"
+    _seed(srv, uid)
+    srv.project_aliases("beta-recall", "beta-mcp")
+    a = _id(srv.add_memory("beta-mcp stores its vectors in the volume beta-vol", user_id=uid,
+                           tags="beta-mcp"))
+    b = _id(srv.add_memory("beta-vol 볼륨은 snap-job 작업이 매일 03:30에 NAS로 백업한다",
+                           user_id=uid, tags="infra"))
+    q = "beta-recall 벡터 저장소는 언제 백업돼?"
+
+    def via_of_b():
+        res = srv.recall_context(q, project="beta-recall", user_id=uid, explain=True)
+        items = {it["id"]: it for it in res.structured_content["items"]}
+        assert a in items or a2_ref[0] in items or not items
+        return (items.get(b) or {}).get("via")
+    a2_ref = [None]
+    got = _ids(srv.recall_context(q, project="beta-recall", user_id=uid))
+    assert a in got and b in got
+    assert via_of_b() and "beta-vol" in via_of_b()           # reached through the chain
+    # superseding the bridging memory breaks the chain (b may still match by itself)
+    a2 = _id(srv.add_memory("beta-mcp moved its vectors to an in-memory index", user_id=uid,
+                            tags="beta-mcp", supersedes=a))
+    a2_ref[0] = a2
+    assert via_of_b() is None
+    srv.set_status(a, "")
+    srv.delete_memory(a2)
+    assert via_of_b() and "beta-vol" in via_of_b()
+
+
+def test_explicit_relation_requires_evidence_and_hides_when_it_changes(srv):
+    uid = "v2_rel"
+    _seed(srv, uid)
+    ev = _id(srv.add_memory("gamma-cms runs schema migrations with alembic", user_id=uid,
+                            tags="gamma-cms"))
+    bad = srv.add_relation("gamma-cms", "migrates_with", "alembic", "", user_id=uid)
+    assert bad.structured_content["ok"] is False
+    stranger = srv.add_relation("gamma-cms", "migrates_with", "alembic", ev, user_id="v2_rel_x")
+    assert stranger.structured_content["ok"] is False             # another user's memory
+    ok = srv.add_relation("gamma-cms", "migrates_with", "alembic", ev, user_id=uid)
+    assert ok.structured_content["ok"]
+
+    def explicit_edges():
+        res = srv.explore_relations("gamma-cms", user_id=uid).structured_content
+        return [e for e in res["edges"] if e["kind"] == "explicit"]
+    assert explicit_edges()
+    srv.update_memory(ev, "gamma-cms runs schema migrations with a custom script")
+    assert explicit_edges() == []                                 # evidence text changed
+    srv.restore_memory(ev, 1)                                     # back to the stated text
+    assert explicit_edges()
+    srv.delete_memory(ev)
+    assert explicit_edges() == []
+    out = srv.restore_memory(ev, 1)                               # re-added as a NEW id
+    assert "re-added" in out and explicit_edges()                 # evidence re-linked
+
+
+# ---- 7. feedback ------------------------------------------------------------------------
+
+def _feedback_setup(srv, uid):
+    _seed(srv, uid)
+    srv.project_aliases("eta-svc", "eta-old")
+    x = _id(srv.add_memory("eta-svc cache is Redis with a 30 minute TTL", user_id=uid,
+                           tags="eta-svc"))
+    y = _id(srv.add_memory("eta-svc page cache uses Varnish in front of nginx", user_id=uid,
+                           tags="eta-svc"))
+    return x, y
+
+
+def test_irrelevant_feedback_is_scoped_bounded_and_withdrawable(srv):
+    uid = "v2_fb"
+    x, y = _feedback_setup(srv, uid)
+    q = "eta-svc cache"
+
+    def order(query=q, project="eta-svc", user=uid):
+        return _ids(srv.recall_context(query, project=project, user_id=user))
+
+    def score(mid, query=q, project="eta-svc"):
+        res = srv.recall_context(query, project=project, user_id=uid).structured_content
+        return {it["id"]: it["score"] for it in res["items"]}.get(mid)
+    first = order()[0]
+    assert len(order()) >= 2
+    other_q = score(x, "eta-svc 캐시 TTL")
+    s0 = score(first)
+    fb = srv.memory_feedback(first, "irrelevant", query=q, project="eta-svc", user_id=uid)
+    assert fb.structured_content["ok"]
+    s1 = score(first)
+    assert s1 < s0 and first in order()                            # demoted, not hidden
+    assert order()[0] != first                                     # the other one leads now
+    assert score(x, "eta-svc 캐시 TTL") == other_q                  # other question unaffected
+    srv.memory_feedback(first, "irrelevant", query=q, project="other-proj", user_id=uid)
+    assert score(first) == s1                                      # other scope: no effect
+    rows_before = len(srv._get_aux().list_feedback(uid))
+    order()
+    srv.search_memories(q, user_id=uid)
+    assert len(srv._get_aux().list_feedback(uid)) == rows_before   # reads are not feedback
+    srv.memory_feedback(first, "withdraw", feedback_id=fb.structured_content["feedback_id"],
+                        user_id=uid)
+    assert score(first) == s0 and order()[0] == first
+
+
+def test_feedback_is_user_isolated_and_persists_across_restart(srv):
+    uid = "v2_fb2"
+    x, y = _feedback_setup(srv, uid)
+    other = srv.memory_feedback(x, "wrong", user_id="v2_fb2_intruder")
+    assert other.structured_content["ok"] is False
+    q = "eta-svc cache"
+    before = _ids(srv.recall_context(q, project="eta-svc", user_id=uid))
+    srv.memory_feedback(before[0], "wrong", user_id=uid, note="stale")
+    after = _ids(srv.recall_context(q, project="eta-svc", user_id=uid))
+    assert after[0] != before[0]
+    # "restart": drop the open handle and reopen the aux DB from disk
+    srv._aux.close()
+    srv._aux, srv._aux_error = None, None
+    assert _ids(srv.recall_context(q, project="eta-svc", user_id=uid))[0] == after[0]
+    # correcting the memory text lifts the 'wrong' flag (feedback is version-bound)
+    srv.update_memory(before[0], srv._memory_text(before[0]) + " (verified)")
+    assert _ids(srv.recall_context(q, project="eta-svc", user_id=uid))[0] == before[0]
+
+
+def test_useful_feedback_cannot_make_an_irrelevant_memory_appear(srv):
+    uid = "v2_fb3"
+    x, y = _feedback_setup(srv, uid)
+    unrelated = _id(srv.add_memory("eta-svc team lunch is on Thursdays", user_id=uid,
+                                   tags="eta-svc"))
+    q = "eta-svc cache 설정"
+    srv.memory_feedback(unrelated, "useful", query=q, project="eta-svc", user_id=uid)
+    assert unrelated not in _ids(srv.recall_context(q, project="eta-svc", user_id=uid))
+
+
+def test_feedback_guards(srv, monkeypatch):
+    uid = "v2_fb4"
+    x, _ = _feedback_setup(srv, uid)
+    assert srv.memory_feedback(x, "useful", user_id=uid).structured_content["ok"] is False
+    assert srv.memory_feedback(x, "great", query="q", user_id=uid).structured_content["ok"] is False
+    monkeypatch.setattr(srv, "_FEEDBACK_MAX_PER_MEMORY", 2)
+    srv.memory_feedback(x, "useful", query="eta-svc cache a", user_id=uid)
+    srv.memory_feedback(x, "useful", query="eta-svc ttl b", user_id=uid)
+    capped = srv.memory_feedback(x, "useful", query="eta-svc redis c", user_id=uid)
+    assert capped.structured_content["action"] == "refused"
+
+
+def test_correction_feedback_goes_through_a_proposal(srv):
+    uid = "v2_fb5"
+    x, _ = _feedback_setup(srv, uid)
+    fb = srv.memory_feedback(x, "correction", correction="eta-svc cache is Redis with a 10 "
+                             "minute TTL", user_id=uid).structured_content
+    pid = fb["proposal_id"]
+    assert pid and srv._load_meta()["status"].get(x) is None       # nothing changed yet
+    res = srv.review_consolidation(pid, "approve", user_id=uid).structured_content
+    assert res["ok"] and srv._load_meta()["status"].get(x) == "superseded"
+    got = _ids(srv.recall_context("eta-svc cache TTL", project="eta-svc", user_id=uid))
+    assert got and srv._memory_text(got[0]).endswith("10 minute TTL")
+    srv.review_consolidation(pid, "revert", user_id=uid)
+    assert srv._load_meta()["status"].get(x) is None
+    assert x in _ids(srv.recall_context("eta-svc cache TTL", project="eta-svc", user_id=uid))
+
+
+def test_degraded_mode_without_aux_keeps_recall_working(srv, monkeypatch):
+    uid = "v2_degraded"
+    x, _ = _feedback_setup(srv, uid)
+    monkeypatch.setattr(srv, "_aux", None)
+    monkeypatch.setattr(srv, "_aux_error", "simulated corrupt file")
+    assert x in _ids(srv.recall_context("eta-svc cache TTL", project="eta-svc", user_id=uid))
+    fb = srv.memory_feedback(x, "wrong", user_id=uid).structured_content
+    assert fb["ok"] is False and "unavailable" in fb["message"]
+
+
+@pytest.mark.parametrize("bad", ["2026/01/01", "yesterday"])
+def test_bad_as_of_is_rejected(srv, bad):
+    out = srv.search_memories("anything", user_id="v2_bad", as_of=bad)
+    assert out.startswith("❌")

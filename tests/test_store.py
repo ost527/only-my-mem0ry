@@ -17,7 +17,8 @@ from mem0_store import (
 )
 
 DEFAULTS = {"pinned": [], "access": {}, "tags": {}, "types": {}, "provenance": {},
-            "confidence": {}, "history": {}, "status": {}, "supersedes": {}}
+            "confidence": {}, "history": {}, "status": {}, "supersedes": {},
+            "layers": {}, "validity": {}, "status_ts": {}}
 
 
 class TestExpand:

@@ -33,6 +33,18 @@
     <false/>
     <key>ProcessType</key>
     <string>Background</string>
+    <!-- Many concurrent clients each open sockets/files through the one backend;
+         the macOS default (256) ran out under multi-client load. -->
+    <key>SoftResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>__MAX_FILES__</integer>
+    </dict>
+    <key>HardResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>__MAX_FILES__</integer>
+    </dict>
     <key>StandardOutPath</key>
     <string>__HOME__/Library/Logs/only-my-mem0ry.log</string>
     <key>StandardErrorPath</key>

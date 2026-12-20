@@ -1,0 +1,28 @@
+{
+ "memories": 1317,
+ "long_note_chars": 1223,
+ "add_seconds": 176.9,
+ "first_build_recall_ms": 983.3,
+ "recall_after_write_ms": {
+  "p50": 190.2,
+  "max": 388.1
+ },
+ "warm_recall_ms": {
+  "p50": 30.0,
+  "p95": 163.4
+ },
+ "warm_search_ms": {
+  "p50": 28.8,
+  "p95": 31.4
+ },
+ "output_chars_mean": {
+  "search": 8742,
+  "recall": 1716,
+  "legacy": 11290
+ },
+ "output_tokens_est_mean": {
+  "search": 3534,
+  "recall": 714,
+  "legacy": 4710
+ }
+}

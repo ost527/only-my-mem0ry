@@ -96,7 +96,8 @@ def load_meta(path: str) -> dict:
     """Load the pin/usage sidecar, tolerating a missing or corrupt file. Always
     returns a dict with at least {"pinned": [...], "access": {...}, "tags": {...},
     "types": {...}, "provenance": {...}, "confidence": {...}, "history": {...},
-    "status": {...}, "supersedes": {...}}."""
+    "status": {...}, "supersedes": {...}, "layers": {...}, "validity": {...},
+    "status_ts": {...}}."""
     try:
         with open(path, encoding="utf-8") as f:
             meta = json.load(f)
@@ -113,6 +114,10 @@ def load_meta(path: str) -> dict:
     meta.setdefault("history", {})
     meta.setdefault("status", {})
     meta.setdefault("supersedes", {})
+    # recall v2 (absent in older sidecars; missing == derived/default)
+    meta.setdefault("layers", {})       # id -> explicit layer (semantic/episodic/...)
+    meta.setdefault("validity", {})     # id -> {"from": ..., "to": ...} valid time
+    meta.setdefault("status_ts", {})    # id -> when its status last changed
     return meta
 
 
@@ -293,6 +298,7 @@ def forget_supersede(meta: dict, mid: str) -> None:
     'SUPERSEDED by <dead id>'. A relation left with no remaining targets is removed
     entirely rather than kept as an empty shell."""
     (meta.get("status") or {}).pop(mid, None)
+    (meta.get("status_ts") or {}).pop(mid, None)
     supmap = meta.get("supersedes") or {}
     supmap.pop(mid, None)                       # it replaced things: relation goes
     for owner in list(supmap):
@@ -310,6 +316,10 @@ def forget_supersede(meta: dict, mid: str) -> None:
             supmap.pop(owner, None)
 
 
+def _now_iso() -> str:
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
 def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list:
     """Mark `old_ids` as superseded BY `new_id` and record the relation.
 
@@ -319,6 +329,8 @@ def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list
     report honestly. Pure sidecar bookkeeping: vectors and text are untouched."""
     statusmap = meta.setdefault("status", {})
     supmap = meta.setdefault("supersedes", {})
+    stamps = meta.setdefault("status_ts", {})
+    now = _now_iso()
     changed = []
     for oid in old_ids:
         if not oid or oid == new_id:
@@ -326,6 +338,7 @@ def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list
         if statusmap.get(oid) == "superseded":
             continue
         statusmap[oid] = "superseded"
+        stamps[oid] = now
         changed.append(oid)
     if changed:
         entry = supmap.setdefault(new_id, {"replaces": [], "reason": ""})
@@ -335,6 +348,7 @@ def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list
             supmap[new_id] = entry
         merged = sorted(set(entry.get("replaces") or []) | set(changed))
         entry["replaces"] = merged
+        entry["ts"] = now
         if reason:
             entry["reason"] = reason
     return changed

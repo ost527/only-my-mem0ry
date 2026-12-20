@@ -26,6 +26,11 @@ opens and shuts itself off (freeing RAM) when you're done.
 - 📌 **Always-on core memory.** Pin the few must-not-forget facts; they're
   mirrored to a file your rules load every session, so they're always in context
   — no search required.
+- 🔎 **Recall v2.** Korean/English cross-lingual search, project aliases (old
+  names and tags), token-budgeted `recall_context` with structured output, memory
+  layers and valid time (`as_of`), approval-based consolidation proposals, local
+  relation memory, and explicit feedback. Usage, measurements, apply/rollback (in
+  Korean): **[docs/recall-v2.ko.md](docs/recall-v2.ko.md)**
 
 ---
 
@@ -116,6 +121,13 @@ starts and loads the embedder); after that it's instant.
 | `list_memories(user_id?, since?, until?)` | List everything stored (optionally within a created-date window); IDs + 📌/`[type]`/«provenance»/`(conf:…)`/`#tags` shown. |
 | `pin_memory(id)` | Pin a memory into always-on **core** (mirrored to a file your rules load every session). Bounded by `MEM0_CORE_BUDGET`. |
 | `unpin_memory(id)` | Remove from core; the memory stays stored and searchable. |
+| `recall_context(query, project?, token_budget?, as_of?, layer?, …)` | **Preferred recall.** Only memories that are actually relevant (or `no_answer`), within a token budget, long ones cut to key sentences; aliases and KO/EN included. structuredContent + text. |
+| `get_memories(ids)` | Full text + metadata by id (user-scoped). |
+| `memory_feedback(memory_id, signal, query?, project?, …)` | useful / irrelevant / wrong / outdated / correction / withdraw; bounded effect on ranking. |
+| `set_validity(id, valid_from?, valid_to?)` / `set_memory_layer(id, layer?)` | When a fact is true / memory layer (semantic, episodic, procedural, working). |
+| `project_aliases(project?, aliases?, shared_tags?, remove?)` | Old project names/tags as aliases (memories are not retagged). |
+| `propose_consolidation()` / `review_consolidation(id, approve\|reject\|revert)` | Clean-up **proposals** (no change) -> explicit approve / reject / revert. |
+| `add_relation` / `explore_relations` / `remove_relation` | Evidence-backed entity relations, bounded multi-hop. |
 
 **Prompt & resources** (for clients that surface them) make recall low-friction —
 no need for the agent to *remember* to search:
@@ -482,6 +494,11 @@ generated `~/Library/LaunchAgents/com.only-my-mem0ry.server.plist` directly), th
 | `MEM0_CONFLICT_LOW` | `0.80` | lower bound of the conflict-suspect cosine band (upper bound is `MEM0_DUP_THRESHOLD`) |
 | `MEM0_RECENCY_BIAS` | `0` | opt-in recency tie-break weight over the fused ranking; `0` = off (a value `<1` only breaks near-ties; measure before raising) |
 | `MEM0_CONFIDENCE_BIAS` | `0` | opt-in confidence tie-break weight; `0` = off |
+| `MEM0_RECALL_PIPELINE` | `v2` | `legacy` = exact pre-v2 search path (instant rollback) |
+| `MEM0_RECALL_BUDGET` | `1200` | default `recall_context` token budget (estimate) |
+| `MEM0_RERANKER` | (off) | `bge-m3` = optional local multilingual reranker |
+| `MEM0_TELEMETRY` | `False` | mem0's anonymous telemetry, off unless explicitly enabled |
+| more | | see [docs/recall-v2.ko.md §4](docs/recall-v2.ko.md) |
 | `MEM0_MCP_PORT` | `8765` | backend HTTP port (must match the proxy) |
 
 **Proxy** (`server/mem0_proxy.py`; set via the `env` block of your MCP config):

@@ -1,0 +1,200 @@
+{
+ "baseline:search": {
+  "o200k_mean": 735,
+  "o200k_p95": 923,
+  "cl100k_mean": 818,
+  "xlmr_mean": 753,
+  "est_mean": 770,
+  "chars_mean": 1716,
+  "ko_chars_mean": 1558,
+  "ko_o200k_mean": 733,
+  "est_over_o200k_median": 1.05
+ },
+ "baseline:search_scoped": {
+  "o200k_mean": 497,
+  "o200k_p95": 740,
+  "cl100k_mean": 548,
+  "xlmr_mean": 507,
+  "est_mean": 519,
+  "chars_mean": 1181,
+  "ko_chars_mean": 1101,
+  "ko_o200k_mean": 484,
+  "est_over_o200k_median": 1.05
+ },
+ "v2:search": {
+  "o200k_mean": 359,
+  "o200k_p95": 859,
+  "cl100k_mean": 386,
+  "xlmr_mean": 376,
+  "est_mean": 376,
+  "chars_mean": 935,
+  "ko_chars_mean": 881,
+  "ko_o200k_mean": 347,
+  "est_over_o200k_median": 1.05
+ },
+ "v2:search_scoped": {
+  "o200k_mean": 519,
+  "o200k_p95": 1048,
+  "cl100k_mean": 551,
+  "xlmr_mean": 546,
+  "est_mean": 541,
+  "chars_mean": 1345,
+  "ko_chars_mean": 1315,
+  "ko_o200k_mean": 515,
+  "est_over_o200k_median": 1.04
+ },
+ "v2:recall": {
+  "o200k_mean": 283,
+  "o200k_p95": 678,
+  "cl100k_mean": 299,
+  "xlmr_mean": 287,
+  "est_mean": 294,
+  "chars_mean": 729,
+  "ko_chars_mean": 683,
+  "ko_o200k_mean": 267,
+  "est_over_o200k_median": 1.04
+ },
+ "v2:recall_rerank": {
+  "o200k_mean": 283,
+  "o200k_p95": 678,
+  "cl100k_mean": 299,
+  "xlmr_mean": 288,
+  "est_mean": 294,
+  "chars_mean": 731,
+  "ko_chars_mean": 683,
+  "ko_o200k_mean": 267,
+  "est_over_o200k_median": 1.04
+ },
+ "baseline-holdout:search": {
+  "o200k_mean": 644,
+  "o200k_p95": 753,
+  "cl100k_mean": 715,
+  "xlmr_mean": 640,
+  "est_mean": 652,
+  "chars_mean": 1338,
+  "ko_chars_mean": 1269,
+  "ko_o200k_mean": 663,
+  "est_over_o200k_median": 1.01
+ },
+ "baseline-holdout:search_scoped": {
+  "o200k_mean": 386,
+  "o200k_p95": 673,
+  "cl100k_mean": 417,
+  "xlmr_mean": 382,
+  "est_mean": 385,
+  "chars_mean": 854,
+  "ko_chars_mean": 687,
+  "ko_o200k_mean": 331,
+  "est_over_o200k_median": 0.98
+ },
+ "v2-holdout:search": {
+  "o200k_mean": 208,
+  "o200k_p95": 641,
+  "cl100k_mean": 228,
+  "xlmr_mean": 206,
+  "est_mean": 212,
+  "chars_mean": 458,
+  "ko_chars_mean": 431,
+  "ko_o200k_mean": 208,
+  "est_over_o200k_median": 1.03
+ },
+ "v2-holdout:search_scoped": {
+  "o200k_mean": 334,
+  "o200k_p95": 434,
+  "cl100k_mean": 356,
+  "xlmr_mean": 333,
+  "est_mean": 331,
+  "chars_mean": 750,
+  "ko_chars_mean": 711,
+  "ko_o200k_mean": 325,
+  "est_over_o200k_median": 0.98
+ },
+ "v2-holdout:recall": {
+  "o200k_mean": 188,
+  "o200k_p95": 374,
+  "cl100k_mean": 201,
+  "xlmr_mean": 183,
+  "est_mean": 193,
+  "chars_mean": 437,
+  "ko_chars_mean": 378,
+  "ko_o200k_mean": 171,
+  "est_over_o200k_median": 1.02
+ },
+ "v2-holdout:recall_rerank": {
+  "o200k_mean": 188,
+  "o200k_p95": 374,
+  "cl100k_mean": 201,
+  "xlmr_mean": 183,
+  "est_mean": 193,
+  "chars_mean": 437,
+  "ko_chars_mean": 378,
+  "ko_o200k_mean": 171,
+  "est_over_o200k_median": 1.02
+ },
+ "baseline-holdout2:search": {
+  "o200k_mean": 687,
+  "o200k_p95": 1094,
+  "cl100k_mean": 758,
+  "xlmr_mean": 691,
+  "est_mean": 710,
+  "chars_mean": 1547,
+  "ko_chars_mean": 1298,
+  "ko_o200k_mean": 657,
+  "est_over_o200k_median": 1.03
+ },
+ "baseline-holdout2:search_scoped": {
+  "o200k_mean": 371,
+  "o200k_p95": 660,
+  "cl100k_mean": 399,
+  "xlmr_mean": 373,
+  "est_mean": 380,
+  "chars_mean": 856,
+  "ko_chars_mean": 720,
+  "ko_o200k_mean": 341,
+  "est_over_o200k_median": 1.01
+ },
+ "v2-holdout2:search": {
+  "o200k_mean": 129,
+  "o200k_p95": 540,
+  "cl100k_mean": 140,
+  "xlmr_mean": 132,
+  "est_mean": 135,
+  "chars_mean": 308,
+  "ko_chars_mean": 196,
+  "ko_o200k_mean": 88,
+  "est_over_o200k_median": 1.07
+ },
+ "v2-holdout2:search_scoped": {
+  "o200k_mean": 270,
+  "o200k_p95": 393,
+  "cl100k_mean": 292,
+  "xlmr_mean": 265,
+  "est_mean": 275,
+  "chars_mean": 610,
+  "ko_chars_mean": 627,
+  "ko_o200k_mean": 278,
+  "est_over_o200k_median": 1.02
+ },
+ "v2-holdout2:recall": {
+  "o200k_mean": 140,
+  "o200k_p95": 249,
+  "cl100k_mean": 150,
+  "xlmr_mean": 139,
+  "est_mean": 148,
+  "chars_mean": 354,
+  "ko_chars_mean": 321,
+  "ko_o200k_mean": 129,
+  "est_over_o200k_median": 1.05
+ },
+ "v2-holdout2:recall_rerank": {
+  "o200k_mean": 140,
+  "o200k_p95": 249,
+  "cl100k_mean": 150,
+  "xlmr_mean": 139,
+  "est_mean": 148,
+  "chars_mean": 354,
+  "ko_chars_mean": 321,
+  "ko_o200k_mean": 129,
+  "est_over_o200k_median": 1.05
+ }
+}

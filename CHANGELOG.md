@@ -4,6 +4,74 @@ All notable changes to **only-my-mem0ry** are documented here. The format follow
 [Keep a Changelog](https://keepachangelog.com/); the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — recall v2
+
+Recall that finds the answer across Korean/English and renamed projects, fits a
+token budget, knows when a fact was true, and learns only from explicit
+feedback — still with no second LLM, no paid API and no network at runtime.
+Full Korean documentation, measurements and apply/rollback steps:
+`docs/recall-v2.ko.md`.
+
+### Added
+- **`recall_context(query, project, token_budget, …)`** — relevance-gated,
+  token-budgeted recall (key sentences of long memories, duplicates folded, ids,
+  omissions and estimate/actual distinction reported). Returns MCP
+  `structuredContent` with an `outputSchema` plus a compact text block. Weak
+  matches are labelled and never claim an answer (`no_answer`).
+- **`get_memories(ids)`** — full text + metadata by id, user-scoped.
+- **Project aliases** (`project_aliases`, `projects.json`): old names/tags are
+  searched with the current project without retagging; unscoped queries naming
+  a configured project are scoped to it; shared/domain tags stay in scope.
+- **Bilingual lexical layer** (`server/mem0_text.py`): Korean particle
+  stripping, Hangul bigrams, a KO↔EN developer glossary (user-extensible),
+  loanword transliteration (지오코딩 ↔ geocoding), value-shape tokens
+  (host:port, IP, path, time).
+- **Optional local reranker** (`MEM0_RERANKER=bge-m3`, BAAI/bge-reranker-v2-m3):
+  offline-only, pinned revision, timeout + safe fallback; re-orders only.
+- **Memory layers and valid time**: `layer` (core/semantic/episodic/procedural/
+  working), `valid_from`/`valid_to` separate from the stored date, `as_of=` on
+  `recall_context`/`search_memories`, `set_validity`, `set_memory_layer`.
+  Supersede/retire now record timestamps; old data needs no migration.
+- **Consolidation proposals** (`propose_consolidation`, `review_consolidation`):
+  duplicates (cosine + wording), conflicts, repeated preferences, expired
+  working memories, run logs, project renames. Proposal-only by default;
+  explicit approve/reject/revert, idempotent, stale detection, change log;
+  never deletes, never changes pins.
+- **Local relation memory** (`add_relation`, `explore_relations`,
+  `remove_relation`; SQLite `memory_aux.sqlite3`): evidence-backed explicit
+  relations + co-mention edges, bounded 2-hop expansion in recall; evidence that
+  is edited, deleted, superseded or out of scope is not used; restore re-links.
+- **Explicit feedback** (`memory_feedback`): useful/irrelevant (question- and
+  project-scoped), wrong/outdated (until the text changes), correction (via a
+  proposal), withdraw; bounded (±0.4), persistent, rate-limited, user-isolated.
+  Reads are never treated as feedback.
+- Benchmarks: `bench/bench_recall.py` (before/after on synthetic, de-identified
+  data incl. two holdout sets), `bench/bench_scale.py`, `bench/demo_recall.py`;
+  `server/eval_recall.py` gained a `v2` row (legacy rows unchanged).
+- `MEM0_TOOLSET=lean` hides the management tools from the tool list.
+
+### Changed
+- **`search_memories` uses the v2 ranking by default** (same text format, new
+  optional `project`, `as_of`, `layer`); tags expand to aliases; clearly
+  irrelevant hits are dropped. `MEM0_RECALL_PIPELINE=legacy` restores the exact
+  previous path. `load_context`/`answer`/`memory://search` use v2 as well.
+- Server instructions point agents at `recall_context`, consolidation and
+  feedback.
+- **mem0 telemetry is off by default** (`MEM0_TELEMETRY=False` unless set).
+- **mem0's own history DB lives next to the store** (`MEM0_HISTORY_DB`, default
+  `<store parent>/mem0_history.db`) instead of the shared `~/.mem0/history.db`.
+- `install.sh`/launchd template now set `NumberOfFiles` soft/hard limits
+  (`MEM0_MAX_FILES`, default 8192) and back up an existing plist before
+  rewriting it.
+- Tests run on one session-wide throwaway store (`tests/conftest.py`) with
+  `MEM0_DIR` isolated too.
+
+### Fixed
+- The default `rescue` fusion never surfaced a lexical hit within the top
+  results (dense always filled the limit), so "hybrid" behaved as dense-only.
+  Left as-is on the legacy path for an exact rollback; v2 fuses the signals.
+- Tests and the eval used to write into the live `~/.mem0/history.db`.
+
 ## [0.9.0] — 2026-08-18
 
 Recall now answers with **current truth**. A store this old accumulates

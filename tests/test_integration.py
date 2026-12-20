@@ -6,29 +6,11 @@ installed (e.g. a CI job that installs only the dev tools), so the pure unit
 tests still run there. The server is pointed at a temp store BEFORE import, so
 the real ~/.only-my-mem0ry store and its single-writer lock are never touched.
 """
-import os
 import re
 import json
-import shutil
 import datetime
-import tempfile
 
-import pytest
-
-
-@pytest.fixture(scope="module")
-def srv():
-    pytest.importorskip("mem0")
-    pytest.importorskip("chromadb")
-    pytest.importorskip("sentence_transformers")
-    tmp = tempfile.mkdtemp(prefix="mem0-test-")
-    os.environ["MEM0_CHROMA_PATH"] = os.path.join(tmp, "chroma")
-    os.environ["MEM0_IDLE_TIMEOUT"] = "0"
-    import mem0_mcp_server as s
-    try:
-        yield s
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+# The `srv` fixture (one throwaway store per test session) lives in conftest.py.
 
 
 def _new_id(add_output: str) -> str:
