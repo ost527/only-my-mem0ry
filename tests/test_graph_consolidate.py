@@ -66,6 +66,25 @@ class TestSpread:
                      explicit, depth=1, visible_explicit={0, 5})
         assert 5 in got and "depends_on" in got[5][1]
 
+    def test_walk_stays_bounded_on_entity_rich_notes(self):
+        import random
+        import time
+        r = random.Random(3)
+        ents = [f"e{k}" for k in range(20000)]
+        weights = [1 / (k + 1) ** 0.85 for k in range(len(ents))]
+        mentions = [set(r.choices(ents, weights=weights, k=r.randint(30, 90)))
+                    for _ in range(1500)]
+        ent = {}
+        for i, es in enumerate(mentions):
+            for e in es:
+                ent.setdefault(e, []).append(i)
+        base = {i: r.random() for i in range(len(mentions))}
+        t = time.perf_counter()
+        got = spread({"e30"}, mentions, ent, set(range(len(mentions))), base, {}, depth=2,
+                     gate=0.6, hubs=hubs_of(ent, len(mentions)))
+        assert len(got) < 400                   # unbounded: ~all 1,500
+        assert time.perf_counter() - t < 0.2    # unbounded: ~0.3-0.8 s
+
     def test_hubs(self):
         ent = {"hub": list(range(30)), "rare": [1]}
         assert hubs_of(ent, 100) == {"hub"}

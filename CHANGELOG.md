@@ -67,6 +67,16 @@ Full Korean documentation, measurements and apply/rollback steps:
   `MEM0_DIR` isolated too.
 
 ### Fixed
+- Relation walk is bounded (bridges per entity, rarest entities per bridge,
+  frontier size, specific entities only): on entity-rich notes the unbounded
+  walk reached ~every memory and cost 0.2-0.8 s per recall at ~2k memories;
+  now ~2-3 ms with unchanged benchmark results.
+- `recall_context` text stays within `token_budget` when many relevant
+  memories are omitted (the omitted-id list could add ~3-10 %), and packing
+  no longer re-estimates every remaining long memory once the budget is spent
+  (recall with hundreds of relevant memories: ~150-230 ms -> ~30 ms).
+- Alias changes no longer force re-tokenizing every memory (only entity
+  mentions are redone); the start-up warm-up also runs one query embedding.
 - The default `rescue` fusion never surfaced a lexical hit within the top
   results (dense always filled the limit), so "hybrid" behaved as dense-only.
   Left as-is on the legacy path for an exact rollback; v2 fuses the signals.

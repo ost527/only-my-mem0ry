@@ -178,6 +178,31 @@ def test_budget_truncates_and_reports(srv):
     assert tiny.structured_content["omitted"]["ids"] == [mid]
 
 
+def test_budget_holds_when_many_relevant_items_are_omitted(srv):
+    """Seen on a real 2k-memory store: 17 omitted ids listed in the text pushed it
+    ~3-10% past the budget. The text estimate must stay within the budget."""
+    from mem0_budget import estimate_tokens
+    uid = "v2_budget_many"
+    _seed(srv, uid)
+    tools = ["helm", "argo", "terraform", "ansible", "packer", "kustomize", "flux", "spinnaker"]
+    phases = ["canary", "smoke test", "migration", "rollback drill", "blue-green switch",
+              "artifact signing"]
+    for i in range(24):
+        t, ph = tools[i % len(tools)], phases[i % len(phases)]
+        srv.add_memory(f"kappa-svc deploy pipeline stage {i} runs {t} for the {ph}; it starts "
+                       f"at {6 + i % 12}:{15 * (i % 4):02d}, keeps logs under /var/log/kappa/{t}-{i}"
+                       f".log and pages team-{chr(97 + i % 5)} when the {ph} fails. "
+                       f"Owner note {i}: {t} config lives in deploy/{t}/{ph.replace(' ', '-')}.yaml.",
+                       user_id=uid, tags="kappa-svc")
+    for budget in (300, 600, 1200):
+        r = srv.recall_context("kappa-svc deploy pipeline", project="kappa-svc", user_id=uid,
+                               token_budget=budget)
+        data = r.structured_content
+        assert data["omitted"]["count"] > 0
+        assert estimate_tokens(r.content[0].text) <= budget, budget
+        assert data["budget"]["used_estimate"] <= budget
+
+
 def test_get_memories_is_user_scoped(srv):
     mid = _id(srv.add_memory("pi-proj secret-free fact", user_id="v2_owner"))
     r = srv.get_memories(f"{mid},does-not-exist", user_id="v2_intruder")

@@ -53,6 +53,7 @@ import math
 import time
 import json
 import datetime
+import functools
 import signal
 import asyncio
 import logging
@@ -779,7 +780,9 @@ def _aux_or_error():
 _store_gen = 0
 _corpus_cache = {}
 # Derived per-memory data, keyed by its text hash, survives corpus rebuilds: after
-# a write only the new/changed memories are re-tokenized. Bounded, LRU-ish.
+# a write only the new/changed memories are re-tokenized. Entity mentions also
+# depend on the alias map / known entities (msig), so only they are redone when
+# aliases change. Bounded, LRU-ish.
 _DOC_CACHE_MAX = 50_000
 _doc_cache = {}
 
@@ -787,16 +790,14 @@ _doc_cache = {}
 def _doc_derived(text: str, h: str, msig) -> tuple:
     """(tokens, words, mention surfaces) of one memory text; cached by hash."""
     hit = _doc_cache.get(h)
-    if hit is not None and hit[3] == msig[0]:
-        return hit[0], hit[1], hit[2]
-    toks = doc_tokens(text)
-    words = doc_words(text)
-    surf = mention_surfaces(text, msig[1], msig[2])
-    if len(_doc_cache) >= _DOC_CACHE_MAX:
-        for k in list(_doc_cache)[: _DOC_CACHE_MAX // 10]:
-            _doc_cache.pop(k, None)
-    _doc_cache[h] = (toks, words, surf, msig[0])
-    return toks, words, surf
+    if hit is None:
+        if len(_doc_cache) >= _DOC_CACHE_MAX:
+            for k in list(_doc_cache)[: _DOC_CACHE_MAX // 10]:
+                _doc_cache.pop(k, None)
+        hit = _doc_cache[h] = [doc_tokens(text), doc_words(text), None, None]
+    if hit[3] != msig[0]:
+        hit[2], hit[3] = mention_surfaces(text, msig[1], msig[2]), msig[0]
+    return hit[0], hit[1], hit[2]
 
 
 def _store_changed() -> None:
@@ -1328,7 +1329,7 @@ def _render_item(it: dict) -> str:
     return f"{head} {it['text']}{tail}"
 
 
-def _render_recall_text(data: dict) -> str:
+def _render_recall_text(data: dict, text_ids: int | None = None) -> str:
     """Compact text rendering of a recall_context result (what a text-only MCP
     client shows the model). Deterministic for a given result."""
     sc = data.get("scope") or {}
@@ -1359,16 +1360,49 @@ def _render_recall_text(data: dict) -> str:
     om = data["omitted"]
     if om["count"]:
         reasons = ", ".join(f"{k} {v}" for k, v in sorted(om["reasons"].items()))
-        shown_ids = om["ids"][:6]
-        lines.append(f"… {om['count']} more relevant omitted ({reasons}): "
-                     + ", ".join(shown_ids) + (" …" if len(om["ids"]) > 6 else ""))
+        n_ids = text_ids if text_ids is not None else data.get("_text_ids", _OMIT_TEXT_IDS)
+        shown_ids = om["ids"][:n_ids]
+        lines.append(f"… {om['count']} more relevant omitted ({reasons})"
+                     + (": " + ", ".join(shown_ids) if shown_ids else "")
+                     + (" …" if len(om["ids"]) > len(shown_ids) else ""))
     if data.get("next"):
         lines.append(f"→ {data['next']}")
     return "\n".join(lines)
 
 
 _BUDGET_MARGIN = 0.9      # pack to 90%: the client's tokenizer differs from the estimate
-_LOW_TIER_MIN = 2         # below this many confident items, show low-confidence ones too
+_LOW_TIER_MIN = 2         # below this many strong matches, show weak ones too
+_MIN_ITEM_TOKENS = 40     # below this much budget left no further item can fit
+_est_text = functools.lru_cache(maxsize=4096)(estimate_tokens)
+_OMIT_TEXT_IDS = 6        # omitted ids listed in the TEXT (structured lists up to 10)
+
+
+def _fit_text(data: dict, budget: int) -> int:
+    """Make the rendered text fit the budget after packing: list fewer omitted ids
+    in the text, then move the last items to `omitted`. Returns how many omitted
+    ids the text may list. (Packing reserves only a little for the omitted line;
+    with many omissions the id list alone is ~150 tokens.)"""
+    n_ids = _OMIT_TEXT_IDS
+    data["budget"]["used_estimate"] = budget            # widest header while fitting
+    item_lines = {it["id"]: _est_text(_render_item(it)) for it in data["items"]}
+    for _ in range(64):
+        rest = _render_recall_text({**data, "items": []}, n_ids)
+        if estimate_tokens(rest) + sum(item_lines[it["id"]] for it in data["items"]) <= budget \
+                and estimate_tokens(_render_recall_text(data, n_ids)) <= budget:
+            break
+        if data["omitted"]["count"] and n_ids > 0:
+            n_ids -= 1
+            continue
+        if not data["items"]:
+            break
+        it = data["items"].pop()
+        om = data["omitted"]
+        om["ids"].insert(0, it["id"])
+        del om["ids"][_OMIT_LIST_MAX:]
+        om["count"] += 1
+        om["reasons"]["budget"] = om["reasons"].get("budget", 0) + 1
+        n_ids = _OMIT_TEXT_IDS
+    return n_ids
 # The heuristic over-counts JSON punctuation: measured estimate/actual ~1.22 (median,
 # o200k and cl100k) on recall payloads, so JSON estimates are scaled back by that.
 _JSON_FACTOR = 1.2
@@ -1390,6 +1424,13 @@ def _pack(data: dict, cands: list, budget: int, max_items: int, terms: set,
     def cost(text: str, obj) -> int:
         t = estimate_tokens(text)
         return max(t, _json_tokens(obj)) if scope == "both" else t
+
+    def item_cost(it) -> int:
+        # header/tail estimated per item, the (possibly long) text memoized by value:
+        # recomputing it for every candidate made packing the slowest step
+        if scope == "both":
+            return cost(_render_item(it), it)
+        return estimate_tokens(_render_item({**it, "text": ""})) + _est_text(it["text"])
 
     limit = int(budget * _BUDGET_MARGIN)
     data["items"] = []
@@ -1419,6 +1460,9 @@ def _pack(data: dict, cands: list, budget: int, max_items: int, terms: set,
         if len(data["items"]) >= max_items:
             omit(cand, "max_items")
             continue
+        if limit - used < _MIN_ITEM_TOKENS:     # budget spent: count the rest, no costing
+            omit(cand, "budget")
+            continue
         it = {"id": cand["id"], "rank": len(data["items"]) + 1, "text": cand["text"],
               "truncated": False, "score": round(cand["score"], 2), **cand["meta"]}
         if explain and cand.get("why"):
@@ -1428,13 +1472,13 @@ def _pack(data: dict, cands: list, budget: int, max_items: int, terms: set,
         if cand.get("duplicates"):
             it["duplicates"] = cand["duplicates"][:3]
         remaining = limit - used
-        full = cost(_render_item(it), it)
+        full = item_cost(it)
         if full <= min(remaining, item_cap):
             data["items"].append(it)
             used += full
             continue
         shell_it = {**it, "text": "", "truncated": True, "chars": len(cand["text"])}
-        allow = min(remaining, item_cap) - cost(_render_item(shell_it), shell_it)
+        allow = min(remaining, item_cap) - item_cost(shell_it)
         if allow < 15:
             omit(cand, "budget")
             continue
@@ -1444,7 +1488,7 @@ def _pack(data: dict, cands: list, budget: int, max_items: int, terms: set,
             it["text"], it["truncated"] = snippet, bool(cut)
             if cut:
                 it["chars"] = len(cand["text"])
-            c2 = cost(_render_item(it), it)
+            c2 = item_cost(it)
             if c2 <= remaining or allow <= 15:
                 break
             allow = max(15, allow - (c2 - remaining) - 3)
@@ -1517,9 +1561,16 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
                 data["next"] = "token_budget too small for any text: raise it, or " + data["next"]
     if not data["omitted"]["count"]:
         data["omitted"] = {"count": 0, "ids": [], "reasons": {}}
-    text = _render_recall_text(data)
+    n_ids = _OMIT_TEXT_IDS
+    if not data["budget"].get("too_small"):
+        n_ids = _fit_text(data, budget)
+        if data["omitted"]["count"] and not data.get("next"):
+            data["next"] = "get_memories(ids=...) with the ids above for the full text"
+    text = _render_recall_text(data, n_ids)
     data["budget"]["used_estimate"] = estimate_tokens(text)
-    data["budget"]["structured_estimate"] = _json_tokens(data)
+    data["_text_ids"] = n_ids        # internal: how the text lists omissions (not output)
+    data["budget"]["structured_estimate"] = _json_tokens(
+        {k: v for k, v in data.items() if k != "_text_ids"})
     if record_access and data["items"]:
         with _store_lock:                 # usage stats only; never a ranking signal
             _record_access([it["id"] for it in data["items"]])
@@ -2479,7 +2530,9 @@ def recall_context(query: str, project: str = "", token_budget: int = 0, user_id
                 "budget": {"token_budget": int(token_budget or RECALL_BUDGET), "used_estimate": 0,
                            "estimator": ESTIMATOR}, "no_answer": True, "next": f"error: {e}"}
         return _tool_result(f"❌ recall_context: {e}", data)
-    return _tool_result(_render_recall_text(data), data)
+    text = _render_recall_text(data)
+    data.pop("_text_ids", None)
+    return _tool_result(text, data)
 
 
 @mcp.tool(output_schema=schemas.GET_MEMORIES_SCHEMA)
@@ -3399,11 +3452,13 @@ if __name__ == "__main__":
         _reranker.preload_async()
 
     def _warm_corpus():
-        # build the default user's recall index in the background so the first
-        # recall after a (re)start does not pay for it
+        # build the default user's recall index and run one throwaway query
+        # embedding in the background, so the first recall after a (re)start pays
+        # neither the index build nor the accelerator's first-inference setup
         try:
-            with _store_lock:
+            with _store_lock:            # same lock as tool bodies: one model user at a time
                 _corpus(DEFAULT_USER)
+                _embed_queries(["query: warm-up"])
         except Exception as e:
             logger.debug("corpus warm-up skipped: %s", e)
     if _PIPELINE != "legacy":

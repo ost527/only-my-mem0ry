@@ -21,6 +21,7 @@ strength. Hubs (entities mentioned by too many memories) are not traversed.
 Only memories reached through at least one hop receive the relation prior.
 """
 import re
+import heapq
 
 from mem0_text import norm_key
 
@@ -112,7 +113,8 @@ def entity_keys_in_query(query: str, alias_map: dict, known_keys) -> set:
 
 def spread(start: set, mem_entities: list, ent_mems: dict, visible: set, base: dict,
            explicit: dict, depth: int = 2, decay: float = 0.6, gate: float = 1.0,
-           hubs=frozenset(), fanout: int = 40, visible_explicit=None, names=None) -> dict:
+           hubs=frozenset(), fanout: int = 10, visible_explicit=None, names=None,
+           frontier_max: int = 24, ent_per_mem: int = 12, offer_df_max: int = 30) -> dict:
     """Multi-hop expansion. Returns {memory index: (activation, via)} for memories
     reached through >= 1 hop (activation in (0, 1]).
 
@@ -124,12 +126,21 @@ def spread(start: set, mem_entities: list, ent_mems: dict, visible: set, base: d
     explicit[e]      [(other entity, predicate, [evidence memory indices])] (both
                      directions already included by the caller)
     visible_explicit evidence allowed for explicit relations (defaults to `visible`)
+
+    Bounded on purpose: real notes mention dozens of identifiers each, and an
+    unbounded walk reached ~every memory of a 2k-memory store in ~0.2-0.8 s. Per
+    hop only the `fanout` most relevant bridges of an entity, the `ent_per_mem`
+    rarest entities of a bridge and the `frontier_max` strongest entities go on;
+    an entity points at its memories only if it is specific (<= offer_df_max).
     """
     vis_x = visible if visible_explicit is None else visible_explicit
     reached = {}
     seen = set(start)
     frontier = {e: (1.0, e, frozenset()) for e in start}
     name = names or {}
+
+    def df(e):
+        return len(ent_mems.get(e, ()))
 
     def _offer(i, a, via):
         if a > reached.get(i, (0.0, ""))[0]:
@@ -138,15 +149,12 @@ def spread(start: set, mem_entities: list, ent_mems: dict, visible: set, base: d
     for _hop in range(max(0, depth)):
         nxt = {}
         for e, (a, path, _src) in frontier.items():
-            bridges = [i for i in ent_mems.get(e, ()) if i in visible]
-            bridges.sort(key=lambda i: (-base.get(i, 0.0), i))
-            for i in bridges[:fanout]:
-                g = min(1.0, base.get(i, 0.0) / gate) if gate > 0 else 0.0
-                if g <= 0.0:
-                    continue
-                for e2 in mem_entities[i]:
-                    if e2 in seen or e2 in hubs:
-                        continue
+            cands = [i for i in ent_mems.get(e, ()) if i in visible and base.get(i, 0.0) > 0]
+            for i in heapq.nlargest(fanout, cands, key=lambda i: (base[i], -i)):
+                g = min(1.0, base[i] / gate) if gate > 0 else 0.0
+                ents = sorted((x for x in mem_entities[i] if x not in seen and x not in hubs),
+                              key=lambda x: (df(x), x))[:ent_per_mem]
+                for e2 in ents:
                     a2 = a * decay * g
                     prev = nxt.get(e2)
                     if prev is None or a2 > prev[0]:
@@ -164,7 +172,12 @@ def spread(start: set, mem_entities: list, ent_mems: dict, visible: set, base: d
                 a2 = a * decay
                 if a2 > nxt.get(e2, (0.0, "", frozenset()))[0]:
                     nxt[e2] = (a2, f"{path} -{predicate}-> {name.get(e2, e2)}", frozenset())
+        if len(nxt) > frontier_max:
+            nxt = dict(heapq.nlargest(frontier_max, nxt.items(),
+                                      key=lambda kv: (kv[1][0], kv[0])))
         for e2, (a2, via, bridged_by) in nxt.items():
+            if df(e2) > offer_df_max:
+                continue                    # too generic to point at specific evidence
             for i in ent_mems.get(e2, ()):
                 # a memory is not "reached" through an entity it activated itself
                 if i in visible and i not in bridged_by:
