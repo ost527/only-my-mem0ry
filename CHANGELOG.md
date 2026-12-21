@@ -138,6 +138,19 @@ same-machine measurements, not a guarantee.
   revert, when `projects.json` changed after the approval (other projects,
   aliases or `shared_tags`); it used to restore the old file and drop those
   changes. Edit the aliases with `project_aliases` instead.
+- Duplicate, conflict and repeated-preference proposals are made only between
+  memories with the same tags (project aliases count as the same project). A
+  merge keeps only the survivor's tags, so merging copies tagged for
+  different projects hid the fact from the other project's recall.
+- Sending a revised correction for the same memory now creates a new
+  correction proposal and marks the earlier pending one stale; it used to be
+  dropped because the feedback was already recorded. A correction proposal
+  for a memory that was already superseded (for example by an earlier
+  correction) goes stale on approval instead of adding a second corrected
+  version next to the first.
+- Approving a project-alias proposal re-checks its rename statements, like
+  other proposals: if one was edited, deleted or is no longer active, the
+  proposal goes stale and `projects.json` is not changed.
 
 ### Notes
 - **Client compatibility:** text tools keep the wrapped output schema older

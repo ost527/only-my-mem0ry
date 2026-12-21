@@ -338,6 +338,51 @@ def test_pinned_memory_is_never_superseded_by_consolidation(srv):
         srv.unpin_memory(a)
 
 
+@pytest.mark.parametrize("case,tags_a,tags_b,merged", [
+    ("other_project", "dupscope-alpha", "dupscope-beta", False),
+    ("extra_shared_tag", "dupscope-gamma", "dupscope-gamma,infra", False),
+    ("same_project", "dupscope-delta", "dupscope-delta", True),
+    ("alias_of_same_project", "dupscope-old", "dupscope-new", True),
+])
+def test_duplicates_merge_only_within_one_scope(srv, tmp_path, monkeypatch, case, tags_a,
+                                                tags_b, merged):
+    # the survivor keeps only its own tags, so copies in different scopes are never merged
+    monkeypatch.setattr(srv, "_projects", srv.Projects(str(tmp_path / "projects.json")))
+    srv.project_aliases("dupscope-new", "dupscope-old")
+    uid = "v2_dupscope_" + case
+    text = "Deployments to the edge cluster run on Friday afternoons"
+    a = _id(srv.add_memory(text, user_id=uid, tags=tags_a))
+    b = _id(srv.add_memory(text + ".", user_id=uid, tags=tags_b))
+    props = srv.propose_consolidation(user_id=uid).structured_content["proposals"]
+    together = [p for p in props if {a, b} <= set(p["member_ids"])]
+    assert bool(together) == merged, props
+    if merged:
+        res = srv.review_consolidation(together[0]["id"], "approve", user_id=uid).structured_content
+        assert res["ok"] and res["status"] == "applied"
+
+
+@pytest.mark.parametrize("kind,texts", [
+    ("merge_duplicates", ["Deployments run on Friday" + suffix for suffix in ("", ".", "!")]),
+    ("resolve_conflict", ["Cache TTL 30", "Cache TTL 60"]),
+    ("merge_preferences", ["I prefer concise replies", "I prefer short answers"]),
+])
+def test_supersede_approval_rechecks_all_scopes(srv, kind, texts):
+    uid = "v2_scope_change_" + kind
+    ids = [_id(srv.add_memory(text, user_id=uid, tags="scope-alpha")) for text in texts]
+    props = srv.propose_consolidation(user_id=uid, kinds=kind).structured_content["proposals"]
+    p = next(p for p in props if p["kind"] == kind and set(p["member_ids"]) == set(ids))
+    # Even if only the last member moved, do not rewrite the survivor or replace anyone.
+    moved = p["action"]["supersede"][-1]
+    srv.tag_memory(moved, "scope-beta")
+    before = srv._snapshot(srv._load_meta(), ids)
+    res = srv.review_consolidation(p["id"], "approve", user_id=uid,
+                                   merged_text="Merged text").structured_content
+    assert not res["ok"] and res["status"] == "stale", res
+    assert srv._get_aux().get_proposal(p["id"])["status"] == "stale"
+    assert not srv._get_aux().oplog(p["id"])
+    assert srv._snapshot(srv._load_meta(), ids) == before
+
+
 @pytest.mark.parametrize("change", ["extend", "semantic", "pinned", "unchanged"])
 def test_retire_expired_rechecks_working_memory(srv, change):
     # approval re-checks what made the proposal (expired, active, unpinned working memory)
@@ -414,6 +459,32 @@ def test_alias_revert_preserves_later_project_changes(srv, tmp_path, monkeypatch
     assert srv._projects.data() == later, rv
     assert not rv["ok"] and rv["status"] == "applied"
     assert [e["op"] for e in srv._get_aux().oplog(pid)] == ["apply"]
+
+
+@pytest.mark.parametrize("change", ["edited", "deleted", "retired", "unchanged"])
+def test_alias_proposal_rechecks_its_rename_statement(srv, tmp_path, monkeypatch, change):
+    # approval re-checks the rename statement the alias proposal was made from
+    monkeypatch.setattr(srv, "_projects", srv.Projects(str(tmp_path / "projects.json")))
+    uid = "v2_alias_evidence_" + change
+    ev = _id(srv.add_memory("chore: rebrand kelp-old -> kelp-prime", user_id=uid))
+    props = srv.propose_consolidation(user_id=uid, kinds="project_alias").structured_content
+    pid = next(p["id"] for p in props["proposals"] if p["action"].get("project") == "kelp-prime")
+    if change == "edited":
+        srv.update_memory(ev, "chore: rebrand kelp-old -> kelp-next")
+    elif change == "deleted":
+        srv.delete_memory(ev)
+    elif change == "retired":
+        srv.set_status(ev, "retired")
+
+    res = srv.review_consolidation(pid, "approve", user_id=uid).structured_content
+    if change == "unchanged":
+        assert res["ok"] and res["status"] == "applied"
+        assert srv._projects.resolve("kelp-old")[0] == "kelp-prime"
+    else:
+        assert not res["ok"] and res["status"] == "stale", res
+        assert srv._get_aux().get_proposal(pid)["status"] == "stale"
+        assert srv._projects.data() == {"projects": {}}
+        assert not srv._get_aux().oplog(pid)
 
 
 # ---- 6. relations ---------------------------------------------------------------------
@@ -572,6 +643,58 @@ def test_correction_feedback_goes_through_a_proposal(srv):
     srv.review_consolidation(pid, "revert", user_id=uid)
     assert srv._load_meta()["status"].get(x) is None
     assert x in _ids(srv.recall_context("eta-svc cache TTL", project="eta-svc", user_id=uid))
+
+
+def test_revised_correction_replaces_the_pending_proposal(srv):
+    # a corrected correction is proposed; only the latest one stays approvable
+    uid = "v2_fb_revise"
+    x = _id(srv.add_memory("theta-api keeps user sessions in Memcached", user_id=uid,
+                           tags="theta-api"))
+    aux = srv._get_aux()
+
+    def correct(text):
+        return srv.memory_feedback(x, "correction", correction=text,
+                                   user_id=uid).structured_content
+
+    def pending_corrections():
+        props = srv.propose_consolidation(user_id=uid, analyze=False).structured_content
+        return [p["id"] for p in props["proposals"] if p["kind"] == "correction"]
+
+    first = correct("theta-api keeps user sessions in Redis")["proposal_id"]
+    revised = correct("theta-api keeps user sessions in Redis with a 30 minute TTL")["proposal_id"]
+    assert first and revised and revised != first
+    assert aux.get_proposal(revised)["action"]["text"].endswith("30 minute TTL")
+    assert pending_corrections() == [revised]
+    assert aux.get_proposal(first)["status"] == "stale"
+    assert correct("theta-api keeps user sessions in Redis with a 30 minute TTL")[
+        "proposal_id"] == revised                        # the same text again: same proposal
+    assert pending_corrections() == [revised]
+    assert correct("theta-api keeps user sessions in Redis")["proposal_id"] == first
+    assert pending_corrections() == [first]              # back to the first text
+    assert srv.review_consolidation(revised, "approve", user_id=uid).structured_content[
+        "status"] == "stale"
+    res = srv.review_consolidation(first, "approve", user_id=uid).structured_content
+    assert res["ok"] and res["status"] == "applied"
+    assert srv._load_meta()["status"].get(x) == "superseded"
+
+
+@pytest.mark.parametrize("query", ["", "where are user sessions kept"])
+def test_correction_of_a_replaced_memory_is_not_applied(srv, query):
+    # once a correction replaced the memory, a later one sent for the old memory goes
+    # stale instead of adding a second corrected version next to the first
+    uid = "v2_fb_replaced_" + ("same" if not query else "other")
+    x = _id(srv.add_memory("iota-api keeps user sessions in Memcached", user_id=uid,
+                           tags="iota-api"))
+    first = srv.memory_feedback(x, "correction", correction="iota-api keeps user sessions in "
+                                "Redis", user_id=uid).structured_content["proposal_id"]
+    assert srv.review_consolidation(first, "approve", user_id=uid).structured_content["ok"]
+    n = len(srv._get_all(uid))
+    later = srv.memory_feedback(x, "correction", query=query, correction="iota-api keeps user "
+                                "sessions in Redis with a 30 minute TTL",
+                                user_id=uid).structured_content["proposal_id"]
+    res = srv.review_consolidation(later, "approve", user_id=uid).structured_content
+    assert not res["ok"] and res["status"] == "stale", res
+    assert len(srv._get_all(uid)) == n and not srv._get_aux().oplog(later)
 
 
 def test_degraded_mode_without_aux_keeps_recall_working(srv, monkeypatch):

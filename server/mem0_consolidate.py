@@ -54,11 +54,27 @@ def _active(d: dict) -> bool:
     return d.get("status", "active") == "active"
 
 
+def _scope(d: dict) -> frozenset:
+    """The tag keys that decide where a memory is found (project scopes and tag
+    filters): `scope` when the caller resolved project aliases into it, else the
+    normalized tags."""
+    if d.get("scope") is not None:
+        return frozenset(d["scope"])
+    return frozenset(k for k in (norm_key(t) for t in d.get("tags") or []) if k)
+
+
+def _same_scope(a: dict, b: dict) -> bool:
+    """A supersede keeps only the survivor's tags, so it is proposed only between
+    memories found in the same places; copies tagged for different projects
+    stay apart."""
+    return _scope(a) == _scope(b)
+
+
 def duplicates(docs: list, dup_pairs: list) -> list:
     """dup_pairs: [(i, j, cosine)] at/above the duplicate threshold."""
     sims = {}
     for i, j, s in dup_pairs:
-        if _active(docs[i]) and _active(docs[j]):
+        if _active(docs[i]) and _active(docs[j]) and _same_scope(docs[i], docs[j]):
             sims[(min(i, j), max(i, j))] = s
     out = []
     for cl in cluster_by_pairs(list(sims)):
@@ -83,7 +99,8 @@ def conflicts(docs: list, band_pairs: list) -> list:
     out = []
     for i, j, s in band_pairs:
         a, b = docs[i], docs[j]
-        if not (_active(a) and _active(b)) or not is_conflict_pair(a["text"], b["text"]):
+        if not (_active(a) and _active(b) and _same_scope(a, b)) or \
+                not is_conflict_pair(a["text"], b["text"]):
             continue
         older, newer = sorted((a, b), key=lambda d: (d.get("created") or "", d["id"]))
         if older.get("pinned"):
@@ -105,7 +122,7 @@ def preferences(docs: list, band_pairs: list, min_sim: float) -> list:
     pairs = []
     for i, j, s in band_pairs:
         a, b = docs[i], docs[j]
-        if s < min_sim or not (_active(a) and _active(b)):
+        if s < min_sim or not (_active(a) and _active(b) and _same_scope(a, b)):
             continue
         is_pref = all(d.get("type") == "preference" or _PREF_CUE.search(d["text"]) for d in (a, b))
         if is_pref:

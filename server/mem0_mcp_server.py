@@ -2997,17 +2997,31 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
                 {"op": "set_status", "ids": [memory_id], "status": "retired"},
                 f"retire {memory_id[:8]} (flagged {sig}); or fix its text with update_memory, "
                 f"which also lifts the flag")
-        if sig == "correction" and res["created"]:
+        if sig == "correction":
+            # even when the feedback record already exists (its identity has no correction
+            # text): a revised correction is a new proposal, and only the latest one sent
+            # for this memory stays pending, so two corrections can never both be applied
             meta = _meta_view()
             pid = _proposal_id("correction", [(memory_id, _thash(text)), ("new", _thash(correction))])
-            aux.upsert_proposal(
+            st = aux.upsert_proposal(
                 pid, uid, "correction", [memory_id], _thash(text),
                 {"reason": "explicit correction feedback", "feedback_id": res["id"],
                  "old_text": text[:300]},
                 {"op": "add_correction", "replace": memory_id, "text": correction.strip(),
                  "tags": list((meta.get("tags") or {}).get(memory_id) or []),
                  "mem_type": (meta.get("types") or {}).get(memory_id) or ""},
-                f"replace {memory_id[:8]} with the corrected fact (adds it, supersedes the old)")
+                f"replace {memory_id[:8]} with the corrected fact (adds it, supersedes the old)"
+            )["status"]
+            if st == "stale":                       # sent before, then replaced: current again
+                aux.set_proposal(pid, status="pending")
+                st = "pending"
+            if st == "pending":
+                for q in aux.list_proposals(uid, ("pending",), limit=1000):
+                    if q["kind"] == "correction" and q["member_ids"] == [memory_id] \
+                            and q["id"] != pid:
+                        aux.set_proposal(q["id"], status="stale")
+            else:                                   # already applied or rejected: nothing new
+                pid = None
     verb = "recorded" if res["created"] else "already recorded (unchanged)"
     msg = f"{sig} feedback {verb} for {memory_id}"
     if res["replaced"]:
@@ -3122,15 +3136,22 @@ def project_aliases(project: str = "", aliases: str = "", shared_tags: str = "",
                             {"projects": {}, "message": f"error: {e}"})
 
 
+def _consolidation_scope(tags: list, projects: dict) -> frozenset:
+    """Resolve aliases and normalize tag keys the same way at proposal and approval."""
+    return frozenset(norm_key(projects.get(norm_key(t), t)) for t in tags) - {""}
+
+
 def _consolidation_docs(uid: str, meta: dict, c: "_Corpus") -> list:
     now = datetime.datetime.now().astimezone()
     pinned = set(meta.get("pinned") or [])
+    projects = _projects.all_keys()
     docs = []
     for i, mid in enumerate(c.ids):
         start, end, _ = interval(mid, meta, c.created)
+        tags = (meta.get("tags") or {}).get(mid) or []
         docs.append({
-            "id": mid, "text": c.texts[i], "hash": c.hashes[i],
-            "tags": (meta.get("tags") or {}).get(mid) or [],
+            "id": mid, "text": c.texts[i], "hash": c.hashes[i], "tags": tags,
+            "scope": sorted(_consolidation_scope(tags, projects)),
             "type": (meta.get("types") or {}).get(mid) or "",
             "layer": effective_layer(mid, meta),
             "explicit_layer": (meta.get("layers") or {}).get(mid) or "",
@@ -3364,15 +3385,28 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                                                "can be approved")
             meta = _load_meta()
             current = {mid: _memory_text(mid) for mid in p["member_ids"]}
-            if p["kind"] != "project_alias":
-                missing = [mid for mid, t in current.items() if t is None]
-                changed = [mid for mid, t in current.items()
-                           if t is not None and _thash(t) not in p["fingerprint"].split(",")]
-                if missing or changed:
+            missing = [mid for mid, t in current.items() if t is None]
+            changed = [mid for mid, t in current.items()
+                       if t is not None and _thash(t) not in p["fingerprint"].split(",")]
+            # an alias proposal's members are its rename statements: they must still stand
+            inactive = [mid for mid, t in current.items() if t is not None and
+                        status_of(meta.get("status", {}), mid) != "active"] \
+                if p["kind"] == "project_alias" else []
+            if missing or changed or inactive:
+                aux.set_proposal(proposal_id, status="stale")
+                return res(False, "stale", "memories changed since the proposal "
+                                           f"(missing {missing}, edited {changed}"
+                                           + (f", no longer active {inactive}" if inactive else "")
+                                           + "); run propose_consolidation again")
+            if p["action"].get("op") == "supersede":
+                projects = _projects.all_keys()
+                tags = meta.get("tags") or {}
+                scopes = {_consolidation_scope(tags.get(mid) or [], projects)
+                          for mid in p["member_ids"]}
+                if len(scopes) > 1:
                     aux.set_proposal(proposal_id, status="stale")
-                    return res(False, "stale", "memories changed since the proposal "
-                                               f"(missing {missing}, edited {changed}); "
-                                               "run propose_consolidation again")
+                    return res(False, "stale", "memories no longer share the same scope "
+                                               "(tags or project aliases changed)")
             if p["kind"] == "retire_expired":
                 lapsed = [mid for mid in p["member_ids"] if not _still_expired_working(mid, meta)]
                 if lapsed:
@@ -3380,6 +3414,16 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                     return res(False, "stale", "no longer an expired, active working memory "
                                                "(validity, layer, status or pin changed): "
                                                f"{lapsed}; nothing was changed")
+            if p["kind"] == "correction":
+                # already replaced (e.g. by an earlier correction): adding this corrected
+                # fact as well would leave two versions of it standing
+                replaced = [mid for mid in p["member_ids"]
+                            if status_of(meta.get("status", {}), mid) == "superseded"]
+                if replaced:
+                    aux.set_proposal(proposal_id, status="stale")
+                    return res(False, "stale", f"already superseded: {replaced}; send the "
+                                               "correction for the memory that replaced it "
+                                               "(get_memories shows it); nothing was changed")
             try:
                 changes, before, after = _apply_proposal(p, meta, merged_text)
             except ValueError as e:

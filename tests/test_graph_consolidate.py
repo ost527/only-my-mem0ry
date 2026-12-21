@@ -113,6 +113,23 @@ class TestConsolidate:
         docs = [_doc(1, "a"), _doc(2, "a!", status="superseded")]
         assert duplicates(docs, [(0, 1, 0.99)]) == []
 
+    def test_supersede_proposals_stay_within_one_scope(self):
+        # the survivor keeps only its own tags: memories whose tags put them in
+        # different scopes are never merged, resolved or folded into one
+        def pair(texts, tags_b, **kw):
+            return [_doc(1, texts[0], tags=["alpha"], **kw), _doc(2, texts[1], tags=tags_b, **kw)]
+        dup = ("a", "a!")
+        conf = ("the db listens on port 5432", "the db listens on port 5433")
+        pref = ("사용자는 짧은 답변을 선호한다", "짧게 답하는 걸 선호한다고 다시 말했다")
+        for tags_b, together in ((["Alpha"], True), (["beta"], False), (["alpha", "infra"], False)):
+            assert bool(duplicates(pair(dup, tags_b), [(0, 1, 0.99)])) == together, tags_b
+            assert bool(conflicts(pair(conf, tags_b), [(0, 1, 0.9)])) == together, tags_b
+            assert bool(preferences(pair(pref, tags_b, type="preference"), [(0, 1, 0.9)],
+                                    0.86)) == together, tags_b
+        aliased = [_doc(1, "a", tags=["old-name"], scope=["new-name"]),     # the server resolves
+                   _doc(2, "a!", tags=["new-name"], scope=["new-name"])]    # aliases into scope
+        assert duplicates(aliased, [(0, 1, 0.99)])
+
     def test_conflict_newer_supersedes_older(self):
         docs = [_doc(1, "the db listens on port 5432"), _doc(5, "the db listens on port 5433")]
         out = conflicts(docs, [(0, 1, 0.9)])
