@@ -338,6 +338,43 @@ def test_pinned_memory_is_never_superseded_by_consolidation(srv):
         srv.unpin_memory(a)
 
 
+@pytest.mark.parametrize("change", ["extend", "semantic", "pinned", "unchanged"])
+def test_retire_expired_rechecks_working_memory(srv, change):
+    # approval re-checks what made the proposal (expired, active, unpinned working memory)
+    uid = "v2_expiry_" + change
+    text = "coral-job retries batch uploads every five minutes"
+    mid = _id(srv.add_memory(text, user_id=uid, layer="working",
+                             valid_from="2000-01-01", valid_to="2000-01-02"))
+    props = srv.propose_consolidation(user_id=uid, kinds="retire_expired").structured_content
+    pid = next(p["id"] for p in props["proposals"] if p["member_ids"] == [mid])
+    if change == "extend":
+        srv.set_validity(mid, "2000-01-01", "2999-01-01")
+        assert mid in _ids(srv.recall_context(text, user_id=uid))
+    elif change == "semantic":
+        srv.set_memory_layer(mid, "semantic")
+        assert srv._load_meta()["layers"][mid] == "semantic"
+    elif change == "pinned":
+        srv.pin_memory(mid)
+        assert mid in srv._load_meta()["pinned"]
+
+    try:
+        res = srv.review_consolidation(pid, "approve", user_id=uid).structured_content
+    finally:
+        if change == "pinned":
+            srv.unpin_memory(mid)
+    assert srv._memory_text(mid) == text
+    if change == "unchanged":
+        assert res["ok"] and res["status"] == "applied"
+        assert srv._load_meta()["status"][mid] == "retired"
+    else:
+        assert not res["ok"] and res["status"] == "stale", res
+        assert srv._get_aux().get_proposal(pid)["status"] == "stale"
+        assert mid not in srv._load_meta()["status"]
+        assert not srv._get_aux().oplog(pid)
+        if change == "extend":
+            assert mid in _ids(srv.recall_context(text, user_id=uid))
+
+
 def test_rename_statement_becomes_alias_proposal(srv):
     uid = "v2_alias_prop"
     _seed(srv, uid)
@@ -348,8 +385,35 @@ def test_rename_statement_becomes_alias_proposal(srv):
     assert srv._projects.resolve("omicron-old")[0] == "omicron-old"     # not applied yet
     srv.review_consolidation(p["id"], "approve", user_id=uid)
     assert srv._projects.resolve("omicron-old")[0] == "omicron-prime"
-    srv.review_consolidation(p["id"], "revert", user_id=uid)
+    rv = srv.review_consolidation(p["id"], "revert", user_id=uid).structured_content
+    assert rv["ok"] and rv["status"] == "reverted"
     assert srv._projects.resolve("omicron-old")[0] == "omicron-old"
+
+
+@pytest.mark.parametrize("change", ["project", "alias", "shared_tags"])
+def test_alias_revert_preserves_later_project_changes(srv, tmp_path, monkeypatch, change):
+    # a revert must not restore an old projects.json over changes made after the approval
+    monkeypatch.setattr(srv, "_projects", srv.Projects(str(tmp_path / "projects.json")))
+    uid = "v2_alias_drift_" + change
+    srv.add_memory("chore: rebrand coral-old -> coral-prime", user_id=uid)
+    props = srv.propose_consolidation(user_id=uid, kinds="project_alias").structured_content
+    pid = next(p["id"] for p in props["proposals"] if p["action"].get("project") == "coral-prime")
+    assert srv.review_consolidation(pid, "approve", user_id=uid).structured_content["ok"]
+    assert srv._projects.resolve("coral-old")[0] == "coral-prime"
+    applied = srv._projects.data()
+    if change == "project":
+        srv.project_aliases("pearl-app", "pearl-old")
+    elif change == "alias":
+        srv.project_aliases("coral-prime", "coral-old,coral-cli")
+    else:
+        srv.project_aliases(shared_tags="infra,operations")
+    later = srv._projects.data()
+    assert later != applied
+
+    rv = srv.review_consolidation(pid, "revert", user_id=uid).structured_content
+    assert srv._projects.data() == later, rv
+    assert not rv["ok"] and rv["status"] == "applied"
+    assert [e["op"] for e in srv._get_aux().oplog(pid)] == ["apply"]
 
 
 # ---- 6. relations ---------------------------------------------------------------------

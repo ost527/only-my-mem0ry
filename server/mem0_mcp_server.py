@@ -124,6 +124,7 @@ from mem0_graph import mention_keys, mention_surfaces, spread, hubs_of  # noqa: 
 from mem0_rerank import Reranker  # noqa: E402
 from mem0_consolidate import (  # noqa: E402
     text_hash as _thash, analyze as _consolidation_analyze, proposal_id as _proposal_id,
+    expired_working as _expired_working,
 )
 import mem0_schemas as schemas  # noqa: E402
 
@@ -3141,6 +3142,22 @@ def _consolidation_docs(uid: str, meta: dict, c: "_Corpus") -> list:
     return docs
 
 
+def _still_expired_working(mid: str, meta: dict) -> bool:
+    """retire_expired's own test (expired_working) on the memory as it is NOW: a
+    validity extended, a layer changed, a pin or a status change since the
+    proposal was made means it no longer applies."""
+    try:
+        payload = getattr(m.vector_store.get(mid), "payload", None) or {}
+    except Exception:
+        return False
+    _, end, _ = interval(mid, meta, {mid: payload.get("created_at") or ""})
+    doc = {"id": mid, "hash": "", "layer": effective_layer(mid, meta),
+           "status": status_of(meta.get("status", {}), mid),
+           "pinned": mid in set(meta.get("pinned") or []),
+           "expired": end is not None and end <= datetime.datetime.now().astimezone()}
+    return bool(_expired_working([doc]))
+
+
 def _similar_pairs(c: "_Corpus", low: float, dup: float, max_docs: int) -> tuple:
     import numpy as np
     if c.emb is None or len(c.ids) < 2 or len(c.ids) > max_docs:
@@ -3356,6 +3373,13 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                     return res(False, "stale", "memories changed since the proposal "
                                                f"(missing {missing}, edited {changed}); "
                                                "run propose_consolidation again")
+            if p["kind"] == "retire_expired":
+                lapsed = [mid for mid in p["member_ids"] if not _still_expired_working(mid, meta)]
+                if lapsed:
+                    aux.set_proposal(proposal_id, status="stale")
+                    return res(False, "stale", "no longer an expired, active working memory "
+                                               "(validity, layer, status or pin changed): "
+                                               f"{lapsed}; nothing was changed")
             try:
                 changes, before, after = _apply_proposal(p, meta, merged_text)
             except ValueError as e:
@@ -3376,6 +3400,11 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
         entry = log[-1]
         meta = _load_meta()
         if "projects" in entry["before"]:
+            if _projects.data() != entry["after"]["projects"]:
+                return res(False, "applied", "projects.json changed after the proposal was "
+                                             "applied (projects, aliases or shared tags); "
+                                             "restoring it would drop those changes, so edit "
+                                             "the aliases by hand (project_aliases)")
             _projects.save(entry["before"]["projects"])
             changes = ["restored projects.json"]
         else:

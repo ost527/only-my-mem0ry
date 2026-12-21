@@ -130,6 +130,14 @@ same-machine measurements, not a guarantee.
   results (dense always filled the limit), so "hybrid" behaved as dense-only.
   Left as-is on the legacy path for an exact rollback; v2 fuses the signals.
 - Tests and the eval used to write into the live `~/.mem0/history.db`.
+- Approving an expired-working-memory proposal re-checks that the memory is
+  still an expired, active, unpinned working memory; if its validity was
+  extended, its layer changed or it was pinned or retired meanwhile, the
+  proposal goes stale and nothing changes (it used to be retired anyway).
+- Reverting an approved project-alias proposal is refused, like a memory
+  revert, when `projects.json` changed after the approval (other projects,
+  aliases or `shared_tags`); it used to restore the old file and drop those
+  changes. Edit the aliases with `project_aliases` instead.
 
 ### Notes
 - **Client compatibility:** text tools keep the wrapped output schema older
