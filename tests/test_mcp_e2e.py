@@ -182,6 +182,11 @@ def test_feedback_survives_backend_restart_and_proxy_heals(env, backend):
     assert after[target] < before[target]                # demoted by explicit feedback
     _stop(backend["p"])
     assert not _listening(env["port"])
+    # usage stats are written in the background; a clean stop must have flushed them
+    meta = json.load(open(env["tmp"] / "memory_meta.json", encoding="utf-8"))
+    assert sum(int(v.get("count", 0)) for v in meta["access"].values()) > 0
+    log = (env["tmp"] / "backend.log").read_text(errors="replace")
+    assert "Update available" not in log and "FastMCP 3" not in log     # no banner/PyPI check
     backend["p"] = _start(env, "backend2.log")
     assert dict(run(_order(env, q))) == after            # persisted in the aux DB
     top = run(_order(env, q))[0][0]
@@ -218,3 +223,43 @@ def test_second_backend_on_same_store_refuses(env, backend):
     assert p.returncode == 1, p.stderr[-1500:]
     assert "single" in (p.stderr + p.stdout).lower() or "writer lock" in (p.stderr + p.stdout)
     assert time.time() - t0 < 120
+
+
+def test_proxy_reuses_one_upstream_session_and_reopens_on_new_boot(backend, env, monkeypatch):
+    import importlib
+    monkeypatch.syspath_prepend(SERVER_DIR)
+    monkeypatch.setenv("MEM0_MCP_PORT", str(env["port"]))
+    monkeypatch.setenv("MEM0_PROXY_REUSE_SESSION", "1")
+    sys.modules.pop("mem0_proxy", None)
+    proxy = importlib.import_module("mem0_proxy")
+
+    async def go():
+        up = proxy._Upstream()
+        first = await up()
+        async with first:                          # what ProxyTool.run does per call
+            await first.call_tool("project_aliases", {})
+        assert await up() is first and first.is_connected()          # reused
+        real = up._boot_id
+
+        async def other_boot():
+            return "a-different-boot"
+        up._boot_id = other_boot                   # the backend restarted
+        second = await up()
+        assert second is not first and not first.is_connected()
+        async with second:
+            await second.call_tool("project_aliases", {})
+        up._boot_id = real
+        assert await real() == backend_boot()
+
+        async def no_health():
+            return None
+        up._boot_id = no_health                    # older backend without /health
+        fresh = await up()
+        assert fresh is not second and not fresh.is_connected()     # per-call session
+        await up._drop()
+        await up.http.aclose()
+
+    def backend_boot():
+        import httpx
+        return httpx.get(f"http://127.0.0.1:{env['port']}/health").json()["boot"]
+    run(go())

@@ -1,0 +1,31 @@
+WEBVTT
+
+00:00:00.080 --> 00:00:04.920
+Edited public highlight cut of the original v2 run.
+Waiting time is removed; every excerpt comes from real
+MCP and client events.
+
+00:00:05.080 --> 00:00:12.920
+Control: a fresh Gemini CLI session queries the empty
+isolated memory store through MCP and correctly says no
+Project Kitebird decision is stored.
+
+00:00:13.080 --> 00:00:22.920
+Write: Codex CLI stores the fictional decision with
+rollout token heron-harbor-4579 and feature flag
+KITE-HERON-4579 as one explicit memory.
+
+00:00:23.080 --> 00:00:31.920
+Recall: a separate fresh Gemini CLI session retrieves
+the same memory through MCP, with the same memory id,
+rollout token and feature flag.
+
+00:00:32.080 --> 00:00:39.920
+Application: Gemini uses the recalled memory in its
+exact Korean answer. The memory id, token and feature
+flag match the write.
+
+00:00:40.080 --> 00:00:44.920
+Provenance: no canned answer, fake app screen or new AI
+call. Full inputs, outputs, hashes and reproducibility
+notes are in the transcript.

@@ -4,65 +4,138 @@
 
 [![CI](https://github.com/ost527/only-my-mem0ry/actions/workflows/ci.yml/badge.svg)](https://github.com/ost527/only-my-mem0ry/actions/workflows/ci.yml)
 
-**A fully local, zero-config [Mem0](https://github.com/mem0ai/mem0) memory server for MCP clients on macOS.**
-No LLM, no API key, no cloud — and no switch to flip. It starts when your IDE/CLI
-opens and shuts itself off (freeing RAM) when you're done.
+**Carry project decisions from one AI client to the next.**
+
+only-my-mem0ry is a local long-term memory server shared by MCP clients on one
+macOS user account. Memory content and embeddings stay in `~/.only-my-mem0ry`
+on your Mac, but a cloud-backed client may send any memory it puts into its
+prompt to its model provider ([details](#local-storage-and-client-privacy)).
+
+### What it looks like
+
+*In a fictional project, Codex CLI stored a deployment condition in English; a
+fresh Gemini CLI session found it through MCP and applied it to a Korean release
+checklist — condensed from a verified run on one Mac.*
+
+[![Poster for the 45 second Codex CLI to Gemini CLI memory handoff highlight](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-poster-small.png)](https://github.com/ost527/only-my-mem0ry/releases/download/v0.10.0/only-my-mem0ry-v2-two-ai-handoff-edit.mp4)
+
+**[Watch/download the v0.10.0 highlight MP4 (45 s)](https://github.com/ost527/only-my-mem0ry/releases/download/v0.10.0/only-my-mem0ry-v2-two-ai-handoff-edit.mp4)**.
+Transcripts: [English](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-transcript.en.md) · [한국어](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-transcript.ko.md). Captions: [EN](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit.en.vtt) · [KO](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit.ko.vtt).
+Reproduce/compare: [demo reproduction](docs/demo/REPRODUCING.md) · [benchmark evidence](docs/benchmark.md).
+
+**1. Empty store — Gemini CLI:** `recall_context` finds no Project
+Kitebird deployment decision; Gemini says none is stored.<br>
+**2. Writer — Codex CLI:** `add_memory` stores one decision in English: use
+rollout token `heron-harbor-4579` and ship the offline-first sync planner
+behind `KITE-HERON-4579`.<br>
+**3. Fresh session — Gemini CLI:** with no prior chat or answer, it finds that
+memory through MCP and uses the exact flag and token in a Korean release
+checklist.
+
+Automated validation confirmed that the empty-store answer had neither value
+and that the fresh reader used the exact flag, token, and memory ID. In
+practice, a new client can start from a decision another client saved instead
+of making you repeat it. The run used server snapshot `a057eab` and is
+separate from the performance measurements below.
+
+[Quick start](#quick-start) · [How it helps](#how-it-helps) ·
+[Privacy details](#local-storage-and-client-privacy) ·
+[Measured evidence](#measured-release-evidence) · [Tools](#tools) ·
+[Configuration](#configuration) · [Troubleshooting](#troubleshooting)
 
 > Unofficial community tool — not affiliated with mem0ai.
 
 ---
 
-## Highlights
+## How it helps
 
-- 🧠 **No LLM in the loop.** Your MCP client is *already* a capable LLM, so it
-  does the "smart memory" reasoning (extract facts, dedup, merge, resolve
-  conflicts) and calls simple primitives. No second model, no API key, no cost.
-- 💾 **100% local.** Embeddings run on-device (`intfloat/multilingual-e5-small`);
-  memories live in a local **Chroma** store at `~/.only-my-mem0ry/chroma`. Works offline.
-- ⚡ **Auto-managed lifecycle.** Launching a client starts the backend on demand;
-  closing the last client lets it idle-exit and free ~200 MB. No manual toggle.
-- 🤝 **Multi-client safe.** Kiro, Claude Desktop, Cursor, … all share **one**
-  backend process — a single Chroma writer, no duplicate servers, no zombies.
-- 📌 **Always-on core memory.** Pin the few must-not-forget facts; they're
-  mirrored to a file your rules load every session, so they're always in context
-  — no search required.
-- 🔎 **Recall v2.** Korean/English cross-lingual search, project aliases (old
-  names and tags), token-budgeted `recall_context` with structured output, memory
-  layers and valid time (`as_of`), approval-based consolidation proposals, local
-  relation memory, and explicit feedback. Usage, measurements, apply/rollback (in
-  Korean): **[docs/recall-v2.ko.md](docs/recall-v2.ko.md)**
+| Problem | What changes |
+|---|---|
+| A fresh client or session asks for the same project decision. | Configured clients share one local backend, so the next client can retrieve it. |
+| Korean/English notes are mixed, or a project was renamed. | Recall v2 searches both languages and follows aliases without retagging old memories. |
+| Memory results are too long or only loosely related. | `recall_context` applies relevance checks and a token budget, and reports ids, omissions, `no_answer`, and whether an item is labeled `(weak match)`. |
+| Corrections leave stale answers beside current ones. | Supersede/status, validity periods, feedback, and approval-only cleanup keep current facts visible without deleting history. |
 
 ---
 
-## How it fits together
+## Local storage and client privacy
 
-```
-  ┌────────────┐  stdio   ┌───────────────┐   HTTP 127.0.0.1:8765   ┌─────────────────────┐
-  │ MCP client │─spawns──▶│  mem0_proxy   │────────────────────────▶│  mem0 backend (one) │
-  │ (Kiro/IDE) │◀─tools───│ (per client)  │  forwards + keepalive   │  embed + Chroma     │
-  └────────────┘          └───────────────┘                         └─────────────────────┘
-        │ close ─▶ proxy dies ─▶ backend idle-exits (frees RAM)              ▲ single writer
-   more clients ── each spawns its own lightweight proxy ────────────────────┘ (shared backend)
-```
+| Question | Answer |
+|---|---|
+| **What stays on this Mac?** | Memory text, embeddings, metadata, feedback/proposals/relations, aliases, history, and the core mirror under `~/.only-my-mem0ry` (vectors in `chroma/`), plus backend logs in `~/Library/Logs/only-my-mem0ry.log`. They are local files, not an encrypted vault; the backend listens on `127.0.0.1` by default. |
+| **What does this server send out?** | Within this server's code, memory text is not sent to a remote service. There is no second LLM and no server-side LLM API key. mem0 telemetry is off unless explicitly enabled. Remaining network use is installation/model downloads and Hugging Face metadata/download checks when a model is missing or an online retry is needed; FastMCP update checks are off by default. Memory contents are not part of those checks. `MEM0_AUTO_OFFLINE=1` uses Hugging Face offline mode when the embedder is fully cached; use `HF_HUB_OFFLINE=1` and review startup behavior for strict offline use. |
+| **What may the AI client send out?** | The client controls its prompt. A cloud-backed client may send any recalled memory it inserts into model context to its model provider — like the rest of your conversation. This server cannot audit or prevent that. |
 
-Your client launches a tiny **stdio proxy**. The proxy starts the **shared HTTP
-backend** on demand and forwards every tool call to it, keeping it warm while you
-work. When the last client closes, the backend idle-exits on its own.
+`127.0.0.1` binding limits network exposure, but it is not authentication: this
+backend has no separate per-request credential. Treat local processes and users that
+can reach the port as trusted, and do not bind it to a shared interface.
 
 ---
 
-## Requirements
+## Who it is for
 
-- **macOS 12+**
-- **Python 3.10+** (`python3`)
-
-That's it — no Xcode, no API keys, no external services. The embedding model
-downloads once on first use (~470 MB for the default multilingual model), then runs
-fully offline.
+| Good fit | Poor fit |
+|---|---|
+| One person using several MCP-capable clients under one trusted macOS user account. | Teams needing multi-device memory, permissions, encryption/access control, or synchronized sharing; shared machines where other local users/processes are untrusted. |
+| Durable project decisions, paths, incidents, preferences, and corrections — especially across Korean and English — with inspectable local data and reversible history. | A server that reasons for you, or a guarantee that a cloud model never sees recalled memory. The calling client does the reasoning and controls its model prompt. |
+| Users comfortable installing a Python/launchd service and editing MCP client configuration. | Windows/Linux-only setups, high-throughput concurrent writers, or users who cannot accept a serialized single-writer design. |
+| Users who can spend some client context on tool schemas in exchange for richer memory control (or reduce it with lean mode). | Extremely context-constrained clients for which even the reduced MCP schema is too large. |
 
 ---
 
-## Install
+## Measured release evidence
+
+> Same-machine synthetic comparison of public `main` (`b8463e2`), the first
+> public Recall v2 snapshot (`a057eab`, “early v2”), and the fixed-default
+> release candidate. The store has 2,314 fictional memories; latency ranges are
+> two interleaved runs. Token counts are measured MCP payload size in o200k,
+> not billed LLM usage: a client decides whether to forward only the text block
+> or text plus `structuredContent`. Full method, raw data and caveats:
+> [docs/benchmark.md](docs/benchmark.md). See also the
+> [v0.10.0 release notes](docs/releases/v0.10.0.md#english).
+
+| Measurement | main `b8463e2` | early v2 `a057eab` | fixed v2 default |
+|---|---|---|---|
+| `search_memories` hit@1, holdout 3 test (11 answerable) | 6/11 (0.55) ‡ | 11/11 (1.00) | 11/11 (1.00) |
+| `recall_context` hit@1, same questions | n/a | 9/11 (0.82) | 10/11 independent; 11/11 on the same test after a glossary fix prompted by the first run’s miss † |
+| `recall_context` weak-only test (6 unanswerable) | n/a | 5/6 declined; 0.3 shown/question | 5/6 declined; 0.2 shown/question |
+| `search_memories` warm p50 / p95, ms | 289–291 / 344–416 | 112–113 / 190–198 | 52–53 / 93–100 |
+| `recall_context` warm p50 / p95, ms | n/a | 148–149 / 173–186 | 71–72 / 91–95 |
+| Start → first valid answer, as shipped / HF offline control, s | 12.5–13.6 / 7.6 | 12.8–13.2 / 8.1 | 8.2–8.3 / 8.2–8.3 |
+| 4 clients + 1 writer, p50 / p95, ms | 1,219–1,260 / 1,322–1,323 | 704–772 / 1,226–1,252 | 306–312 / 613 |
+| Broad Korean `search_memories`, text block / everything sent, o200k | 3,287 / 6,582 | 3,937 / 7,882 | 1,544 / 3,097 |
+| Tool definitions the model sees, o200k | 3,639 (16 tools) | 6,247 (27 tools) | 4,798 (27 tools); 3,466 with `MEM0_TOOLSET=lean` (19) |
+
+† In development, `recall_context` scored 10/11 (0.91) on its first independent
+test. We added `환율/fx` to the glossary after seeing the one missed question
+in the test split. The release candidate's 11/11 on those same questions is
+not an independent result.
+
+‡ `main` uses Chroma's approximate index: hit@1 was 6/11 in both runs here and
+7/11 (0.64) in an earlier matrix on the same data.
+
+Regressions and limits: the default still returns text-tool answers both as
+text and wrapped `structuredContent` for open-session compatibility; with HF
+offline for every version the fixed candidate's first answer is about 0.6 s
+behind `main`; fixed tool definitions cost 1,159 o200k tokens more than `main`
+(though less than early v2, and lean is below `main`); tagged search remains a
+browse mode for weak-only questions; and all corpora are maintainer-written
+synthetic data. The demo above is a real earlier `a057eab` run, separate from
+this performance measurement.
+
+---
+
+## Quick start
+
+### 1. Requirements
+
+- macOS 12+ with a per-user GUI session and `launchd` (the installer is macOS-specific)
+- Python 3.10+ available as `python3` (3.10–3.13 in CI; dependency wheels determine newer-version installs)
+- Disk/network for the first install and one-time embedding-model download
+
+No server-side LLM or LLM API key is required. Xcode is not normally needed when prebuilt dependency wheels are available.
+
+### 2. Install
 
 ```bash
 git clone https://github.com/ost527/only-my-mem0ry.git
@@ -70,22 +143,21 @@ cd only-my-mem0ry
 ./install.sh
 ```
 
-`install.sh` creates a virtualenv, installs deps (mem0ai, fastmcp, chromadb,
-sentence-transformers), and registers a single **on-demand** `launchd` agent for
-the backend. It prints the exact MCP config snippet to copy. Tune defaults via
-env vars:
+`install.sh` creates a virtualenv, installs dependencies (mem0ai, fastmcp,
+chromadb, sentence-transformers), and registers one **on-demand** `launchd`
+backend agent. It prints the exact MCP configuration snippet to copy. Tune the
+port or idle timeout at install time if needed:
 
 ```bash
 MEM0_MCP_PORT=8800 MEM0_IDLE_TIMEOUT=900 ./install.sh
 ```
 
----
+### 3. Connect your MCP client
 
-## Connect your MCP client
-
-Add this to your client's MCP config (e.g. `~/.kiro/settings/mcp.json`, Claude
-Desktop, Cursor) — point it at the **stdio proxy** (use the absolute paths
-`install.sh` prints):
+Add the server to a client that supports command-based stdio MCP servers — for
+example in `~/.kiro/settings/mcp.json` or the MCP configuration of another IDE,
+CLI, or desktop client. These are configuration examples, not a certification of
+every client. Use the absolute paths printed by `install.sh`:
 
 ```json
 {
@@ -98,104 +170,211 @@ Desktop, Cursor) — point it at the **stdio proxy** (use the absolute paths
 }
 ```
 
-Restart the client. The first memory call takes a few seconds (the backend cold-
-starts and loads the embedder); after that it's instant.
+Restart the client. The first memory call can take several seconds or longer while
+the backend starts, performs startup checks, and loads the embedder. The first-ever
+run may also download the embedding model from Hugging Face if it is not cached.
+On a store of roughly two thousand memories, the first memory lookup after a
+backend restart can also wait for warm-up; subsequent calls avoid that particular
+cost. Measured cold-start and warm-state numbers are in
+[Measured release evidence](#measured-release-evidence).
+
+### 4. Make memory lookup automatic
+
+The server ships instructions and tool descriptions that say when to use
+memory, but clients expose them differently. For dependable behavior, paste the
+rules snippet from [Making memory use automatic](#making-memory-use-automatic)
+into the agent's persistent rules. For a few facts that must be present in every
+session, use [core memory](#core-memory-loaded-every-session).
+
+---
+
+## Upgrade and rollback
+
+### Upgrade an existing source install
+
+Recall v2 does not require a destructive store migration, but back up before a
+major upgrade. Close MCP clients first so the backend does not restart during the
+backup:
+
+```bash
+launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server 2>/dev/null || true
+cp -R -p ~/.only-my-mem0ry ~/.only-my-mem0ry.bak.$(date +%Y%m%d-%H%M%S)
+cd /ABS/PATH/only-my-mem0ry
+git pull --ff-only
+./install.sh
+```
+
+`install.sh` refreshes dependencies and the launchd definition while preserving a
+timestamped backup of an existing plist. Starting the backend with
+`launchctl kickstart gui/$(id -u)/com.only-my-mem0ry.server` is enough for
+correctness; an already open compatible client session does not have to re-list
+tools. Restart the client when convenient so it uses the new proxy code and its
+performance improvements.
+Stores created before the 0.2.0 embedder change need the migration choice in
+[Search ranking and tuning](#search-ranking-and-tuning).
+
+### Roll back
+
+- **Search behavior only:** set `MEM0_RECALL_PIPELINE=legacy` in the backend
+  environment and restart the backend. This switches memory search back to the
+  pre-v2 path and does not use the v2 recall state for ranking; it does not remove
+  the v2 management tools or erase their data.
+- **Search answer shape:** `full_text=True` per call, or `MEM0_SEARCH_BUDGET=0`
+  on the backend, restores the pre-v0.10 full-text output. Text tools already
+  keep the compatible wrapped output schema by default; if you explicitly opted
+  into `MEM0_WRAP_TEXT_RESULTS=0`, unset it — and only re-enable it while no
+  client session is open across the switch.
+- **Code:** stop the backend, check out the prior source version, and re-run
+  `./install.sh`. Older code ignores the v2 sidecar keys/files, so data restoration
+  is normally unnecessary; use the backup only if something actually went wrong.
+
+The detailed operational apply/rollback runbook is
+[docs/recall-v2.ko.md §7–8](docs/recall-v2.ko.md#7-적용-절차-운영) (Korean).
+
+---
+
+## Architecture at a glance
+
+```
+  ┌────────────┐  stdio   ┌───────────────┐   HTTP 127.0.0.1:8765   ┌─────────────────────┐
+  │ MCP client │─spawns──▶│  mem0_proxy   │────────────────────────▶│  mem0 backend (one) │
+  │            │◀─tools───│ (per client)  │  forwards + keepalive   │  embed + Chroma     │
+  └────────────┘          └───────────────┘                         └─────────────────────┘
+        │ close ─▶ proxy dies ─▶ backend idle-exits (frees RAM)              ▲ single writer
+   more clients ── each spawns its own lightweight proxy ────────────────────┘ (shared backend)
+```
+
+Your client launches a tiny **stdio proxy**. The proxy starts the **shared HTTP
+backend** on demand and forwards every tool call to it, keeping it warm while you
+work. When the last client closes, the backend exits after its idle timeout.
 
 ---
 
 ## Tools
 
+Tool definitions themselves occupy model context, and Recall v2 adds management
+tools. If that overhead does not fit your client, `MEM0_TOOLSET=lean` hides eight
+management tools while recall, feedback, and get remain (see
+[docs/recall-v2.ko.md §10](docs/recall-v2.ko.md#10-남은-제약), Korean).
+
+The MCP schema exposed by the server is authoritative. These are the common
+forms; `…` means additional optional filters or controls documented in the schema.
+
+### Retrieve and write
+
 | Tool | What it does |
 |------|--------------|
-| `add_memory(text, user_id?, tags?, mem_type?, origin?, source?, confidence?)` | Store a fact verbatim. Optional `tags` (e.g. a project name) scope later search; `mem_type` sets ONE semantic category; `origin`/`source` record [provenance](#provenance--confidence-where-it-came-from-how-sure); `confidence` (`low`/`medium`/`high`) records how sure you are. Returns the nearest existing memories so you can reconcile. |
-| `add_memories(items_json, user_id?)` | **Batch**-store many memories in ONE locked pass — `items_json` is a JSON array of `{text, tags?, mem_type?, origin?, source?, confidence?}`. |
-| `update_memory(id, text)` | Replace/merge an existing memory (avoid duplicates). The prior text is archived to [history](#versioning--history-no-silent-overwrite) first. |
-| `delete_memory(id)` | Remove an outdated or contradicted memory (prior text archived to history). |
-| `search_memories(query, user_id?, tags?, mem_type?, origin?, min_confidence?, since?, until?, changed_since?)` | Semantic search with optional post-filters that **combine (AND)**: `tags` (ANY-match), `mem_type`, `origin`, `min_confidence`, and date windows (`since`/`until` by created, `changed_since` by updated). Returns memories **with IDs** (📌 pinned, `[type]`, «provenance», `(conf: …)`, `#tags` shown). |
-| `tag_memory(id, tags)` | Set/replace a memory's tags (empty string clears). Tags live in the sidecar, so they survive `update_memory`. |
-| `set_memory_type(id, mem_type)` | Set/replace a memory's semantic **type** — one of 13 categories (empty string clears). |
-| `set_provenance(id, origin?, source?)` | Set/replace a memory's **provenance** — `origin` ∈ explicit/inferred/imported + free-text `source` (both empty clears). |
-| `set_confidence(id, confidence?)` | Set/replace a memory's **confidence** — `low`/`medium`/`high` (empty string clears). |
-| `memory_history(id)` | Show a memory's archived prior versions (newest first) plus the current text. |
-| `restore_memory(id, n?)` | Restore prior version `n` (n=1 = most recent); re-adds as a NEW id if the memory was deleted. |
-| `list_memories(user_id?, since?, until?)` | List everything stored (optionally within a created-date window); IDs + 📌/`[type]`/«provenance»/`(conf:…)`/`#tags` shown. |
-| `pin_memory(id)` | Pin a memory into always-on **core** (mirrored to a file your rules load every session). Bounded by `MEM0_CORE_BUDGET`. |
-| `unpin_memory(id)` | Remove from core; the memory stays stored and searchable. |
-| `recall_context(query, project?, token_budget?, as_of?, layer?, …)` | **Preferred recall.** Only memories that are actually relevant (or `no_answer`), within a token budget, long ones cut to key sentences; aliases and KO/EN included. structuredContent + text. |
-| `get_memories(ids)` | Full text + metadata by id (user-scoped). |
-| `memory_feedback(memory_id, signal, query?, project?, …)` | useful / irrelevant / wrong / outdated / correction / withdraw; bounded effect on ranking. |
-| `set_validity(id, valid_from?, valid_to?)` / `set_memory_layer(id, layer?)` | When a fact is true / memory layer (semantic, episodic, procedural, working). |
-| `project_aliases(project?, aliases?, shared_tags?, remove?)` | Old project names/tags as aliases (memories are not retagged). |
-| `propose_consolidation()` / `review_consolidation(id, approve\|reject\|revert)` | Clean-up **proposals** (no change) -> explicit approve / reject / revert. |
-| `add_relation` / `explore_relations` / `remove_relation` | Evidence-backed entity relations, bounded multi-hop. |
+| `recall_context(query, project?, token_budget?, as_of?, layer?, …)` | **Preferred retrieval path.** Returns only memories that pass the relevance checks (or `no_answer`), within an estimated token budget, with long memories cut to key sentences. Includes ids, omissions, structuredContent and text, plus the `(weak match)` label when present. |
+| `get_memories(ids, user_id?, max_chars?)` | Fetch full text and metadata for ids returned by retrieval/search, within the selected user's memories. |
+| `search_memories(query, tags?, project?, as_of?, layer?, …, full_text?)` | Semantic/lexical search with composable filters (`mem_type`, `origin`, `min_confidence`, date windows, status, and more). Returns memories **with IDs** (📌 pinned, `[type]`, «provenance», `(conf: …)`, `#tags` shown). The default answer is budgeted and points omitted or shortened text to `get_memories(ids)`; `full_text=True` restores the pre-budget full output. |
+| `add_memory(text, user_id?, tags?, mem_type?, origin?, source?, confidence?, supersedes?, force?, layer?, valid_from?, valid_to?)` | Store one fact verbatim. Returns nearby existing memories so the calling agent can reconcile instead of duplicating. `supersedes` records a replacement in the same call. |
+| `add_memories(items_json, user_id?)` | Store many memories in one locked pass; `items_json` is a JSON array of memory objects. |
+| `update_memory(memory_id, text)` | Replace/merge an existing memory; the prior text is archived to [history](#version-history) first. |
+| `delete_memory(memory_id)` | Explicitly remove a memory; prior text is archived to history. Prefer supersede/retire for corrections you may need to audit. |
+| `memory_feedback(memory_id, signal, query?, project?, …)` | Record useful / irrelevant / wrong / outdated / correction / withdraw feedback. Feedback has a limited effect on ranking and is never triggered merely by reads. |
 
-**Prompt & resources** (for clients that surface them) make recall low-friction —
-no need for the agent to *remember* to search:
+### Inspect, scope, and correct
+
+| Tool | What it does |
+|------|--------------|
+| `list_memories(user_id?, since?, until?)` | List memories, optionally within a created-date window. |
+| `pin_memory(memory_id)` / `unpin_memory(memory_id)` | Add/remove a memory in the pinned **core** set; the memory itself remains stored either way. |
+| `memory_history(memory_id)` / `restore_memory(memory_id, n?)` | Inspect archived prior versions and restore one reversibly. |
+| `tag_memory(memory_id, tags)` | Set/replace free-form project or area tags. |
+| `set_memory_type(memory_id, mem_type)` | Set one semantic type (`fact`, `decision`, `instruction`, `event`, …). |
+| `set_provenance(memory_id, origin?, source?)` | Record explicit/inferred/imported origin and a free-text source. |
+| `set_confidence(memory_id, confidence?)` | Record low/medium/high confidence. |
+| `set_validity(memory_id, valid_from?, valid_to?)` | Set when the fact is valid, independent of when it was stored. |
+| `set_memory_layer(memory_id, layer?)` | Set semantic / episodic / procedural / working layer (`core` is reached by pinning). |
+| `supersede_memory(new_id, old_ids, reason?)` | Mark older memories as replaced without deleting them. |
+| `set_status(memory_id, status)` | Mark active/superseded/retired lifecycle state. |
+
+### Aliases, cleanup, and relations
+
+| Tool | What it does |
+|------|--------------|
+| `project_aliases(project?, aliases?, shared_tags?, remove?)` | Manage old project names/tags as aliases without retagging memories. |
+| `propose_consolidation(user_id?, kinds?, limit?, analyze?)` | Analyze duplicates, conflicts, repeated preferences, stale working memory, run logs, and renames; creates **proposals only**. |
+| `review_consolidation(proposal_id, decision, …)` | Explicitly approve, reject, or revert a proposal. Nothing is deleted and pins are not changed. |
+| `add_relation(subject, predicate, object, evidence_ids, …)` | Record an evidence-backed entity relation. |
+| `explore_relations(entity, depth?, user_id?, project?, …)` | Walk explicit and co-mentioned relations with their supporting evidence shown. |
+| `remove_relation(relation_id, user_id?)` | Retract an explicit relation without touching the cited memory. |
+
+**Prompt & resources** (for clients that expose them) make memory lookup easier —
+the agent does not have to *remember* to search:
 
 | Kind | Name | What it does |
 |------|------|--------------|
-| Prompt | `load_context(query?)` | Pull relevant memories into the conversation as context — invoke at the start of a task so the agent recalls instead of re-asking. No query = list all. |
+| Prompt | `load_context(query?)` | Pull relevant memories into the conversation — invoke at the start of a task so the agent can use what is stored instead of asking again. Without a query, it lists all memories. |
 | Prompt | `curate_memories()` | Maintenance pass: full inventory + usage stats, with instructions for the agent to merge duplicates, drop stale facts, rewrite, and re-balance core. |
-| Prompt | `answer(query)` | Answer a question grounded **only** in stored memory — the server retrieves the relevant memories and frames them; the agent answers from them with `[id]` citations (the local, no-LLM equivalent of a RAG `answer`). |
+| Prompt | `answer(query)` | Answer a question grounded **only** in stored memory — the server retrieves and packages relevant memories; the agent answers from them with `[id]` citations. No server-side LLM is involved. |
 | Resource | `memory://all` | All stored memories (with IDs). |
-| Resource | `memory://core` | The pinned always-on **core** set. |
+| Resource | `memory://core` | The pinned **core** set. |
 | Resource | `memory://search/{query}` | Hybrid-ranked memories for `query`. |
 
 ---
 
-## Getting agents to use memory *proactively*
+## Making memory use automatic
 
-Storage is half the problem; the other half is getting agents to *recall before
-asking* and *save without being told* — so you never repeat yourself and tokens
-aren't burned re-explaining. Three layers push for that:
+Storage is only half the problem. The other half is getting agents to *look
+before they ask* and *save durable facts without being told*, which reduces
+repeated explanations and the tokens spent on them. Three layers support that
+behavior:
 
 1. **Server instructions** (built in). Sent to every client in the MCP
-   initialize response; most clients inject them into the agent's system
-   prompt: search memory at task start and before asking the user anything,
-   save durable facts the moment they appear, reconcile instead of duplicating,
+   initialize response; clients that expose MCP instructions may inject them into
+   the agent's system prompt: look up memory at task start and before asking the
+   user anything, save durable facts the moment they appear, reconcile instead of duplicating,
    never store secrets. Both the backend and the proxy declare them (a FastMCP
    proxy answers initialize itself), see `server/mem0_instructions.py`.
-2. **When-to-call tool descriptions** (built in). `search_memories` and
-   `add_memory` carry explicit triggers, so even an agent that reads only the
-   tool schema knows *when* to fire them.
+2. **Tool descriptions with usage triggers** (built in). `recall_context`,
+   `search_memories`, and `add_memory` say when they should be used, so even an
+   agent that reads only the tool schema knows *when* to call them.
 3. **A rules-file snippet** (recommended). Clients differ in whether they
-   surface server instructions, so for maximum reliability also paste this into
-   the agent's always-on rules (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, Kiro
+   expose server instructions, so for maximum reliability also paste this into
+   the agent's persistent rules (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, Kiro
    steering, ...):
 
    ```markdown
    ## Long-term memory (only-my-mem0ry)
-   You have persistent memory shared with the user's other LLM clients/agents. Use it without being asked:
-   - Task start: call search_memories with the task's key terms.
-   - Before asking the user anything: search_memories first — the answer may already be stored.
-   - On learning a durable fact (decision, preference, config, path, environment quirk): call add_memory immediately, one atomic fact per call.
-   - Reconcile, don't duplicate: update_memory to refine/merge; delete_memory when a memory becomes wrong.
+   You have persistent memory shared with the user's other LLM clients/agents.
+   Use it without being asked:
+   - Task start: call recall_context with the task's key terms and the current project
+     (use search_memories for exact filters).
+   - Before asking the user anything: recall first — the answer may already be stored;
+     if recall returns no_answer, say it is not stored.
+   - On learning a durable fact (decision, preference, config, path, environment quirk):
+     call add_memory immediately, one atomic fact per call.
+   - Reconcile, don't duplicate: update_memory to refine/merge; use the
+     supersedes parameter on add_memory or supersede_memory when a new fact
+     replaces an old one; delete only junk.
    - Never store secrets (passwords, API keys, tokens).
    ```
 
 ---
 
-## Core memory (always-on)
+## Core memory (loaded every session)
 
-Retrieval has one structural gap: the agent has to *decide* to search. **Core
-memory** closes it. Pin the handful of must-not-forget facts — project identity,
-key paths, environment, core preferences — and they're mirrored to a plain file,
-`~/.only-my-mem0ry/CORE_MEMORY.md`, that your always-on rules load **every session**.
-Those facts reach the agent with no tool call and no retrieval luck.
+Search-based memory has one structural limitation: the agent must *decide* to
+search. **Core memory** covers that gap. Pin the handful of must-not-forget facts —
+project identity, key paths, environment, core preferences — and they are mirrored
+to a plain file, `~/.only-my-mem0ry/CORE_MEMORY.md`, that your persistent rules load
+**every session**. Those facts reach the agent without a tool call or dependence on
+search ranking.
 
-- **Pin / unpin.** `pin_memory(id)` adds a memory to core; `unpin_memory(id)`
+- **Pin / unpin.** `pin_memory(memory_id)` adds a memory to core; `unpin_memory(memory_id)`
   removes it. Either way the memory stays stored and searchable; pinned entries
   show 📌 in `search_memories` / `list_memories`.
 - **Bounded by design.** Core is capped at `MEM0_CORE_BUDGET` characters
-  (default 4000). It loads into *every* session, so the cap keeps that always-on
+  (default 4000). It loads into *every* session, so the cap keeps that core
   block small — pinning past it is refused until you unpin or shorten.
-- **Activate it once.** Add a line to your always-on rules file so the agent
+- **Activate it once.** Add a line to your persistent rules file so the agent
   reads the mirror at the start of every session:
 
   ```markdown
-  ## Core memory (always-on)
+  ## Core memory (loaded every session)
   At the START of every session, read ~/.only-my-mem0ry/CORE_MEMORY.md — the user's
-  pinned, always-on core memory. (Claude Code: import it with `@~/.only-my-mem0ry/CORE_MEMORY.md`.)
+  pinned core memory. (Claude Code: import it with `@~/.only-my-mem0ry/CORE_MEMORY.md`.)
   ```
 
 The mirror file is auto-generated (re-synced on every pin/unpin and at backend
@@ -204,32 +383,51 @@ resource and shown at the top of `load_context`.
 
 ---
 
-## Tags (lightweight scoping)
+## Tags
 
-Memories can carry **tags** — short labels, typically a project name (`32min`) or
-area (`infra`) — so you can scope recall to one context:
+Memories can carry **tags** — short labels, typically a project name (`harbor-cms`) or
+area (`infra`) — so you can narrow a search to one context:
 
-- **Set tags** when storing: `add_memory(text, tags="32min, infra")`, or label an
-  existing memory with `tag_memory(id, "32min")` (an empty string clears them).
-- **Scope a search**: `search_memories(query, tags="32min")` returns only memories
+- **Set tags** when storing: `add_memory(text, tags="harbor-cms, infra")`, or label an
+  existing memory with `tag_memory(memory_id, "harbor-cms")` (an empty string clears them).
+- **Scope a search**: `search_memories(query, tags="harbor-cms")` returns only memories
   carrying **any** of those tags. Without `tags`, search spans everything — so
   shared/common facts stay visible across every project.
 - Tags render as `#tag` in `search_memories` / `list_memories`, and the HTML
   memory viewer gains a tag filter.
 
 Tags live in the sidecar (`memory_meta.json`), **not** in the vector store, so they
-survive `update_memory` and never affect embeddings or ranking. They are a hard
-post-filter layered on top of hybrid search — complementary to `user_id` (a full
-partition) and to pinning a fact into always-on **core**.
+survive `update_memory` and never affect embeddings or ranking. They filter hybrid search results after retrieval and complement
+`user_id` (a full partition) and pinning a fact into **core**.
 
 ---
 
-## Memory types (typed semantic memory)
+## Project aliases (renames without retagging)
+
+When a project is renamed, record the old name instead of rewriting old memories:
+
+```text
+project_aliases(project="harbor-cms", aliases="dockside-cms")
+```
+
+Names are matched without regard to case or separators and resolve in both directions. A search
+or retrieval scoped to `harbor-cms` then considers memories tagged `harbor-cms` or
+`dockside-cms`, plus untagged/shared-tag memories, while memories tagged only for
+another project stay out. `shared_tags` configures that shared/domain-tag list; unless
+you configure it, a built-in default list applies. A project scope narrows
+retrieval; it is not a security boundary, and explicit relations can still expand to
+linked evidence. `user_id` is the hard data partition inside the store, but it is not
+a credential or access-control boundary against a caller that can already reach the
+trusted local backend.
+
+---
+
+## Memory types
 
 Beyond free-form tags, each memory can carry **one semantic type** — a category
 that says *what kind of thing* it is. Where a tag answers "which project?", a type
 answers "is this a decision, a preference, a fact, an instruction…?" so you can
-scope recall by kind ("show me the user's *preferences*", "what *decisions* were
+narrow retrieval by kind ("show me the user's *preferences*", "what *decisions* were
 made?"). The vocabulary is a fixed set of **13 categories** (inspired by
 [memanto](https://github.com/moorcheh-ai/memanto)'s typed memory):
 
@@ -238,13 +436,13 @@ made?"). The vocabulary is a fixed set of **13 categories** (inspired by
 > `error`
 
 - **Type a memory** when storing: `add_memory(text, mem_type="decision")`, or set
-  it later with `set_memory_type(id, "decision")` (an empty string clears it). On
+  it later with `set_memory_type(memory_id, "decision")` (an empty string clears it). On
   `add_memory` an unrecognized type is **ignored with a warning** — the memory is
   still stored (never dropped), so you lose no data; you can type it afterwards.
-  `set_memory_type` rejects an unknown type outright (nothing is at stake).
+  `set_memory_type` validates first and rejects an unknown type.
 - **Scope a search**: `search_memories(query, mem_type="decision")` returns only
   memories of that type. It **combines with `tags`** (AND): e.g.
-  `search_memories("auth", tags="32min", mem_type="decision")` finds *32min*
+  `search_memories("auth", tags="harbor-cms", mem_type="decision")` finds *harbor-cms*
   decisions about auth. Without `mem_type`, search spans every type.
 - Types render as a `[type]` label in `search_memories` / `list_memories` (and in
   the `curate_memories` inventory), and the HTML viewer gains a type filter and a
@@ -258,35 +456,34 @@ pure post-filter over hybrid search.
 
 ---
 
-## Provenance & confidence (where it came from, how sure)
+## Provenance and confidence
 
-Two more sidecar dimensions let the agent record *how trustworthy* a memory is and
-*where it came from* (inspired by [memanto](https://github.com/moorcheh-ai/memanto)):
+The sidecar can also record *where a memory came from* and *how confident the
+agent was* (inspired by [memanto](https://github.com/moorcheh-ai/memanto)):
 
 - **Provenance** — `origin` (a fixed vocabulary: `explicit` = the user stated it,
-  `inferred` = you deduced it, `imported` = ingested from a file/doc) plus a
+  `inferred` = the agent inferred it, `imported` = imported from a file or document) plus a
   free-text `source` (e.g. `"user chat"`, `"file:report.pdf#p3"`). Set it when
   storing — `add_memory(text, origin="explicit", source="kickoff call")` — or later
-  with `set_provenance(id, origin, source)` (both empty clears it). Renders as
+  with `set_provenance(memory_id, origin, source)` (both empty clears it). Renders as
   `«explicit · kickoff call»`.
-- **Confidence** — a coarse `low` / `medium` / `high` (deliberately **not** a float:
-  no fake precision; *you*, the agent, judge it). Set with
-  `add_memory(text, confidence="high")` or `set_confidence(id, "high")` (empty
+- **Confidence** — a coarse `low` / `medium` / `high` (deliberately **not** a float,
+  which avoids false precision; the calling agent judges it). Set with
+  `add_memory(text, confidence="high")` or `set_confidence(memory_id, "high")` (empty
   clears). Renders as `(conf: high)`.
 
-Both **scope recall** and combine (AND) with `tags`/`mem_type`:
+Both **narrow retrieval** and combine (AND) with `tags`/`mem_type`:
 `search_memories("auth", origin="explicit", min_confidence="medium")` returns only
 explicit, ≥medium-confidence memories about auth. `min_confidence` is a quality
-gate — memories with **no** confidence set are excluded when it is used. On
+filter — memories with **no** confidence set are excluded when it is used. On
 `add_memory` an unknown `origin`/`confidence` is **ignored with a warning** (the
-memory is still stored — no data loss); the `set_*` tools reject an unknown value
-outright. Like tags/types, provenance and confidence live in the sidecar
+memory is still stored — no data loss); the `set_*` tools reject an unknown value. Like tags/types, provenance and confidence live in the sidecar
 (`memory_meta.json`), so they survive `update_memory` and never affect
 embeddings/ranking, and the HTML viewer gains filter dropdowns + chips for both.
 
 ---
 
-## Time-scoped recall (temporal filters)
+## Date-based filtering
 
 mem0 already stores each memory's `created_at` and `updated_at`. `search_memories`
 and `list_memories` expose them as **date filters** (`YYYY-MM-DD`, inclusive, day
@@ -298,22 +495,22 @@ granularity) so you can ask time-bounded questions:
   (updated, else created) on/after a date — memanto's `--changed-since`.
 - `list_memories(since=…, until=…)` — list within a created-date window.
 
-These are pure post-filters over the existing payload (no extra storage), so
+These filters use existing metadata after retrieval (no extra storage), so
 ranking is unaffected; they combine (AND) with the tag/type/origin/confidence
-scopes. An unparseable date is rejected with a clear message.
+scopes. A date that cannot be parsed is rejected with a clear message.
 
 ---
 
-## Versioning & history (no silent overwrite)
+## Version history
 
 `update_memory` and `delete_memory` no longer lose the old text: the prior version
 is **archived to the sidecar first** (principle: never destroy without a backup),
 capped at `MEM0_HISTORY_DEPTH` entries per memory (default 5; `0` disables). A
 deleted memory's history is **kept**, so it can still be inspected and restored.
 
-- `memory_history(id)` lists the archived versions (newest first) plus the current
-  text and the operation (update/delete) that displaced each one.
-- `restore_memory(id, n)` restores version `n` (n=1 = most recent prior). If the
+- `memory_history(memory_id)` lists archived versions (newest first), the current
+  text and the operation (update/delete) that replaced each one.
+- `restore_memory(memory_id, n)` restores version `n` (n=1 = most recent prior). If the
   memory still exists it is updated in place (the current text is archived first, so
   a restore is itself reversible); if it was **deleted**, the old text is re-added as
   a **new** memory id (the original vector is gone), and its tags/type/provenance/
@@ -324,84 +521,101 @@ vector store or ranking.
 
 ---
 
-## Keeping memory tidy (curation)
+## Keeping memory tidy
 
-Every search quietly records lightweight usage stats — retrieval count and
-last-used date — per memory. The `curate_memories` prompt turns those into a
-maintenance pass: it lays out the full inventory (📌 pinned, created date, usage)
-and asks the agent to merge duplicates, drop stale facts, tighten wording, and
-re-balance what deserves an always-on core slot — one tool call at a time. It also
-**flags likely-duplicate clusters** (memories whose cosine similarity ≥
-`MEM0_DUP_THRESHOLD`, computed locally over the stored embeddings — no LLM) as prime
-merge candidates, plus **conflict suspects** — pairs in the same-topic cosine band
-(`[MEM0_CONFLICT_LOW, MEM0_DUP_THRESHOLD)`) that *disagree* on a number, weekday,
-boolean/antonym, or negation (e.g. `port 5432` ↔ `port 5433`, `deploy on Friday` ↔
-`deploy on Monday`), surfaced for you to confirm and reconcile (a deterministic
-heuristic, never an LLM verdict). Run it periodically or whenever memory feels
-noisy. (Low usage alone is never a reason to delete: durable facts stay.)
+Every search records lightweight usage statistics — retrieval count and last-used
+date — for each memory. The `curate_memories` prompt turns those statistics into a
+maintenance review: it lays out the full inventory (📌 pinned, created date, usage)
+and asks the agent to merge duplicates, remove stale facts, tighten wording, and
+rebalance what deserves a pinned core slot, one tool call at a time. It also flags
+likely duplicate clusters — memories whose cosine similarity is at least
+`MEM0_DUP_THRESHOLD`, computed locally over the stored embeddings with no LLM — as
+merge candidates. Conflict suspects are pairs in the same-topic cosine band
+(`[MEM0_CONFLICT_LOW, MEM0_DUP_THRESHOLD)`) that disagree on a number, weekday,
+boolean/antonym, or negation (for example `port 5432` ↔ `port 5433`, or
+`deploy on Friday` ↔ `deploy on Monday`). These are deterministic hints, never LLM
+verdicts, so confirm and reconcile them explicitly. Run the review periodically or
+whenever memory feels noisy. Low usage alone is never a reason to delete: durable
+facts stay.
+
+`curate_memories` is the older agent-driven prompt; any change still happens through
+explicit memory tool calls (including delete/update where the agent confirms them).
+The v2 `propose_consolidation` path is stricter: it creates proposals only, and
+`review_consolidation` applies or reverts them only on explicit approval.
 
 ---
 
-## Bulk: file ingest, batch add & export
+## File import, batch add, and export
 
-- **Ingest a file → memories.** `server/ingest_file.py` extracts text, splits it
-  into **deterministic** chunks (paragraph boundaries + a size target + slight
-  overlap; no LLM, no summarization), and stores each chunk tagged with the filename
-  and marked `origin=imported`, `source=file:<name>#chunk<i>`. Plain text / Markdown
-  / CSV·TSV / JSON / logs need only the stdlib; PDF·DOCX·XLSX use optional parsers
-  isolated in `requirements-ingest.txt` (so only people who ingest those formats
-  install them). Writing needs exclusive store access, so stop the backend first
-  (same rule as the migrations) — or pass `--dry-run` to preview chunks:
+- **Import a file as memories.** `server/ingest_file.py` extracts text and splits
+  it into **deterministic** chunks (paragraph boundaries plus a size target and a
+  slight overlap; no LLM and no summarization). Each chunk is stored with the
+  filename as a tag, `origin=imported`, and `source=file:<name>#chunk<i>`. Plain
+  text, Markdown, CSV/TSV, JSON, and logs need only the standard library. PDF,
+  DOCX, and XLSX use optional parsers isolated in `requirements-ingest.txt`, so
+  install them only if you import those formats. Writing needs exclusive store
+  access, so stop the backend first (the same rule as the migrations), or pass
+  `--dry-run` to preview chunks:
   ```bash
   .venv/bin/python server/ingest_file.py notes.md
   .venv/bin/python server/ingest_file.py report.pdf --target-chars 1000 --overlap 120
   .venv/bin/python server/ingest_file.py notes.md --dry-run   # preview, write nothing
   ```
-- **Batch add.** The `add_memories(items_json)` tool stores many memories in ONE
-  locked pass — `items_json` is a JSON array of `{text, tags?, mem_type?, origin?,
-  source?, confidence?}`. It is the bulk counterpart of `add_memory` (and what the
-  ingest CLI uses under the hood).
-- **Export everything.** `server/export_memory.py` dumps all memories to a single
-  Markdown (`MEMORY.md`-style) or JSON file — id, text, type, tags, provenance,
-  confidence, and created/updated dates. Like the viewer, it reads the store +
+- **Batch add.** The `add_memories(items_json)` tool stores many memories in one
+  locked pass. `items_json` is a JSON array of `{text, tags?, mem_type?, origin?,
+  source?, confidence?}` objects. It is the bulk counterpart of `add_memory`, and
+  the import CLI uses it internally.
+- **Inspect visually.** `server/build_memory_viewer.py` generates a read-only,
+  self-contained `memory-viewer.html` (run `.venv/bin/python
+  server/build_memory_viewer.py --open` to open it). Like the export, it reads the
+  store and sidecar directly; no running backend is required.
+- **Export everything.** `server/export_memory.py` writes all memories to one
+  Markdown (`MEMORY.md`-style) or JSON file: id, text, type, tags, provenance,
+  confidence, and created/updated dates. Like the viewer, it reads the store and
   sidecar **directly** (no model, no LLM, no running backend):
   ```bash
   .venv/bin/python server/export_memory.py                # -> ~/.only-my-mem0ry/MEMORY.md
   .venv/bin/python server/export_memory.py --format json  # -> ~/.only-my-mem0ry/memory-export.json
   ```
+  Current limitation: the viewer and export do not yet expose all v2 metadata and
+  state; in particular, layer and validity-period fields are not rendered. Export
+  is an inspection/interchange file, not a full backup of feedback, proposals,
+  relations, aliases, or history. Copy `~/.only-my-mem0ry` for backup.
 
 ---
 
-## How memory works (the client is the brain)
+## How memory works (the client does the reasoning)
 
-Mem0's value is "smart memory": pull out the durable facts, then add / update /
-delete so memory stays deduplicated and consistent. That normally needs an LLM —
-but **your MCP client is one**, so it does the reasoning and drives these tools:
+Mem0's value is "smart memory": extract durable facts, then add, update, or
+delete entries so memory stays deduplicated and consistent. That normally needs an
+LLM. **Your MCP client is already an LLM**, so it does the reasoning and drives
+these tools:
 
-1. **Extract** the atomic facts worth keeping from the conversation.
-2. **`search_memories`** for related / duplicate / contradicting entries.
+1. **Extract** the smallest facts worth keeping from the conversation.
+2. Use **`search_memories`** to find related, duplicate, or contradictory entries.
 3. **Reconcile**: `add_memory` (new) · `update_memory` (refine/merge) ·
-   `delete_memory` (obsolete).
+   `supersede_memory`/`set_status` (replace/retire) · `delete_memory` (junk only).
 
 To make step 3 easy, `add_memory` returns the nearest existing memories with their
 cosine similarity and **warns when the new entry looks like a near-duplicate**
 (similarity ≥ `MEM0_DUP_THRESHOLD`), so you reconcile (update/merge) instead of
 piling up redundant copies. Under the hood the server uses mem0's `infer=False`
-path — embed and store verbatim — so writes are instant and deterministic, with no
-model call.
+path — embed and store verbatim — so writes avoid a model call and stay
+deterministic.
 
 ---
 
-## Retrieval & tuning
+## Search ranking and tuning
 
-Search is **hybrid by default**: dense vector similarity (semantic) fused with a
-local BM25 lexical signal, so both paraphrases *and* exact identifiers (file paths,
-env-var names, IPs, function names) surface. Fusion defaults to **`rescue`** — it
-keeps the dense ranking and only *adds* exact matches the vector model missed, so
-it never reorders good dense results (provably non-regressing; its payoff grows as
-the store gets larger). An aggressive Reciprocal Rank Fusion is available via
-`MEM0_FUSION=rrf` (it can reorder dense results — measure first). Turn hybrid off
-with `MEM0_HYBRID_SEARCH=0`. No extra dependency; all local and deterministic.
+Search is **hybrid by default**: dense vector similarity (semantic) is combined
+with a local BM25 lexical signal, so both paraphrases *and* exact identifiers (file
+paths, environment-variable names, IPs, function names) can be found. Fusion defaults
+to **`rescue`**: it keeps the dense ranking and only *adds* exact matches the vector
+model missed, so it is designed not to reorder good dense results (its benefit grows
+as the store gets larger). A more aggressive Reciprocal Rank Fusion is available via
+`MEM0_FUSION=rrf`; it can reorder dense results, so measure first. Turn hybrid off
+with `MEM0_HYBRID_SEARCH=0`. It needs no extra dependency and is local and
+deterministic.
 
 **Measure before you tune.** `server/eval_recall.py` builds a *throwaway* store
 with a labeled corpus and reports hit@k / MRR for dense vs hybrid (it never touches
@@ -413,26 +627,32 @@ EVAL_VERBOSE=1 .venv/bin/python server/eval_recall.py   # per-query first-hit ra
 ```
 
 **The default embedder is `intfloat/multilingual-e5-small`** (384-dim, ~470 MB),
-because memories here are bilingual (KO/EN) and an English-only model misses Korean
-and cross-lingual recall. Swapping `MEM0_EMBEDDER_MODEL` on a *populated* store
-breaks ranking (old vectors were produced by the old model), so re-embed instead
-(backs up first; stop the backend first):
+because the project is designed for bilingual Korean/English memory stores, and an
+English-only model misses Korean and cross-lingual search. Swapping `MEM0_EMBEDDER_MODEL` on a *populated* store
+breaks ranking because existing vectors were produced by the old model. Stop the
+backend, then re-embed (the migration backs up first):
 
 ```bash
-# e.g. switch to the lighter English-only model
-MEM0_EMBEDDER_MODEL=sentence-transformers/all-MiniLM-L6-v2 MEM0_EMBEDDER_DIMS=384 \
+# e.g. re-embed an older store with the current default
+MEM0_EMBEDDER_MODEL=intfloat/multilingual-e5-small MEM0_EMBEDDER_DIMS=384 \
     .venv/bin/python server/migrate_reembed.py
 ```
+
+After migration, configure the backend with the **same** model/dims — normally by
+re-running `install.sh` with those environment variables — before restarting it.
 
 > **Upgrading from a version before 0.2.0?** The old default was
 > `all-MiniLM-L6-v2`. After updating, either re-embed your store (command above,
 > with the new default `intfloat/multilingual-e5-small`) **or** keep the old model
 > by setting `MEM0_EMBEDDER_MODEL=sentence-transformers/all-MiniLM-L6-v2` for the
 > backend. Otherwise new query vectors won't match your stored vectors and recall
-> collapses.
+> degrades sharply.
 
-**Measured** on a bilingual corpus (31 memories; 22 KO/EN + cross-lingual queries;
-`server/eval_recall.py`):
+**Measured (reference only, not a v2 release result).** This table is
+carried forward from snapshot `a057eab`; the evaluation corpus is 31 memories with
+22 Korean/English and cross-lingual queries in `server/eval_recall.py`. The original table does
+not record machine/package versions, so use it as an embedder-selection reference
+rather than as a reproducible release benchmark:
 
 | embedder (384-dim) | download | hit@1 | hit@3 | hit@5 | MRR |
 |---|---|---|---|---|---|
@@ -441,31 +661,32 @@ MEM0_EMBEDDER_MODEL=sentence-transformers/all-MiniLM-L6-v2 MEM0_EMBEDDER_DIMS=38
 | `paraphrase-multilingual-MiniLM-L12-v2` | ~470 MB | 0.77 | 0.86 | 0.86 | 0.81 |
 
 All three are 384-dim, so `MEM0_EMBEDDER_DIMS` stays `384`. If your store is
-**English-only** and you want the smallest download, re-embed with
-`all-MiniLM-L6-v2` as shown above.
+**English-only** and you want the smallest download, run the same migration with
+`MEM0_EMBEDDER_MODEL=sentence-transformers/all-MiniLM-L6-v2` instead.
 
 ---
 
-## Lifecycle (auto start / stop)
+## Automatic start and stop
 
-1. Your IDE/CLI launches → it spawns `server/mem0_proxy.py` (stdio) as a child.
-2. The proxy runs `launchctl kickstart` to start the shared backend if it isn't
-   already up, then forwards tool calls and sends a periodic keepalive.
-3. You close the client → the proxy dies → with nothing keeping it warm, the
-   backend **idle-exits** after `MEM0_IDLE_TIMEOUT` seconds and frees its RAM.
-   (It waits for any in-flight memory operation to finish first, so a write is
-   never cut off mid-flight.)
-4. Open any client again → the proxy starts the backend again.
+1. When your IDE or CLI opens, it starts `server/mem0_proxy.py` (stdio) as a
+   child process.
+2. The proxy runs `launchctl kickstart` if the shared backend is not already
+   running, then forwards tool calls and sends a periodic keepalive.
+3. When you close the client, the proxy exits. Once no client is keeping the
+   backend alive, the backend exits after `MEM0_IDLE_TIMEOUT` seconds and frees
+   its RAM. It waits for in-flight memory operations first, so a write is not
+   cut off mid-operation.
+4. Open any configured client again, and the proxy starts the backend again.
 
-Every proxy forwards to the **same** backend, so there is exactly one Chroma
-writer even with several clients open at once.
+Every proxy connects to the **same** backend, so exactly one process writes to
+Chroma even when several clients are open at once.
 
 ---
 
 ## Configuration
 
 **Backend** (`server/mem0_mcp_server.py`). `install.sh` forwards `MEM0_MCP_PORT`,
-`MEM0_IDLE_TIMEOUT`, `MEM0_EMBEDDER_MODEL`, and `MEM0_EMBEDDER_DIMS` into the launchd
+`MEM0_IDLE_TIMEOUT`, `MEM0_EMBEDDER_MODEL`, `MEM0_EMBEDDER_DIMS`, and `MEM0_MAX_FILES` into the launchd
 agent when you pass them (e.g. `MEM0_EMBEDDER_MODEL=… MEM0_EMBEDDER_DIMS=… ./install.sh`).
 To set any **other** variable below, edit
 `launchd/com.only-my-mem0ry.server.plist.template` and re-run `install.sh` (or edit the
@@ -477,29 +698,36 @@ generated `~/Library/LaunchAgents/com.only-my-mem0ry.server.plist` directly), th
 | `MEM0_EMBEDDER_MODEL` | `intfloat/multilingual-e5-small` | local embedder |
 | `MEM0_EMBEDDER_DIMS` | `384` | must match the model |
 | `MEM0_CHROMA_PATH` | `~/.only-my-mem0ry/chroma` | vector store location |
+| `MEM0_MCP_HOST` | `127.0.0.1` | backend bind host; keep loopback unless every client/network is trusted |
 | `MEM0_COLLECTION` | `mem0` | Chroma collection name |
 | `MEM0_DEFAULT_USER` | `developer_workspace` | default `user_id` |
-| `MEM0_RELATED_TOPK` | `3` | nearest memories `add_memory` surfaces |
+| `MEM0_RELATED_TOPK` | `3` | nearest memories `add_memory` shows |
 | `MEM0_SEARCH_TOPK` | `10` | results `search_memories` returns |
 | `MEM0_CORE_BUDGET` | `4000` | max total chars of pinned (core) memories; pinning past it is refused |
-| `MEM0_CORE_FILE` | `~/.only-my-mem0ry/CORE_MEMORY.md` | always-on core mirror file (rules files read this) |
-| `MEM0_META_FILE` | `~/.only-my-mem0ry/memory_meta.json` | sidecar: pin state + per-memory usage stats |
-| `MEM0_HYBRID_SEARCH` | `1` | hybrid dense+lexical retrieval; `0` = dense only |
-| `MEM0_FUSION` | `rescue` | `rescue` (non-regressing) or `rrf` (aggressive) |
+| `MEM0_CORE_FILE` | `<store parent>/CORE_MEMORY.md` | core mirror file read by persistent rules |
+| `MEM0_META_FILE` | `<store parent>/memory_meta.json` | sidecar: pins, per-memory metadata/usage, archived history |
+| `MEM0_HYBRID_SEARCH` | `1` | hybrid vector+lexical retrieval; `0` = vector only |
+| `MEM0_FUSION` | `rescue` | `rescue` (preserves vector order) or `rrf` (more aggressive) |
 | `MEM0_RRF_K` | `60` | RRF constant (used only when `MEM0_FUSION=rrf`) |
 | `MEM0_BM25_MAX_DOCS` | `5000` | cap on lexical scan size for very large stores |
-| `MEM0_DUP_THRESHOLD` | `0.92` | cosine ≥ this flags a near-duplicate (`add_memory` warning + `curate_memories` clusters); tuned for the default embedder, retune if you swap it |
+| `MEM0_DUP_THRESHOLD` | `0.92` | cosine similarity at or above this flags a near-duplicate (`add_memory` warning + `curate_memories` clusters); tuned for the default embedder, measure again if you swap it |
 | `MEM0_DUP_MAX_DOCS` | `2000` | skip the O(n²) duplicate scan in `curate_memories` above this many memories |
 | `MEM0_HISTORY_DEPTH` | `5` | archived prior versions kept per memory (`update_memory`/`delete_memory`); `0` disables history |
 | `MEM0_CONFLICT_LOW` | `0.80` | lower bound of the conflict-suspect cosine band (upper bound is `MEM0_DUP_THRESHOLD`) |
-| `MEM0_RECENCY_BIAS` | `0` | opt-in recency tie-break weight over the fused ranking; `0` = off (a value `<1` only breaks near-ties; measure before raising) |
+| `MEM0_RECENCY_BIAS` | `0` | opt-in recency weighting over the fused ranking; `0` = off (a value `<1` only breaks near-ties; measure before raising) |
 | `MEM0_CONFIDENCE_BIAS` | `0` | opt-in confidence tie-break weight; `0` = off |
-| `MEM0_RECALL_PIPELINE` | `v2` | `legacy` = exact pre-v2 search path (instant rollback) |
+| `MEM0_RECALL_PIPELINE` | `v2` | `legacy` = exact pre-v2 search path (configuration rollback) |
 | `MEM0_RECALL_BUDGET` | `1200` | default `recall_context` token budget (estimate) |
 | `MEM0_RERANKER` | (off) | `bge-m3` = optional local multilingual reranker |
+| `MEM0_TOOLSET` | `full` | `lean` hides eight management tools from the exposed schema |
+| `MEM0_SEARCH_BUDGET` | `1500` | estimated token budget for memory text in a `search_memories` answer; `0` = full text (also `full_text=True`) |
+| `MEM0_WRAP_TEXT_RESULTS` | `1` | `0` = text-only answers (no wrapped `structuredContent {"result": …}` copy); opt-in only when no client session spans the switch |
+| `MEM0_ACCESS_FLUSH_SECONDS` | `2` | usage stats are written within this many seconds (and on shutdown); `0` = on every read |
+| `MEM0_INDEX_CACHE` | `<state>/cache/recall-index-v1.json` | derived recall index kept for fast restarts; `off` disables |
+| `MEM0_AUTO_OFFLINE` | `1` | run Hugging Face offline when the embedder is fully cached; `0` = leave HF settings alone |
 | `MEM0_TELEMETRY` | `False` | mem0's anonymous telemetry, off unless explicitly enabled |
-| more | | see [docs/recall-v2.ko.md §4](docs/recall-v2.ko.md) |
 | `MEM0_MCP_PORT` | `8765` | backend HTTP port (must match the proxy) |
+| more | | see [docs/recall-v2.ko.md §4](docs/recall-v2.ko.md#4-설정-기본값) |
 
 **Proxy** (`server/mem0_proxy.py`; set via the `env` block of your MCP config):
 
@@ -509,33 +737,36 @@ generated `~/Library/LaunchAgents/com.only-my-mem0ry.server.plist` directly), th
 | `MEM0_SERVER_LABEL` | `com.only-my-mem0ry.server` | launchd label to start on demand |
 | `MEM0_PROXY_KEEPALIVE` | `clamp(IDLE/3, 5, 120)` | seconds between keepalive pings |
 | `MEM0_BACKEND_READY_TIMEOUT` | `40` | seconds to wait for the backend to come up |
+| `MEM0_PROXY_REUSE_SESSION` | `1` | keep one upstream session (reopened when the backend's `/health` boot id changes); `0` = new session per call |
+| `MEM0_PROXY_VALIDATE` | `0` | `1` = re-validate each result in the proxy too (the client validates anyway) |
 
 ---
 
 ## Why this design
 
-- **The client is the intelligence.** Running a *second* local LLM just to
-  re-extract facts was the biggest source of friction (had to be running, had to
-  be a non-reasoning instruct model, slow). Since the calling agent is already an
+- **The client does the reasoning.** Running a *second* local LLM just to
+  re-extract facts was the biggest source of friction (had to stay running, use an
+  instruction-following model, and was slow). Since the calling agent is already an
   LLM, we drop that entirely and use mem0's verbatim-store path. (mem0 still
   constructs an LLM client internally; it is wired so it is **never contacted**.)
-- **One shared HTTP backend.** Plain MCP stdio spawns a *separate* server per
+- **One shared HTTP backend.** Plain MCP stdio starts a *separate* server per
   client — multiple clients would open the same Chroma store with multiple
   writers (lock/corruption risk) and can orphan into zombie processes. A single
   shared backend gives one writer and no duplicates. Inside that backend a single
   global lock serializes **every** memory operation (reads *and* writes), so
-  concurrent calls from multiple clients can never interleave or corrupt the
-  store — they queue and run one at a time. An OS-level file lock on the store
-  directory hard-enforces the single writer: a second backend pointed at the same
+  concurrent calls from multiple clients cannot interleave inside the store —
+  they queue and run one at a time, reducing corruption risk. An OS-level file lock on the store
+  directory enforces the single writer: a second backend pointed at the same
   store refuses to start rather than risk corruption. (Data-loss safety is
-  prioritized over throughput here; memory ops are fast and infrequent, so the
-  serialization is imperceptible.)
+  prioritized over throughput here; memory operations are usually fast and infrequent, so the
+  serialization is normally not noticeable.)
 - **A per-client stdio proxy for lifecycle.** The proxy is lightweight (no
   embedder/Chroma) and its lifetime tracks the client, so the backend can start
-  on launch and stop on close — the on-demand behaviour a bare HTTP URL can't
+  on launch and stop on close — the on-demand behavior a bare HTTP URL cannot
   provide.
-- **Idle auto-exit frees RAM.** The backend holds ~200 MB; it exits shortly after
-  the last client disconnects and restarts on the next launch.
+- **Idle auto-exit frees RAM.** The backend keeps the embedder and index structures
+  resident while running; after the last client disconnects, it exits when the
+  configured idle timeout expires and restarts on the next launch.
 
 ---
 
@@ -544,29 +775,39 @@ generated `~/Library/LaunchAgents/com.only-my-mem0ry.server.plist` directly), th
 The server is split into small, focused modules so the core logic is easy to test
 in isolation:
 
+- `server/mem0_text.py`, `mem0_recall.py`, `mem0_budget.py`, `mem0_lifecycle.py`,
+  `mem0_projects.py`, `mem0_aux.py`, `mem0_graph.py`, and `mem0_consolidate.py` —
+  stdlib-only recall-v2 logic for query analysis, ranking, budgets, validity periods,
+  aliases, feedback/proposals, relations, and consolidation.
 - `server/mem0_retrieval.py` — pure retrieval primitives (tokenizer, BM25, rank
   fusion). Stdlib-only; no embedder or Chroma, so it imports instantly.
 - `server/mem0_store.py` — shared store/meta/migration helpers (paths, atomic
   writes, the pin/usage sidecar, the core-file mirror, backend liveness, Chroma
-  backup/recreate). Imported by the server and reused by the migration scripts and
+  backup/recreate). Imported by the server and reused by migration scripts and
   the viewer.
+- `server/mem0_schemas.py` and `mem0_instructions.py` — structured tool output
+  schemas and the built-in client instructions; `mem0_rerank.py` isolates the
+  optional local reranker.
 - `server/mem0_mcp_server.py` — the MCP tools/prompts/resources, lifecycle, and the
-  dense + hybrid search that wires the modules together.
+  dense + hybrid search that wires the modules together; `mem0_proxy.py` is the
+  per-client stdio proxy.
 
 Run the tests and linter (dev tools only — **not** runtime deps, so they stay out
 of `requirements.txt`):
 
 ```bash
 .venv/bin/python -m pip install pytest ruff
-.venv/bin/python -m pytest           # pure unit tests + integration tests
-.venv/bin/ruff check server tests    # lint (pyflakes + correctness rules)
+.venv/bin/python -m pytest           # unit + integration + real-MCP e2e tests
+.venv/bin/ruff check server tests bench  # full local lint; CI covers server tests
 ```
 
-The unit tests (`tests/test_retrieval.py`, `test_store.py`, `test_viewer.py`,
-`test_export.py`, `test_ingest.py`) need no model and run in milliseconds; the
-integration tests (`test_integration.py`) exercise the real server on a throwaway
-store and **skip automatically** when the runtime deps aren't installed. GitHub
-Actions (`.github/workflows/ci.yml`) runs ruff + pytest on Python 3.10–3.13.
+The unit tests cover the pure modules and need no model; the integration tests
+exercise the real server on a throwaway store, and `test_mcp_e2e.py` starts an HTTP
+backend plus stdio proxy on a free port. `tests/conftest.py` redirects the store,
+sidecar, aux DB, projects file, core mirror, and mem0 state into a temp directory,
+and runtime-dependent tests **skip automatically** when the runtime deps are not
+installed. GitHub Actions (`.github/workflows/ci.yml`) installs only pytest/ruff
+and runs them on Python 3.10–3.13, so those runtime-dependent tests skip in CI.
 
 **Dependencies.** `mem0ai` is pinned exactly (`==2.0.4`) because the server relies
 on specific mem0 2.0.4 internals; the rest use compatible ranges capped below the
@@ -584,17 +825,20 @@ Early versions shipped a menu-bar on/off switch and were named `mem0-mcp-toggle`
 The toggle was replaced by the automatic lifecycle above, and the project was
 renamed to `only-my-mem0ry`.
 
-**Does it need an LLM or API key?** No. Only a local embedder, which downloads
-once and then runs offline.
+**Does it need an LLM or API key?** The server needs neither: it uses a local
+embedder and no server-side LLM. Your AI client still uses whatever model/account
+you configured for that client.
 
-**What's "core memory"?** Regular memories surface only when searched; pinned
+**What's "core memory"?** Regular memories appear only when searched; pinned
 *core* memories load into **every** session via `~/.only-my-mem0ry/CORE_MEMORY.md` (see
-[Core memory](#core-memory-always-on)). Use `pin_memory` for the few facts you
+[Core memory](#core-memory-loaded-every-session)). Use `pin_memory` for the few facts you
 always want in context.
 
 **Where is my data?** `~/.only-my-mem0ry/chroma` (vectors), plus
-`~/.only-my-mem0ry/CORE_MEMORY.md` (pinned-core mirror) and
-`~/.only-my-mem0ry/memory_meta.json` (pin state + usage stats). Uninstalling keeps them.
+`~/.only-my-mem0ry/CORE_MEMORY.md` (pinned-core mirror),
+`~/.only-my-mem0ry/memory_meta.json` (pins, metadata, usage stats),
+`memory_aux.sqlite3` (feedback/proposals/relations), `projects.json` (aliases), and
+`mem0_history.db`. Uninstalling keeps them.
 
 **Can I run several clients at once?** Yes — they all share the one backend
 (single Chroma writer).
@@ -618,13 +862,16 @@ always want in context.
   (`launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server`) before starting another.
   (During a normal restart the new backend briefly retries while the old one
   exits, so this only persists if a backend is genuinely still running.)
-- **First write is slow / needs internet** → the embedder downloads once, then
-  runs offline.
+- **First write is slow / needs internet** → the embedder downloads once. After
+  it is cached, embedding runs locally; when the cache is complete the server uses
+  Hugging Face offline mode by default, and FastMCP update checks are off. A failed
+  cache load can still trigger one online retry. Use `HF_HUB_OFFLINE=1` for strict
+  offline use after checking startup.
 - **Search feels off on an older store** → stores created before the cosine
   upgrade use Chroma's default L2 distance; with the backend stopped, run
   `.venv/bin/python server/migrate_cosine.py` to switch to cosine (reuses
   embeddings, backs up first). New installs already use cosine.
-- **Free RAM right now** → close your clients (it idle-exits), or
+- **Free RAM right now** → close your clients (the backend exits), or
   `launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server`.
 - **Only runs while logged in** — it's a LaunchAgent (per-user GUI session), not
   a boot daemon.
@@ -638,8 +885,8 @@ always want in context.
 ./uninstall.sh
 ```
 
-Removes the launchd backend agent (and any legacy menu-bar toggle). Keeps your
-stored memories (`~/.only-my-mem0ry/chroma`) and the venv.
+Removes the launchd backend agent (and any legacy menu-bar toggle). Keeps the venv,
+logs, and the whole `~/.only-my-mem0ry` data directory (vectors plus sidecar metadata).
 
 ---
 

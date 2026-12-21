@@ -50,6 +50,8 @@ Recall v2 (see docs/recall-v2.ko.md for the full list and defaults):
 import os
 import re
 import math
+import atexit
+import hashlib
 import time
 import json
 import datetime
@@ -63,6 +65,13 @@ from contextlib import asynccontextmanager
 # mem0 ships anonymous PostHog telemetry ON by default; this server is local-only,
 # so it is off unless the operator explicitly opts in. Must precede the mem0 import.
 os.environ.setdefault("MEM0_TELEMETRY", "False")
+# FastMCP's start banner checks PyPI for updates; a local backend has no use for it.
+os.environ.setdefault("FASTMCP_CHECK_FOR_UPDATES", "off")
+# A cached embedder needs no Hub lookups: offline for this process unless the
+# operator chose otherwise (see mem0_startup). Must precede the ML imports.
+from mem0_startup import offline_default, back_online  # noqa: E402
+_OFFLINE_MODE = offline_default(os.environ.get("MEM0_EMBEDDER_MODEL",
+                                               "intfloat/multilingual-e5-small"))
 
 from fastmcp import FastMCP  # noqa: E402
 from fastmcp.server.middleware import Middleware  # noqa: E402
@@ -212,6 +221,10 @@ async def _lifespan(server):
     finally:
         if task:
             task.cancel()
+        _flush_access_now()           # usage stats are never lost on shutdown
+        c = _corpus_cache.get(DEFAULT_USER)
+        if c is not None and _index_cache_dirty:
+            _save_index_cache(c)      # memories added since start skip tokenizing next time
 
 
 config = {
@@ -253,7 +266,16 @@ config = {
 if __name__ == "__main__":
     _acquire_single_writer_lock()
 
-m = Memory.from_config(config)
+try:
+    m = Memory.from_config(config)
+except Exception as _e:
+    if _OFFLINE_MODE != "auto":
+        raise
+    # the cache looked complete but does not load (damaged / partial): go online once
+    logger.warning("cached embedder failed to load offline (%s); retrying online", _e)
+    back_online()
+    _OFFLINE_MODE = "online-fallback"
+    m = Memory.from_config(config)
 
 
 def _ensure_cosine_for_new_store() -> None:
@@ -277,6 +299,31 @@ _ensure_cosine_for_new_store()
 mcp = FastMCP("only-my-mem0ry", lifespan=_lifespan, instructions=INSTRUCTIONS)
 mcp.add_middleware(_ActivityMiddleware())
 
+# Per-process boot id: lets the per-client proxy reuse one MCP session and notice a
+# restart (new id) before it sends the next call. Plain HTTP, not an MCP tool, so it
+# does not count as activity for the idle timer.
+_BOOT_ID = os.urandom(8).hex()
+
+
+@mcp.custom_route("/health", methods=["GET"])
+async def _health(request):
+    from starlette.responses import JSONResponse
+    return JSONResponse({"ok": True, "boot": _BOOT_ID})
+
+# Plain-text tools: FastMCP wraps each `-> str` result as structuredContent
+# {"result": <the same text>} under a declared outputSchema. That stays the DEFAULT:
+# MCP clients cache a tool's outputSchema from tools/list and reject results that
+# lack structuredContent, so dropping it would break every session that is open
+# while the backend is upgraded. MEM0_WRAP_TEXT_RESULTS=0 is an explicit opt-in for
+# clients that list tools afresh and forward both blocks to the model (it halves
+# what such clients pay per text answer).
+_WRAP_TEXT = os.environ.get("MEM0_WRAP_TEXT_RESULTS", "1").strip().lower() not in (
+    "0", "false", "no", "off")
+
+
+def _text_tool(**kw):
+    return mcp.tool(**kw) if _WRAP_TEXT else mcp.tool(output_schema=None, **kw)
+
 
 def _results(resp):
     return resp.get("results", []) if isinstance(resp, dict) else (resp or [])
@@ -284,6 +331,10 @@ def _results(resp):
 
 # How many results search_memories returns.
 SEARCH_TOPK = int(os.environ.get("MEM0_SEARCH_TOPK", "10"))
+# Token budget (estimate) for the memory texts in a search_memories answer; long
+# memories are cut to key sentences with a marker. 0 = unlimited (pre-budget output).
+_SEARCH_BUDGET = int(os.environ.get("MEM0_SEARCH_BUDGET", "1500"))
+_SEARCH_ITEM_MIN = 40
 
 # Near-duplicate detection (pure cosine over stored vectors; NO LLM). Used to nudge
 # reconciliation: add_memory warns when a new entry is near-identical to an existing
@@ -465,7 +516,7 @@ def _apply_optional_bias(results: list, uid: str):
     if _RECENCY_BIAS > 0:
         out = rerank_with_bias(out, _recency_norm(ids, _time_index(uid)), _RECENCY_BIAS)
     if _CONFIDENCE_BIAS > 0:
-        conf = _load_meta().get("confidence", {})
+        conf = _meta_view().get("confidence", {})
         cnorm = {mid: CONFIDENCE_RANK.get(conf.get(mid), 0) / 3.0 for mid in ids}
         out = rerank_with_bias(out, cnorm, _CONFIDENCE_BIAS)
     return out
@@ -573,14 +624,91 @@ CORE_FILE = _expand(os.environ.get("MEM0_CORE_FILE", os.path.join(_STATE_DIR, "C
 CORE_BUDGET = int(os.environ.get("MEM0_CORE_BUDGET", "4000"))
 
 
+# The sidecar is several MB on a real store; parsing it on every call and
+# rewriting it for every usage-stat bump was the largest per-call cost after the
+# ranking itself. The backend is the single writer (OS lock), so it keeps ONE
+# parsed copy for READERS (`_meta_view`), re-read only when the file changed on
+# disk. Writers still parse a private copy (`_load_meta`) and save it as before.
+# Usage stats (retrieval counts) are applied to the shared copy and flushed to
+# disk within MEM0_ACCESS_FLUSH_SECONDS, before any other sidecar write, and at
+# shutdown -- never dropped.
+_ACCESS_FLUSH_S = float(os.environ.get("MEM0_ACCESS_FLUSH_SECONDS", "2"))
+_meta_state = {"meta": None, "sig": None, "version": 0, "pending": {}, "dirty": False}
+_flush_timer = None
+
+
+def _meta_sig():
+    try:
+        st = os.stat(META_PATH)
+        return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return None
+
+
+def _meta_view() -> dict:
+    """Shared parsed sidecar for READ-ONLY use (caller holds _store_lock; never
+    mutate it). Re-read when the file changed on disk; unsaved usage-stat bumps
+    are re-applied after such a reload."""
+    st = _meta_state
+    sig = _meta_sig()
+    if st["meta"] is None or sig != st["sig"]:
+        meta = load_meta(META_PATH)
+        for mid, (inc, last) in st["pending"].items():
+            ent = meta["access"].get(mid) or {}
+            ent["count"] = int(ent.get("count", 0)) + inc
+            ent["last"] = last
+            meta["access"][mid] = ent
+        st["meta"], st["sig"] = meta, sig
+        st["version"] += 1
+    return st["meta"]
+
+
+def _flush_access_locked() -> None:
+    """Write pending usage-stat bumps (caller holds _store_lock)."""
+    st = _meta_state
+    if not st["dirty"] or st["meta"] is None:
+        return
+    try:
+        atomic_write(META_PATH, json.dumps(st["meta"], ensure_ascii=False, indent=1))
+    except OSError as e:
+        logger.warning("could not persist usage stats to %s: %s", META_PATH, e)
+        return
+    st["sig"], st["dirty"], st["pending"] = _meta_sig(), False, {}
+
+
+def _flush_access_bg() -> None:
+    global _flush_timer
+    with _store_lock:
+        _flush_timer = None
+        _flush_access_locked()
+
+
+def _flush_access_now(timeout: float = -1) -> None:
+    """Shutdown / idle-exit path (atexit uses a bounded wait for the lock)."""
+    if _store_lock.acquire(timeout=timeout):
+        try:
+            _flush_access_locked()
+        finally:
+            _store_lock.release()
+
+
+atexit.register(_flush_access_now, 5.0)
+
+
 def _load_meta() -> dict:
-    """Load the pin/usage sidecar at META_PATH (see mem0_store.load_meta)."""
+    """A private, mutable copy of the sidecar for a WRITER (caller holds
+    _store_lock and saves it with _save_meta). Pending usage stats are written
+    first, so the copy is complete."""
+    _flush_access_locked()
     return load_meta(META_PATH)
 
 
 def _save_meta(meta: dict) -> None:
-    """Persist the pin/usage sidecar to META_PATH (best-effort; see mem0_store)."""
+    """Persist the sidecar to META_PATH (best-effort; see mem0_store). The shared
+    read copy is re-read on next use."""
     save_meta(META_PATH, meta)
+    st = _meta_state
+    st["meta"], st["sig"] = None, None
 
 
 def _bump_access(meta: dict, ids) -> None:
@@ -599,15 +727,28 @@ def _bump_access(meta: dict, ids) -> None:
 
 
 def _record_access(ids) -> None:
-    """Load, bump per-memory usage stats, and persist. Best-effort: stats only feed
-    curation hints and must never fail or slow a search."""
+    """Bump per-memory usage stats (caller holds _store_lock). Applied to the
+    shared sidecar copy at once and written to disk shortly after (and at
+    shutdown) instead of rewriting the whole file on every read. Best-effort:
+    stats only feed curation hints and must never fail or slow a search."""
+    global _flush_timer
     ids = [i for i in ids if i]
     if not ids:
         return
     try:
-        meta = _load_meta()
+        meta = _meta_view()
         _bump_access(meta, ids)
-        _save_meta(meta)
+        st, today = _meta_state, time.strftime("%Y-%m-%d")
+        for mid in ids:
+            inc, _ = st["pending"].get(mid, (0, today))
+            st["pending"][mid] = (inc + 1, today)
+        st["dirty"] = True
+        if _ACCESS_FLUSH_S <= 0:
+            _flush_access_locked()
+        elif _flush_timer is None:
+            _flush_timer = threading.Timer(_ACCESS_FLUSH_S, _flush_access_bg)
+            _flush_timer.daemon = True
+            _flush_timer.start()
     except Exception as e:
         logger.debug("access-stats update skipped: %s", e)
 
@@ -789,20 +930,253 @@ _doc_cache = {}
 
 def _doc_derived(text: str, h: str, msig) -> tuple:
     """(tokens, words, mention surfaces) of one memory text; cached by hash."""
+    global _index_cache_dirty
     hit = _doc_cache.get(h)
     if hit is None:
         if len(_doc_cache) >= _DOC_CACHE_MAX:
             for k in list(_doc_cache)[: _DOC_CACHE_MAX // 10]:
                 _doc_cache.pop(k, None)
         hit = _doc_cache[h] = [doc_tokens(text), doc_words(text), None, None]
+        _index_cache_dirty = True
     if hit[3] != msig[0]:
         hit[2], hit[3] = mention_surfaces(text, msig[1], msig[2]), msig[0]
+        _index_cache_dirty = True
     return hit[0], hit[1], hit[2]
 
 
+# ---- on-disk copy of the derived data (cold start) --------------------------------
+# Tokenizing ~2k long memories took ~2.4 s on the first recall after every start.
+# The derived tokens/words/entity mentions are kept next to the store (same private
+# state dir as the memories, file mode 0600, never in the repo), keyed by text hash
+# and by a fingerprint of the tokenizer/glossary code, so a code or glossary change
+# simply rebuilds. A missing, damaged or foreign file is ignored and rewritten.
+_INDEX_CACHE_PATH = _expand(os.environ.get("MEM0_INDEX_CACHE", "") or os.path.join(
+    _STATE_DIR, "cache", "recall-index-v1.json"))
+_INDEX_CACHE_ON = os.environ.get("MEM0_INDEX_CACHE", "").strip().lower() not in (
+    "off", "0", "false", "none")
+_index_cache_dirty = False
+
+
+def _index_fingerprint() -> str:
+    import mem0_text as _t
+    import mem0_graph as _g
+    h = hashlib.sha256(b"recall-index-v1")
+    for mod in (_t, _g):
+        with open(mod.__file__, "rb") as f:
+            h.update(f.read())
+    gf = os.environ.get("MEM0_GLOSSARY_FILE", "")
+    if gf and os.path.exists(gf):
+        with open(gf, "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()[:20]
+
+
+def _msig_json(msig0):
+    return None if msig0 is None else [[list(p) for p in msig0[0]], list(msig0[1])]
+
+
+def _msig_tuple(obj):
+    return None if obj is None else (tuple(tuple(p) for p in obj[0]), tuple(obj[1]))
+
+
+def _load_index_cache() -> int:
+    """Seed _doc_cache from disk (caller holds _store_lock). Returns entries used."""
+    global _index_cache_dirty
+    if not _INDEX_CACHE_ON:
+        return 0
+    try:
+        with open(_INDEX_CACHE_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError) as e:
+        logger.info("recall index cache unreadable (%s); it will be rebuilt", e)
+        return 0
+    if not isinstance(data, dict) or data.get("fp") != _index_fingerprint():
+        return 0
+    msig0 = _msig_tuple(data.get("msig"))
+    n = 0
+    for h, ent in (data.get("docs") or {}).items():
+        if h in _doc_cache or not isinstance(ent, list) or len(ent) != 3:
+            continue
+        toks, words, surf = ent
+        _doc_cache[h] = [list(toks), set(words), surf, msig0 if surf is not None else None]
+        n += 1
+    _index_cache_dirty = False
+    return n
+
+
+def _save_index_cache(c: "_Corpus") -> None:
+    """Write the derived data of `c` (best-effort; callable outside the lock)."""
+    global _index_cache_dirty
+    if not _INDEX_CACHE_ON:
+        return
+    current = c.sig[1:] if c is not None else None
+    docs = {}
+    for h in list(c.hashes):
+        ent = _doc_cache.get(h)
+        if ent is not None:
+            docs[h] = [ent[0], sorted(ent[1]), ent[2] if ent[3] == tuple(current) else None]
+    payload = {"fp": _index_fingerprint(), "msig": _msig_json(tuple(current)), "docs": docs}
+    try:
+        os.makedirs(os.path.dirname(_INDEX_CACHE_PATH), mode=0o700, exist_ok=True)
+        tmp = f"{_INDEX_CACHE_PATH}.{os.getpid()}.{threading.get_ident()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, _INDEX_CACHE_PATH)
+        _index_cache_dirty = False
+    except OSError as e:
+        logger.info("could not write recall index cache %s: %s", _INDEX_CACHE_PATH, e)
+
+
 def _store_changed() -> None:
+    """Text/vectors changed in a way the cache cannot patch: rebuild on next use."""
     global _store_gen
     _store_gen += 1
+
+
+def _store_added(uid: str, ids) -> None:
+    """New memories were stored for `uid` (caller holds _store_lock): append them
+    to the cached corpus instead of rebuilding it from the whole store (a rebuild
+    cost ~0.4 s at ~2k memories, paid by the first read after EVERY write).
+    Falls back to a rebuild whenever the append cannot be done exactly."""
+    global _store_gen
+    _store_gen += 1
+    c = _corpus_cache.get(uid)
+    ids = [i for i in ids or [] if i and i != "N/A"]
+    if c is None or not ids:
+        return
+    try:
+        ok = _corpus_append(c, ids)
+    except Exception as e:
+        logger.debug("incremental corpus update failed (%s); rebuilding", e)
+        ok = False
+    if ok:
+        c.sig = (_store_gen,) + tuple(c.sig[1:])
+    else:
+        _corpus_cache.pop(uid, None)
+
+
+def _corpus_append(c: "_Corpus", ids) -> bool:
+    """Append memories to a cached corpus exactly as a rebuild would have placed
+    them (rebuilds order by created_at, so only memories newer than the newest
+    cached one can be appended; anything else -> False -> rebuild)."""
+    import numpy as np
+    new = [i for i in ids if i not in c.pos]
+    if not new:
+        return True
+    if c.emb is None:
+        return False
+    data = m.vector_store.collection.get(ids=new, include=["embeddings", "metadatas"])
+    got = list(data.get("ids") or [])
+    metas = list(data.get("metadatas") or [])
+    embs = data.get("embeddings")
+    if sorted(got) != sorted(new) or embs is None:
+        return False
+    last = c.created.get(c.ids[-1], "") if c.ids else ""
+    rows = sorted(range(len(got)), key=lambda k: ((metas[k] or {}).get("created_at") or "",
+                                                  got[k]))
+    for k in rows:
+        md = metas[k] or {}
+        if md.get("user_id") != c.uid or (md.get("created_at") or "") < last:
+            return False
+    alias_map = _projects.all_keys()
+    known = _entity_vocab(c.uid)
+    if (tuple(sorted(alias_map.items())), tuple(sorted(known))) != tuple(c.sig[1:]):
+        return False
+    msig = ((tuple(sorted(alias_map.items())), tuple(sorted(known))), alias_map, known)
+    vecs = []
+    for k in rows:
+        md, mid = metas[k] or {}, got[k]
+        text = md.get("data") or ""
+        h = _thash(text)
+        toks, words, surf = _doc_derived(text, h, msig)
+        i = len(c.ids)
+        c.ids.append(mid)
+        c.texts.append(text)
+        c.created[mid] = md.get("created_at") or ""
+        c.updated[mid] = md.get("updated_at") or ""
+        c.pos[mid] = i
+        c.hashes.append(h)
+        c.tokens.append(toks)
+        c.tsets.append(set(toks))
+        c.index.add(toks)
+        c.mentions.append(set(surf))
+        for e, name in surf.items():
+            c.ent_names.setdefault(e, name)
+            c.ent_mems.setdefault(e, []).append(i)
+        for sk, forms in translit_map(words=words).items():
+            slot = c.translit.setdefault(sk, {})
+            for tk, surface in forms.items():
+                slot.setdefault(tk, surface)
+        vecs.append(embs[k])
+    mat = np.asarray(vecs, dtype=np.float32)
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    c.emb = np.vstack([c.emb, mat / norms])
+    c.hubs = hubs_of(c.ent_mems, len(c.ids))
+    return True
+
+
+def _normtext(c: "_Corpus", i: int) -> str:
+    """norm_key of a memory's text, computed once per corpus (was per query)."""
+    nt = c.__dict__.setdefault("normtext", [])
+    while len(nt) < len(c.ids):
+        nt.append(None)
+    if nt[i] is None:
+        nt[i] = norm_key(c.texts[i])
+    return nt[i]
+
+
+def _tag_keys(meta: dict) -> dict:
+    """{memory id: frozenset of normalized tag keys}, cached per sidecar version
+    for the shared read copy."""
+    shared = meta is _meta_state["meta"]
+    key = _meta_state["version"]
+    if shared and _meta_state.get("tagkeys_v") == key:
+        return _meta_state["tagkeys"]
+    out = {mid: frozenset(norm_key(t) for t in ts or []) for mid, ts in meta.get("tags", {}).items()}
+    if shared:
+        _meta_state["tagkeys"], _meta_state["tagkeys_v"] = out, key
+    return out
+
+
+def _visibility(c: "_Corpus", meta: dict) -> list:
+    """Per memory (status, interval start, interval end, created start) for the
+    current sidecar version -- the date-parsing part of the visibility test,
+    cached instead of redone for every memory on every query."""
+    shared = meta is _meta_state["meta"]
+    key = (_meta_state["version"], datetime.date.today().isoformat(), len(c.ids))
+    cached = c.__dict__.get("vis")
+    if shared and cached and cached[0] == key:
+        return cached[1]
+    smap = meta.get("status", {})
+    rows = []
+    for mid in c.ids:
+        start, end, _ = interval(mid, meta, c.created)
+        born = parse_when(c.created.get(mid))
+        rows.append((status_of(smap, mid), start, end, born[0] if born else None))
+    if shared:
+        c.vis = (key, rows)
+    return rows
+
+
+def _visible_row(row, view: dict) -> bool:
+    """_visible() on a precomputed row (same rules)."""
+    st, start, end, born = row
+    mode = view["mode"]
+    if mode == "status":
+        return st in view["statuses"]
+    if mode == "all":
+        return True
+    if mode == "as_of" and view.get("all"):
+        return born is None or born < view["window"][1]
+    if mode == "current" and st != "active":
+        return False
+    return overlaps(start, end, view["window"])
 
 
 class _Corpus:
@@ -875,6 +1249,9 @@ def _corpus(uid: str) -> "_Corpus":
             c.ent_mems.setdefault(e, []).append(i)
     c.hubs = hubs_of(c.ent_mems, len(c.ids))
     _corpus_cache[uid] = c
+    if _index_cache_dirty and uid == DEFAULT_USER and _INDEX_CACHE_ON:
+        threading.Thread(target=_save_index_cache, args=(c,), name="index-cache-write",
+                         daemon=True).start()
     return c
 
 
@@ -1034,7 +1411,7 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
     gate     'strict', 'tiered' (recall_context: strict -> ranked, lenient-only ->
              low), 'lenient' (search_memories), 'none'
     """
-    meta = meta if meta is not None else _load_meta()
+    meta = meta if meta is not None else _meta_view()
     c = _corpus(uid)
     out = {"ranked": [], "low": [], "candidates": 0, "rejected": 0, "scope": {}, "corpus": c,
            "analysis": None, "stale_evidence": 0}
@@ -1058,7 +1435,8 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
             canon = named[0] if len(named) == 1 else ""
             aliases = [a for p_ in named for a in _projects.resolve(p_)[1]]
     tag_keys = _projects.expand_tags(normalize_tags(tags)) if tags else set()
-    all_tag_keys = {norm_key(t) for ts in tagmap.values() for t in ts}
+    tkeys = _tag_keys(meta)
+    all_tag_keys = set().union(*tkeys.values()) if tkeys else set()
     hint_keys = set()
     for k in qkeys_raw:
         if k in alias_map:
@@ -1086,8 +1464,9 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
     temporal = bool(since or until or changed_since)
 
     visible_any, cand, cls_of = set(), [], {}
+    vis = _visibility(c, meta)
     for i, mid in enumerate(c.ids):
-        if not _visible(mid, meta, c.created, view):
+        if not _visible_row(vis[i], view):
             continue
         if want_type and typemap.get(mid) != want_type:
             continue
@@ -1107,12 +1486,12 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
             if changed_since and chdate < changed_since:
                 continue
         mtags = tagmap.get(mid) or []
-        if tag_keys and not ({norm_key(t) for t in mtags} & tag_keys):
+        if tag_keys and not (tkeys.get(mid, frozenset()) & tag_keys):
             continue
         visible_any.add(i)
         if scope_keys:
             cls = scope_class(mtags, scope_keys, shared)
-            if cls == "shared" and any(k in norm_key(c.texts[i]) for k in scope_keys if len(k) >= 4):
+            if cls == "shared" and any(k in _normtext(c, i) for k in scope_keys if len(k) >= 4):
                 cls = "in"
             cls_of[i] = cls
             if cls == "out":
@@ -1127,11 +1506,11 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
     for i in cand:
         mid = c.ids[i]
         p = recall.layer_prior(effective_layer(mid, meta), event_q)
-        mkeys = {norm_key(t) for t in (tagmap.get(mid) or [])}
+        mkeys = tkeys.get(mid, frozenset())
         if scope_keys:
             p += recall.P_PROJECT if cls_of.get(i) == "in" else recall.P_SHARED
         elif hint_keys:
-            if mkeys & hint_keys or any(k in norm_key(c.texts[i]) for k in hint_keys if len(k) >= 4):
+            if mkeys & hint_keys or any(k in _normtext(c, i) for k in hint_keys if len(k) >= 4):
                 p += recall.P_PROJECT
             elif mkeys and not mkeys <= shared:
                 p += recall.P_OTHER_PROJECT
@@ -1195,8 +1574,10 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
                 ok = d["cov"] > 0 and d["gate"] + d["graph"] >= recall.F_GATE * 0.8
         if not ok:
             rejected += 1
+            # a WEAK match must still share a content term with the question: a
+            # dense-only near-miss is what made weak-only answers noisy
             if (gate == "tiered" and len(low) < 4 and d["idx"] in cset_all
-                    and d["prior"] > recall.P_OTHER_PROJECT + 1e-9
+                    and d["prior"] > recall.P_OTHER_PROJECT + 1e-9 and d["cov"] > 0
                     and recall.is_relevant(d, lenient=True)):
                 d.update(id=c.ids[d["idx"]], text=c.texts[d["idx"]], why=["weak match"],
                          duplicates=[])
@@ -1403,6 +1784,32 @@ def _fit_text(data: dict, budget: int) -> int:
         om["reasons"]["budget"] = om["reasons"].get("budget", 0) + 1
         n_ids = _OMIT_TEXT_IDS
     return n_ids
+def _fit_structured(data: dict, budget: int) -> None:
+    """budget_scope='both': after packing, the JSON payload must fit as well (the
+    omitted-id list, hints and budget fields are added after the items were
+    costed). List fewer omitted ids (they stay counted), then drop the last items
+    into the omitted count. The fixed envelope (~250 tokens) is the floor."""
+    def size():
+        return _json_tokens({k: v for k, v in data.items() if k != "_text_ids"})
+    om = data["omitted"]
+    for _ in range(64):
+        if size() <= budget:
+            return
+        if om["ids"]:
+            om["ids"].pop()
+            om["ids_listed"] = len(om["ids"])
+            continue
+        if not data["items"]:
+            break
+        data["items"].pop()
+        om["count"] += 1
+        om["reasons"]["budget"] = om["reasons"].get("budget", 0) + 1
+    if not data["items"] and om["count"]:
+        data["budget"]["too_small"] = True
+        data["next"] = ("token_budget too small for any text with budget_scope='both': "
+                        "raise it, or use get_memories(ids=...)")
+
+
 # The heuristic over-counts JSON punctuation: measured estimate/actual ~1.22 (median,
 # o200k and cl100k) on recall payloads, so JSON estimates are scaled back by that.
 _JSON_FACTOR = 1.2
@@ -1519,7 +1926,7 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
         raise ValueError(f"unknown layer '{layer}' (valid: {', '.join(MEMORY_LAYERS)})")
     view = _view(as_of, include_superseded)
     with _store_lock:
-        meta = _load_meta()
+        meta = _meta_view()
         res = _rank_v2(query, uid, view=view, meta=meta, tags=tags, project=project,
                        mem_type=norm_t, layer=layer, gate="tiered", relations=expand_relations)
         c = res["corpus"]
@@ -1566,6 +1973,10 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
         n_ids = _fit_text(data, budget)
         if data["omitted"]["count"] and not data.get("next"):
             data["next"] = "get_memories(ids=...) with the ids above for the full text"
+        if budget_scope == "both":
+            data["budget"]["used_estimate"] = budget        # widest value while fitting
+            _fit_structured(data, budget)
+            n_ids = min(n_ids, len(data["omitted"]["ids"]))
     text = _render_recall_text(data, n_ids)
     data["budget"]["used_estimate"] = estimate_tokens(text)
     data["_text_ids"] = n_ids        # internal: how the text lists omissions (not output)
@@ -1577,52 +1988,28 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
     return data
 
 
-@mcp.tool()
+@_text_tool()
 def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                origin: str = "", source: str = "", confidence: str = "",
                supersedes: str = "", force: bool = False, layer: str = "",
                valid_from: str = "", valid_to: str = "") -> str:
-    """Store a memory. Call this THE MOMENT a durable, reusable fact appears --
-    a decision, preference, config value, path/identifier, environment quirk, or
-    recurring command -- not only at the end of a task. Never store secrets
-    (passwords, API keys, tokens). YOU (the calling LLM) supply the intelligence:
-    - Extract atomic facts from the user's text and add each as its own memory
-      (one clear, self-contained fact per call).
-    - Prefer calling search_memories first to find related/duplicate/contradicting
-      memories. This tool also returns nearby existing memories.
-    - Keep memory consistent (mem0-style): if your new fact UPDATES or merges an
-      existing one, call update_memory(id, ...); if it CONTRADICTS/obsoletes one,
-      pass `supersedes` (comma/space-separated ids) HERE so the replacement and the
-      retirement happen in ONE call. Only add plain when it is genuinely new.
-
-    When this new fact replaces older ones, `supersedes` is strongly preferred over
-    writing prose like "this corrects the earlier note": prose leaves BOTH memories
-    ranking in recall, which is how a store ends up answering with last month's
-    truth. Superseded memories are never deleted -- they stay searchable via
-    search_memories(include_superseded=True).
-
-    (If the optional duplicate gate is enabled, a very close near-duplicate is
-    refused unless you pass `supersedes` or `force=True`; the refusal names the
-    duplicate and gives you the exact call to make. It is off by default because
-    cosine does not separate replacements from same-topic memories.)
-    If user_id is omitted, the default user is used. Optionally pass `tags`
-    (comma/space-separated, e.g. a project name like "32min") to scope later
-    search_memories(tags=...); tags live in the sidecar and survive update_memory.
-    Optionally pass `mem_type` -- ONE semantic category that says what this memory
-    IS, from: fact, preference, decision, instruction, goal, commitment,
-    relationship, context, event, learning, observation, artifact, error -- so you
-    can later scope recall by kind (search_memories(mem_type=...)). An unrecognized
-    mem_type is ignored with a warning (the memory is still stored); you can set it
-    later with set_memory_type. Optionally record provenance: `origin` (one of
-    explicit, inferred, imported -- WHERE this fact came from) and a free-text
-    `source` (e.g. "user chat", "file:report.pdf"); an unrecognized origin is
-    ignored with a warning (the memory is still stored). Optionally pass
-    `confidence` (low, medium, high -- HOW sure you are) so recall can be quality-
-    gated with search_memories(min_confidence=...); an unrecognized value is
-    ignored with a warning. Optional `layer` (semantic, episodic, procedural,
-    working) and valid time `valid_from` / `valid_to` (YYYY-MM-DD or ISO; see
-    set_validity) -- a one-off run log should be layer=episodic, a temporary task
-    note layer=working."""
+    """Store ONE durable fact the moment it appears (decision, preference, config
+    value, path/identifier, environment quirk, recurring command) -- one atomic,
+    self-contained fact per call; never secrets. Returns the new id plus nearby
+    existing memories: if the new fact refines one, call update_memory instead; if
+    it REPLACES older ones, pass their ids in `supersedes` (comma/space-separated)
+    so they leave normal recall in the same call -- prose such as "this corrects
+    the earlier note" leaves both ranking (superseded memories are never deleted;
+    see search_memories(include_superseded=True)). `force=True` bypasses the
+    optional near-duplicate gate (off by default).
+    Optional: `tags` (e.g. a project name, for later scoping), `mem_type` (one of
+    fact, preference, decision, instruction, goal, commitment, relationship,
+    context, event, learning, observation, artifact, error), provenance `origin`
+    (explicit | inferred | imported) + free-text `source`, `confidence` (low |
+    medium | high), `layer` (semantic | episodic | procedural | working; a one-off
+    run log -> episodic, a temporary task note -> working) and valid time
+    `valid_from` / `valid_to` (see set_validity). Unknown values are dropped with a
+    warning; the memory is still stored. `user_id` defaults to the default user."""
     uid = user_id or DEFAULT_USER
     extra_warnings = []
     norm_layer = normalize_layer(layer)
@@ -1702,8 +2089,8 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                             f"(search_memories returns them).")
 
             added = _results(m.add(text, user_id=uid, infer=False))
-            _store_changed()
             new_id = added[0].get("id", "N/A") if added else "N/A"
+            _store_added(uid, [new_id])
             norm = normalize_tags(tags)
             if ((norm or norm_type or norm_origin or source or norm_conf or sup_ids
                  or norm_layer or vf or vt) and new_id != "N/A"):
@@ -1796,8 +2183,8 @@ def _add_many(items: list, uid: str) -> list:
             if near and near[0].get("score") is not None and (1.0 - near[0]["score"]) >= _DUP_THRESHOLD:
                 dup = near[0].get("id")
             added = _results(m.add(text, user_id=uid, infer=False))
-            _store_changed()
             mid = added[0].get("id") if added else None
+            _store_added(uid, [mid])
             if mid:
                 _apply_meta(meta, mid, norm, nt, no, src, nc)
                 nl = normalize_layer(it.get("layer"))
@@ -1833,19 +2220,14 @@ def _inline_labels(mtype: str, origin: str, source: str, conf: str, tags: list) 
     return f"{typestr}{provstr}{confstr}{tagstr}"
 
 
-@mcp.tool()
+@_text_tool()
 def add_memories(items_json: str, user_id: str = "") -> str:
-    """Batch-store MANY memories in ONE locked pass — the bulk counterpart of
-    add_memory. `items_json` is a JSON array of objects, each with a required
-    `text` and the same optional fields as add_memory: `tags`, `mem_type`,
-    `origin`, `source`, `confidence`. Example:
-      [{"text":"We deploy on Fridays","mem_type":"decision","confidence":"high"},
-       {"text":"Cache is Redis","tags":"infra"}]
-    Use it to ingest several facts at once (or from a file) instead of many
-    add_memory calls. Lenient: an item with an unknown type/origin/confidence is
-    still stored (the bad field is dropped + flagged); an item with no text is
-    skipped. Returns the new ids plus a summary of warnings and near-duplicate
-    flags — reconcile any flagged duplicates with update_memory/delete_memory."""
+    """Batch counterpart of add_memory in one locked pass. `items_json` is a JSON
+    array of objects with a required `text` and add_memory's optional fields
+    (`tags`, `mem_type`, `origin`, `source`, `confidence`, `layer`), e.g.
+    [{"text":"We deploy on Fridays","mem_type":"decision"}]. Lenient: bad fields
+    are dropped with a warning, items without text are skipped. Returns the new
+    ids and near-duplicate flags to reconcile."""
     try:
         items = json.loads(items_json)
     except (ValueError, TypeError) as e:
@@ -1892,7 +2274,7 @@ def _apply_update(meta: dict, memory_id: str, text: str) -> None:
         _sync_core_file(_core_items(meta))
 
 
-@mcp.tool()
+@_text_tool()
 def update_memory(memory_id: str, text: str) -> str:
     """Replace an existing memory's content (by id) with refined or merged text.
     Use this during reconciliation when new information updates/merges an existing
@@ -1909,43 +2291,26 @@ def update_memory(memory_id: str, text: str) -> str:
         return f"❌ Update failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str = "",
                     origin: str = "", min_confidence: str = "",
                     since: str = "", until: str = "", changed_since: str = "",
                     include_superseded: bool = False, status: str = "",
-                    project: str = "", as_of: str = "", layer: str = "") -> str:
-    """Search the user's long-term memory (shared across all their LLM clients).
-    Call this FIRST at the start of a task (with its key terms) and BEFORE asking
-    the user for information they may have provided before -- recalling is cheaper
-    than re-asking. Optionally pass `tags` (comma/space-separated) to scope results
-    to memories carrying ANY of those tags (e.g. a project name), `mem_type` to
-    scope to ONE semantic category (fact, preference, decision, instruction, goal,
-    commitment, relationship, context, event, learning, observation, artifact,
-    error), `origin` to scope by provenance (explicit, inferred, imported), and
-    `min_confidence` (low, medium, high) to keep only memories rated at least that
-    confident (memories with NO confidence are excluded when this is set). Temporal
-    scope (date 'YYYY-MM-DD', inclusive): `since`/`until` filter by CREATED date,
-    `changed_since` by last-CHANGED date (updated, else created). All filters
-    combine (AND).
-
-    By DEFAULT only CURRENT memories are returned: anything marked superseded (a
-    later memory replaced it) or retired is hidden, so recall answers with today's
-    truth instead of every draft that led to it. Pass `include_superseded=True` to
-    see the full trail (stale hits are flagged ⚠️SUPERSEDED / 🛑RETIRED), or
-    `status` (active, superseded, retired) to look at exactly one bucket -- useful
-    for auditing what has gone stale.
-
-    Tags expand to a project's configured aliases (project_aliases), so a renamed
-    project's old memories are found too; Korean and English queries are matched
-    across languages, and results that are not actually relevant are dropped.
-    `project` scopes like recall_context (project + aliases + shared tags);
-    `as_of` (YYYY-MM-DD) returns what was valid then; `layer` filters by memory
-    layer. For a token-budgeted, structured answer use recall_context.
-
-    Returns memories with IDs (plus 📌, a [type] label, «provenance», a (conf: …)
-    label, and #tags) so you can update_memory / delete_memory / supersede_memory
-    them."""
+                    project: str = "", as_of: str = "", layer: str = "",
+                    full_text: bool = False) -> str:
+    """Search the user's long-term memory (shared by all their clients) and return
+    matches WITH ids. Prefer recall_context for a budgeted, structured answer;
+    use this to browse with filters. Korean and English are matched across
+    languages, project tags expand to their aliases, and clearly irrelevant hits
+    are dropped. Filters (all AND): `tags` (any of), `project` (project + aliases
+    + shared tags), `mem_type`, `origin`, `min_confidence`, created `since` /
+    `until`, `changed_since` (YYYY-MM-DD), `layer`, `as_of` (what was valid then).
+    Only CURRENT memories by default; `include_superseded=True` or `status`
+    (active | superseded | retired) shows stale ones, flagged.
+    The answer is capped at MEM0_SEARCH_BUDGET (default 1500) estimated tokens of
+    memory text: long memories are cut to their key sentences with
+    "[+N chars: get_memories(id)]", results past the budget are listed by id;
+    `full_text=True` returns every text in full (the pre-budget output)."""
     try:
         uid = user_id or DEFAULT_USER
         want = set(normalize_tags(tags))
@@ -1985,7 +2350,7 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
         min_rank = CONFIDENCE_RANK.get(want_conf, 0)
         temporal = bool(since_d or until_d or changed_d)
         with _store_lock:
-            meta = _load_meta()
+            meta = _meta_view()
             tagmap = meta.get("tags", {})
             statusmap = meta.get("status", {})
             supmap = meta.get("supersedes", {})
@@ -1999,6 +2364,7 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
             provmap = meta.get("provenance", {})
             confmap = meta.get("confidence", {})
             tindex = _time_index(uid) if (temporal and _PIPELINE == "legacy") else {}
+            res = None
             if _PIPELINE != "legacy":
                 # explicit narrowing filters mean "browse this bucket": rank, don't reject
                 browsing = bool(tags or want_type or want_origin or want_conf or temporal
@@ -2040,8 +2406,7 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
                         break
             else:
                 results = _semantic_search(query, uid, SEARCH_TOPK)
-            _bump_access(meta, [r.get("id") for r in results])
-            _save_meta(meta)
+            _record_access([r.get("id") for r in results])
             pinned = set(meta["pinned"])
         scope_bits = []
         if want_type:
@@ -2072,25 +2437,52 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
         if not results:
             return f"🔍 No results.{scope}"
         out = f"🔍 Results for '{query}'{scope}:\n\n"
+        # Default answer budget (MEM0_SEARCH_BUDGET tokens, estimated, for the memory
+        # texts): long memories are cut to their most relevant sentences and marked
+        # with the full length + how to fetch them; results past the budget are listed
+        # by id. full_text=True (or MEM0_SEARCH_BUDGET=0) gives the old full output.
+        budget = 0 if full_text else _SEARCH_BUDGET
+        terms = ({a for cpt in res["analysis"]["concepts"] for a in cpt.alts}
+                 if res and res.get("analysis") else set(doc_tokens(query)))
+        used, cap, omitted = estimate_tokens(out), max(_SEARCH_ITEM_MIN, int(budget * 0.4)), []
         for i, r in enumerate(results, 1):
             mid = r.get("id")
             pin = " 📌" if mid in pinned else ""
-            out += (f"{i}. [id: {mid or 'N/A'}]{pin}"
-                    f"{_fmt_status(statusmap, supmap, mid)}{_fmt_type(typemap, mid)} "
-                    f"{r.get('memory', '(empty)')}"
-                    f"{_fmt_provenance(provmap, mid)}{_fmt_confidence(confmap, mid)}"
+            head = (f"{i}. [id: {mid or 'N/A'}]{pin}"
+                    f"{_fmt_status(statusmap, supmap, mid)}{_fmt_type(typemap, mid)} ")
+            text = r.get("memory", "(empty)")
+            tail = (f"{_fmt_provenance(provmap, mid)}{_fmt_confidence(confmap, mid)}"
                     f"{_fmt_tags(tagmap, mid)}\n")
+            line = head + text + tail
+            if budget:
+                remaining = budget - used
+                if remaining < _SEARCH_ITEM_MIN:
+                    omitted.append(mid or "N/A")
+                    continue
+                cost = estimate_tokens(line)
+                allow = min(remaining, cap)
+                if cost > allow:
+                    room = max(20, allow - estimate_tokens(head + tail) - 16)
+                    snippet, cut = extract_evidence(text, terms, room, doc_tokens)
+                    if cut:
+                        line = (head + snippet + f" [+{max(0, len(text) - len(snippet))} chars:"
+                                f" get_memories(\"{mid}\")]" + tail)
+                    cost = estimate_tokens(line)
+                used += cost
+            out += line
+        if omitted:
+            out += (f"… {len(omitted)} more result(s) past the {budget}-token budget: "
+                    f"{', '.join(omitted)} -> get_memories(ids) or full_text=True\n")
         return out
     except Exception as e:
         return f"❌ Search failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def list_memories(user_id: str = "", since: str = "", until: str = "") -> str:
-    """List all stored memories for the (default) user. Pinned (core) memories are
-    marked with 📌, the semantic [type] is shown when set, «provenance» and a
-    (conf: …) label when set, and any tags as #tag. Optionally restrict to memories
-    CREATED within an inclusive date window ('YYYY-MM-DD'): `since` / `until`."""
+    """List all memories of the user with ids and markers (📌 pinned, [type],
+    «provenance», (conf), #tags); optional created-date window `since` / `until`
+    (YYYY-MM-DD)."""
     try:
         since_d, until_d = parse_date(since), parse_date(until)
         for label, raw, val in (("since", since, since_d), ("until", until, until_d)):
@@ -2098,7 +2490,7 @@ def list_memories(user_id: str = "", since: str = "", until: str = "") -> str:
                 return f"❌ Invalid {label} date '{raw}'. Use YYYY-MM-DD."
         with _store_lock:
             results = _get_all(user_id or DEFAULT_USER)
-            meta = _load_meta()
+            meta = _meta_view()
             pinned = set(meta["pinned"])
             tagmap = meta.get("tags", {})
             typemap = meta.get("types", {})
@@ -2142,7 +2534,7 @@ def list_memories(user_id: str = "", since: str = "", until: str = "") -> str:
         return f"❌ List failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def delete_memory(memory_id: str) -> str:
     """Delete a memory by its ID. Use during reconciliation to remove an outdated
     or contradicted memory. The prior text is archived to history first, so a
@@ -2174,14 +2566,14 @@ def delete_memory(memory_id: str) -> str:
         return f"❌ Delete failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def memory_history(memory_id: str) -> str:
     """Show a memory's change history — the prior versions archived by
     update_memory / delete_memory (most recent first), so an overwrite or delete is
     never silently lost. Restore one with restore_memory(id, n)."""
     try:
         with _store_lock:
-            meta = _load_meta()
+            meta = _meta_view()
             hist = list(meta["history"].get(memory_id) or [])
             current = _memory_text(memory_id)
         if not hist and current is None:
@@ -2201,14 +2593,12 @@ def memory_history(memory_id: str) -> str:
         return f"❌ History failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def restore_memory(memory_id: str, n: int = 1) -> str:
-    """Restore a previous version of a memory from its history (see memory_history).
-    `n` counts back from the most recent archived version (n=1 = the latest prior
-    text). If the memory still exists it is updated in place (the current text is
-    archived first, so the restore is itself reversible). If it was deleted, the old
-    text is re-added as a NEW memory id (the original vector is gone); its tags /
-    type / provenance / confidence are NOT carried over — re-apply them if needed."""
+    """Restore a prior version from memory_history (`n`=1 is the latest archived
+    text). An existing memory is updated in place (current text archived first,
+    so this is reversible); a deleted one is re-added under a NEW id without its
+    tags/type/provenance/confidence."""
     try:
         with _store_lock:
             meta = _load_meta()
@@ -2242,13 +2632,11 @@ def restore_memory(memory_id: str, n: int = 1) -> str:
         return f"❌ Restore failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def tag_memory(memory_id: str, tags: str = "") -> str:
-    """Set (replace) the tags on an existing memory. Tags are lightweight labels --
-    typically a project name (e.g. "32min") or area (e.g. "infra") -- used to scope
-    search_memories(tags=...). Pass a comma/space-separated string; an EMPTY string
-    clears all tags. Tags live in the sidecar (not the vector store), so they
-    survive update_memory and never affect embeddings."""
+    """Replace a memory's tags (comma/space-separated; empty clears), e.g. a
+    project name or an area like "infra", used to scope search_memories(tags=...)
+    and recall. Tags survive update_memory."""
     try:
         with _store_lock:
             if _memory_text(memory_id) is None:
@@ -2267,14 +2655,11 @@ def tag_memory(memory_id: str, tags: str = "") -> str:
         return f"❌ Tag failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def set_memory_type(memory_id: str, mem_type: str = "") -> str:
-    """Set (or clear) the semantic TYPE of an existing memory -- ONE category that
-    says what the memory IS, used to scope recall with search_memories(mem_type=...).
-    Valid types: fact, preference, decision, instruction, goal, commitment,
-    relationship, context, event, learning, observation, artifact, error. Pass an
-    EMPTY string to clear the type. The type lives in the sidecar (not the vector
-    store), so it survives update_memory and never affects embeddings."""
+    """Set or clear (empty) the semantic type: fact, preference, decision,
+    instruction, goal, commitment, relationship, context, event, learning,
+    observation, artifact, error. Scopes search_memories(mem_type=...)."""
     try:
         norm_type = normalize_type(mem_type)
         if norm_type is None:
@@ -2296,15 +2681,12 @@ def set_memory_type(memory_id: str, mem_type: str = "") -> str:
         return f"❌ Set type failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def set_provenance(memory_id: str, origin: str = "", source: str = "") -> str:
-    """Set (or clear) a memory's PROVENANCE -- where it came from. `origin` is one
-    of: explicit (the user stated it), inferred (you deduced it), imported (from a
-    file/doc); `source` is free text (e.g. "user chat", "file:report.pdf"). Pass
-    BOTH empty to clear. Provenance lives in the sidecar (not the vector store), so
-    it survives update_memory and never affects embeddings. Use it to mark how
-    trustworthy/where-from a memory is, then scope recall with
-    search_memories(origin=...)."""
+    """Set or clear where a memory came from: `origin` = explicit (the user said
+    it) | inferred (you deduced it) | imported (from a file/doc), plus free-text
+    `source`; both empty clears. Kept in the sidecar (survives update_memory);
+    scope recall with search_memories(origin=...)."""
     try:
         norm_origin = normalize_origin(origin)
         if norm_origin is None:
@@ -2328,14 +2710,11 @@ def set_provenance(memory_id: str, origin: str = "", source: str = "") -> str:
         return f"❌ Set provenance failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def set_confidence(memory_id: str, confidence: str = "") -> str:
-    """Set (or clear) a memory's CONFIDENCE -- how sure you are it is true: one of
-    low, medium, high. Pass an EMPTY string to clear it. Confidence lives in the
-    sidecar (not the vector store), so it survives update_memory and never affects
-    embeddings. Use it to quality-gate recall with search_memories(min_confidence=...)
-    and to drive curation (a low-confidence, old, unused memory is a re-review
-    candidate). YOU (the agent) judge the level; there is no fake numeric precision."""
+    """Set or clear how sure you are a memory is true: low | medium | high (empty
+    clears). Kept in the sidecar; gates recall via
+    search_memories(min_confidence=...) and drives curation."""
     try:
         norm_conf = normalize_confidence(confidence)
         if norm_conf is None:
@@ -2357,21 +2736,14 @@ def set_confidence(memory_id: str, confidence: str = "") -> str:
         return f"❌ Set confidence failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def supersede_memory(new_id: str, old_ids: str, reason: str = "") -> str:
-    """Record that `new_id` REPLACES one or more older memories (comma/space-
-    separated `old_ids`), so recall stops returning the outdated ones.
-
-    Use this INSTEAD of delete_memory whenever a fact changed rather than turned
-    out to be junk: a plan that shipped, an estimate that was corrected, a config
-    that moved. Nothing is deleted -- the old memories keep their text, vectors and
-    history, and stay reachable via search_memories(include_superseded=True) -- but
-    they drop out of normal recall, so the store answers with CURRENT truth while
-    preserving how you got there. Pass a short `reason` (what changed) when it is
-    not obvious from the new memory's text.
-
-    Prefer this over writing a fresh memory that merely SAYS the old one is wrong:
-    that leaves both ranking side by side, which is exactly what this fixes."""
+    """Record that `new_id` REPLACES older memories (`old_ids`, comma/space-
+    separated) so recall answers with current truth. Use it instead of
+    delete_memory when a fact changed rather than was junk (a plan that shipped, a
+    corrected estimate, a moved config): nothing is deleted -- old text, vectors
+    and history stay reachable via search_memories(include_superseded=True).
+    Optional `reason` notes what changed."""
     try:
         olds = [t for t in re.split(r"[,\s]+", str(old_ids or "").strip()) if t]
         if not olds:
@@ -2400,16 +2772,12 @@ def supersede_memory(new_id: str, old_ids: str, reason: str = "") -> str:
         return f"❌ Supersede failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def set_status(memory_id: str, status: str = "") -> str:
-    """Set a memory's lifecycle status: active, superseded, or retired (empty
-    string clears it back to active).
-
-    `retired` is for knowledge that is no longer relevant at all -- a dead project,
-    a removed tool -- as opposed to `superseded`, which means a NEWER memory took
-    its place (prefer supersede_memory there, so the replacement is recorded too).
-    Retired and superseded memories are hidden from normal recall but never
-    deleted. Sidecar-only: text, vectors and ranking are untouched."""
+    """Set lifecycle status: active | superseded | retired (empty = active).
+    `retired` = no longer relevant at all (dead project, removed tool); for a
+    replaced fact prefer supersede_memory, which records the replacement. Hidden
+    from normal recall, never deleted."""
     try:
         norm = normalize_status(status)
         if norm is None:
@@ -2433,14 +2801,11 @@ def set_status(memory_id: str, status: str = "") -> str:
         return f"❌ Set status failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def pin_memory(memory_id: str) -> str:
-    """Pin a memory into CORE memory: the small always-on set that is mirrored to a
-    file the user includes in always-on rules (AGENTS.md / CLAUDE.md), so it reaches
-    EVERY session without retrieval. Pin only identity-level durable facts needed in
-    most sessions (environment, key paths, core preferences, project identity).
-    Core is strictly bounded; if the budget is exceeded, unpin or shorten an entry
-    first. The memory stays searchable either way."""
+    """Pin a memory into CORE: the small always-on set mirrored to a file loaded
+    in every session. Only identity-level facts needed in most sessions; core is
+    bounded (unpin or shorten if over budget). Stays searchable."""
     try:
         with _store_lock:
             text = _memory_text(memory_id)
@@ -2470,11 +2835,9 @@ def pin_memory(memory_id: str) -> str:
         return f"❌ Pin failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def unpin_memory(memory_id: str) -> str:
-    """Remove a memory from CORE (always-on) memory. The memory itself stays stored
-    and searchable; it just stops loading into every session. Use when a core fact
-    no longer earns its always-on slot, or to free core budget."""
+    """Remove a memory from CORE (always-on); it stays stored and searchable."""
     try:
         with _store_lock:
             meta = _load_meta()
@@ -2503,21 +2866,17 @@ def recall_context(query: str, project: str = "", token_budget: int = 0, user_id
                    include_superseded: bool = False, max_items: int = 0,
                    expand_relations: bool = True, rerank: str = "auto",
                    explain: bool = False, budget_scope: str = "text") -> ToolResult:
-    """Budgeted recall -- prefer this over search_memories at the start of a task.
-    Returns only memories that are actually relevant (or no_answer=true), within
-    `token_budget` estimated tokens (default 1200), long ones cut to their key
-    sentences; every item has its id, and anything cut or left out is listed so
-    you can fetch the full text with get_memories(ids).
-
-    `project`: current project name; its configured old names/aliases (see
-    project_aliases) are searched too, plus untagged/shared memories; memories
-    tagged for another project are excluded. Korean and English are searched
-    together (questions are expanded across languages). `as_of` (YYYY-MM-DD or
-    ISO datetime) answers with what was valid THEN instead of now. `layer`
-    restricts to core/semantic/episodic/procedural/working. `rerank`
-    auto|on|off uses the optional local reranker when configured. The budget
-    bounds the text content (budget_scope='both': also the structured payload);
-    token counts are ESTIMATES. `explain=True` adds why each item matched."""
+    """Budgeted recall -- call this at the start of a task (instead of
+    search_memories). Returns only memories that are actually relevant (or
+    no_answer=true), within `token_budget` estimated tokens (default
+    MEM0_RECALL_BUDGET=1200, applied to the text; budget_scope='both' also bounds
+    the structured payload). Long memories are cut to key sentences; every item
+    keeps its id, and anything cut or left out is listed for get_memories(ids).
+    `project`: current project; its old names/aliases (project_aliases) and
+    untagged/shared memories are included, other projects' memories are not.
+    Korean/English are searched together. `as_of` (YYYY-MM-DD or ISO) answers
+    with what was valid then; `layer` filters by layer; `rerank` auto|on|off uses
+    the optional local reranker; `explain=True` adds why each item matched."""
     try:
         data = _recall_context_impl(query, project=project, token_budget=token_budget,
                                     user_id=user_id, tags=tags, mem_type=mem_type, layer=layer,
@@ -2545,7 +2904,7 @@ def get_memories(ids: str, user_id: str = "", max_chars: int = 0) -> ToolResult:
     want = [t for t in re.split(r"[,\s]+", str(ids or "").strip()) if t][:50]
     items, missing = [], []
     with _store_lock:
-        meta = _load_meta()
+        meta = _meta_view()
         c = _corpus(uid)
         view = {"mode": "all", "label": "all"}
         for mid in want:
@@ -2581,14 +2940,12 @@ def _memory_owner(mid: str):
 def memory_feedback(memory_id: str, signal: str, query: str = "", project: str = "",
                     note: str = "", correction: str = "", user_id: str = "",
                     feedback_id: int = 0) -> ToolResult:
-    """Record EXPLICIT feedback on a recalled memory so later recall ranks better.
-    signal: useful | irrelevant (both scoped to this `query` + `project`) |
-    wrong | outdated (count for every query until the memory text changes) |
-    correction (pass the corrected fact in `correction`; creates a pending
-    proposal to add it and supersede this one -- nothing changes until approved)
-    | withdraw (pass `feedback_id` to retract an earlier signal).
-    Effects are bounded: feedback re-orders relevant results but never makes an
-    irrelevant memory appear. Merely reading/recalling a memory is NOT feedback."""
+    """Explicit feedback on a recalled memory (reading is NOT feedback). signal:
+    useful | irrelevant (scoped to this `query` + `project`), wrong | outdated
+    (every query, until the text changes), correction (`correction` = the right
+    fact; creates a proposal, nothing changes until approved), withdraw
+    (`feedback_id`). Bounded: re-orders relevant results, never surfaces an
+    irrelevant memory."""
     uid = user_id or DEFAULT_USER
     sig = (signal or "").strip().lower()
     aux, err = _aux_or_error()
@@ -2640,7 +2997,7 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
                 f"retire {memory_id[:8]} (flagged {sig}); or fix its text with update_memory, "
                 f"which also lifts the flag")
         if sig == "correction" and res["created"]:
-            meta = _load_meta()
+            meta = _meta_view()
             pid = _proposal_id("correction", [(memory_id, _thash(text)), ("new", _thash(correction))])
             aux.upsert_proposal(
                 pid, uid, "correction", [memory_id], _thash(text),
@@ -2662,14 +3019,12 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
                          "replaced": res["replaced"], "proposal_id": pid, "message": msg})
 
 
-@mcp.tool()
+@_text_tool()
 def set_validity(memory_id: str, valid_from: str = "", valid_to: str = "") -> str:
-    """Set WHEN a memory's fact is true (valid time), separate from when it was
-    stored. Interval [valid_from, valid_to): YYYY-MM-DD (local midnight) or ISO
-    datetime; valid_to is exclusive (valid_to=2026-10-01 means no longer true on
-    Oct 1). Both empty clears it (then: valid from creation, until superseded /
-    retired). Expired or not-yet-valid memories drop out of normal recall but are
-    found with as_of=<date> in recall_context / search_memories."""
+    """Set when a fact is TRUE (separate from when it was stored): [valid_from,
+    valid_to) as YYYY-MM-DD (local midnight) or ISO; valid_to is exclusive. Both
+    empty clears (valid from creation until superseded/retired). Expired or future
+    memories leave normal recall but are found with as_of=<date>."""
     try:
         vf, vt = normalize_when(valid_from), normalize_when(valid_to)
         for label, raw, val in (("valid_from", valid_from, vf), ("valid_to", valid_to, vt)):
@@ -2694,14 +3049,13 @@ def set_validity(memory_id: str, valid_from: str = "", valid_to: str = "") -> st
         return f"❌ Set validity failed: {e}"
 
 
-@mcp.tool()
+@_text_tool()
 def set_memory_layer(memory_id: str, layer: str = "") -> str:
-    """Set the memory LAYER explicitly: semantic (standing knowledge), episodic
-    (one-off run/incident -- kept out of the way unless a question asks about
-    an event), procedural (how-to / rules), working (short-lived task state;
-    expires after MEM0_WORKING_TTL_DAYS unless it has a valid_to). Empty clears
-    it (derived again from the type: event->episodic, instruction->procedural,
-    else semantic). 'core' is not settable: it is exactly the pinned set."""
+    """Set or clear (empty = derived from the type) the memory layer: semantic
+    (standing knowledge), episodic (one-off run/incident, kept out of the way
+    unless a question asks about an event), procedural (how-to/rules), working
+    (short-lived; expires after MEM0_WORKING_TTL_DAYS unless it has valid_to).
+    'core' is exactly the pinned set."""
     try:
         norm = normalize_layer(layer)
         if norm is None:
@@ -2725,12 +3079,10 @@ def set_memory_layer(memory_id: str, layer: str = "") -> str:
 @mcp.tool(output_schema=schemas.PROJECTS_SCHEMA)
 def project_aliases(project: str = "", aliases: str = "", shared_tags: str = "",
                     remove: bool = False) -> ToolResult:
-    """Show or edit project identities. With no arguments: list them. With
-    `project` + `aliases` (comma/space-separated old names/tags): set that
-    project's aliases, so recall/search scoped to the project also finds memories
-    tagged or written with an old name -- the memories themselves are NOT retagged.
-    `remove=True` drops the project entry. `shared_tags` (comma-separated, or
-    'default') sets the domain tags a project-scoped recall may also use."""
+    """List (no arguments) or set project identities: `project` + `aliases`
+    (old names/tags) makes project-scoped recall/search also find memories under
+    the old names (memories are not retagged); `remove=True` drops the entry;
+    `shared_tags` sets domain tags a project scope may include ('default' resets)."""
     try:
         with _store_lock:
             data = _projects.data()
@@ -2819,7 +3171,7 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
     created, stale = 0, 0
     with _store_lock:
         if analyze:
-            meta = _load_meta()
+            meta = _meta_view()
             c = _corpus(uid)
             dup_pairs, band = _similar_pairs(c, _CONFLICT_LOW, _DUP_THRESHOLD, _DUP_MAX_DOCS)
             # a merge proposal needs near-identical WORDING too: with e5, cosine alone
@@ -3054,13 +3406,11 @@ def _now_iso() -> str:
 @mcp.tool(output_schema=schemas.RELATION_SCHEMA)
 def add_relation(subject: str, predicate: str, object: str, evidence_ids: str,
                  user_id: str = "", valid_from: str = "", valid_to: str = "") -> ToolResult:
-    """Record a relation between two entities (projects, services, hosts, files,
-    people...), e.g. ("nova-recall", "stores_vectors_in", "chroma-main"), backed by
-    the memory id(s) that state it (`evidence_ids`, required). recall_context
-    follows these (and entities co-mentioned in memories) for up to 2 hops, so a
-    question about A can surface the memory about B that A depends on. A
-    relation is only used while its evidence is visible: deleting, superseding,
-    retiring or editing the evidence memory hides it."""
+    """Record an evidence-backed relation between two entities (projects,
+    services, hosts, files...), e.g. ("app", "stores_vectors_in", "db-volume");
+    `evidence_ids` (memory ids stating it) is required. recall_context follows
+    relations and co-mentions for up to 2 hops; a relation counts only while its
+    evidence memory is visible and unchanged."""
     uid = user_id or DEFAULT_USER
     aux, err = _aux_or_error()
 
@@ -3127,7 +3477,7 @@ def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: s
         return _tool_result(f"❌ {e}", {"entity": entity, "edges": [], "memories": [],
                                         "message": str(e)})
     with _store_lock:
-        meta = _load_meta()
+        meta = _meta_view()
         c = _corpus(uid)
         alias_map = _projects.all_keys()
         start_key = norm_key(alias_map.get(norm_key(entity), entity))
@@ -3457,12 +3807,24 @@ if __name__ == "__main__":
         # neither the index build nor the accelerator's first-inference setup
         try:
             with _store_lock:            # same lock as tool bodies: one model user at a time
+                _load_index_cache()
                 _corpus(DEFAULT_USER)
                 _embed_queries(["query: warm-up"])
         except Exception as e:
             logger.debug("corpus warm-up skipped: %s", e)
     if _PIPELINE != "legacy":
         threading.Thread(target=_warm_corpus, name="corpus-warmup", daemon=True).start()
+    def _on_term(signum, frame):
+        # uvicorn captures SIGTERM, drains requests, then RE-RAISES it after its own
+        # shutdown -- which would kill the process before any lifespan/atexit code.
+        # This original handler runs at that point (main thread): persist what only
+        # lives in memory (usage stats, new index entries), then exit normally.
+        _flush_access_now(5.0)
+        c = _corpus_cache.get(DEFAULT_USER)
+        if c is not None and _index_cache_dirty:
+            _save_index_cache(c)
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, _on_term)
     transport = os.environ.get("MEM0_MCP_TRANSPORT", "stdio")
     if transport == "http":
         _idle_enabled = True   # enable idle auto-shutdown for the shared backend
@@ -3470,6 +3832,7 @@ if __name__ == "__main__":
             transport="http",
             host=os.environ.get("MEM0_MCP_HOST", "127.0.0.1"),
             port=int(os.environ.get("MEM0_MCP_PORT", "8765")),
+            show_banner=False,
         )
     else:
-        mcp.run()
+        mcp.run(show_banner=False)

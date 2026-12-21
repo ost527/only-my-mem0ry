@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "kind": "offline_public_edit",
+  "duration_seconds": 45.0,
+  "fps": 12,
+  "width": 1920,
+  "height": 1080,
+  "scene_durations": {
+    "title": 5.0,
+    "control": 8.0,
+    "write": 10.0,
+    "recall": 9.0,
+    "application": 8.0,
+    "provenance": 5.0
+  },
+  "transition_seconds": 0.45,
+  "timing_disclosure": "edited highlight cut; model waiting time removed; excerpts rearranged one step per screen without changing event meaning or order within each phase",
+  "no_new_ai_or_api_calls": true,
+  "evidence_source": {
+    "file": "only-my-mem0ry-v2-two-ai-handoff.evidence.redacted.json",
+    "sha256": "d282a691f7ab8e2340c6c028415b54aca861f9903eca145d2195860bf0cec695"
+  },
+  "original_terminal_cut": {
+    "name": "only-my-mem0ry-v2-two-ai-handoff.mp4",
+    "sha256": "5d2f85a41c95b03951f9f4445953c2ccce5e76e235a06a78d4189ea154170592",
+    "bytes": 2281532
+  },
+  "files": {
+    "only-my-mem0ry-v2-two-ai-handoff-edit.mp4": {
+      "sha256": "82ccec3da756f420e848fdd3e7ab133446d3ba048ba466a44514c96d6a795c9c",
+      "bytes": 1333897
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-poster.png": {
+      "sha256": "68103eb18015ef8340d2eb473fda762045bc266d1be9ab7973a0598d00db36cb",
+      "bytes": 137872
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-poster-small.png": {
+      "sha256": "438b342505184ec659b9389c840158c407c2a09da468522fb0e7a999142828fa",
+      "bytes": 61318
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-scenes-contact.png": {
+      "sha256": "ad436dd2d2d19ae441103f01e4ea29b11196f0c44753e36f92e8fb9a063a4549",
+      "bytes": 365886
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-scene-1-control.png": {
+      "sha256": "b17be5527dd6f0c9db2ebf00bbf41e4db991dd57ccf79ebcfd185b235abebbc2",
+      "bytes": 167237
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-scene-2-write.png": {
+      "sha256": "d7f2ffac3b932d0f5a0f2c01c0c42c0f57a2f524e1ce9ed0dfc989951d26f342",
+      "bytes": 225080
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-scene-3-recall.png": {
+      "sha256": "f17835b55b8ea804578cba197eeb460513388daf34d4d26e864d4c8298550ab7",
+      "bytes": 211746
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-scene-4-korean-application.png": {
+      "sha256": "d96919eb1e98d827b83917b4fe976ef6d5b8c9601507e88b8a56fac727804f6a",
+      "bytes": 218569
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit.en.vtt": {
+      "sha256": "4142fd946fc9e23469f5a1c65022f082ffe3ded99eacf0fe87f8af2e392329e0",
+      "bytes": 1019
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit.ko.vtt": {
+      "sha256": "02fabd8d16a474e18b6ea43c8b82bacde93e582f5615f213567c3f0f16dd3879",
+      "bytes": 707
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-transcript.en.md": {
+      "sha256": "f6d2c4166fedd28a419f43a967637caef38da15212859061a59630366418e07b",
+      "bytes": 5308
+    },
+    "only-my-mem0ry-v2-two-ai-handoff-edit-transcript.ko.md": {
+      "sha256": "89cbb6c64f94abdbefae44157a59b0e72aa8950a58c605da16b47a7649760b9c",
+      "bytes": 5631
+    }
+  }
+}

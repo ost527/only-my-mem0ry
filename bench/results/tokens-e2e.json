@@ -1,0 +1,335 @@
+{
+ "note": "token counts of synthetic answers; estimate = server heuristic-v1, measured = tiktoken 0.12 o200k_base / cl100k_base and the embedder's XLM-R tokenizer",
+ "recall_budgets": {
+  "recall:ko:150:text": {
+   "items": 1,
+   "omitted": 3,
+   "text_estimate": 137,
+   "text_measured": {
+    "o200k": 132,
+    "cl100k": 162,
+    "xlmr": 134
+   },
+   "structured_estimate": 515,
+   "structured_measured": {
+    "o200k": 529,
+    "cl100k": 553,
+    "xlmr": 600
+   }
+  },
+  "recall:ko:150:both": {
+   "items": 0,
+   "omitted": 3,
+   "text_estimate": 158,
+   "text_measured": {
+    "o200k": 151,
+    "cl100k": 169,
+    "xlmr": 156
+   },
+   "structured_estimate": 255,
+   "structured_measured": {
+    "o200k": 248,
+    "cl100k": 261,
+    "xlmr": 304
+   }
+  },
+  "recall:ko:300:text": {
+   "items": 2,
+   "omitted": 3,
+   "text_estimate": 299,
+   "text_measured": {
+    "o200k": 288,
+    "cl100k": 335,
+    "xlmr": 294
+   },
+   "structured_estimate": 700,
+   "structured_measured": {
+    "o200k": 717,
+    "cl100k": 759,
+    "xlmr": 820
+   }
+  },
+  "recall:ko:300:both": {
+   "items": 0,
+   "omitted": 4,
+   "text_estimate": 193,
+   "text_measured": {
+    "o200k": 187,
+    "cl100k": 205,
+    "xlmr": 187
+   },
+   "structured_estimate": 287,
+   "structured_measured": {
+    "o200k": 287,
+    "cl100k": 300,
+    "xlmr": 340
+   }
+  },
+  "recall:ko:600:text": {
+   "items": 2,
+   "omitted": 3,
+   "text_estimate": 591,
+   "text_measured": {
+    "o200k": 553,
+    "cl100k": 687,
+    "xlmr": 584
+   },
+   "structured_estimate": 922,
+   "structured_measured": {
+    "o200k": 959,
+    "cl100k": 1088,
+    "xlmr": 1088
+   }
+  },
+  "recall:ko:600:both": {
+   "items": 2,
+   "omitted": 4,
+   "text_estimate": 400,
+   "text_measured": {
+    "o200k": 378,
+    "cl100k": 465,
+    "xlmr": 390
+   },
+   "structured_estimate": 597,
+   "structured_measured": {
+    "o200k": 593,
+    "cl100k": 675,
+    "xlmr": 709
+   }
+  },
+  "recall:ko:1200:text": {
+   "items": 3,
+   "omitted": 3,
+   "text_estimate": 1198,
+   "text_measured": {
+    "o200k": 1114,
+    "cl100k": 1410,
+    "xlmr": 1165
+   },
+   "structured_estimate": 1419,
+   "structured_measured": {
+    "o200k": 1472,
+    "cl100k": 1763,
+    "xlmr": 1659
+   }
+  },
+  "recall:ko:1200:both": {
+   "items": 3,
+   "omitted": 4,
+   "text_estimate": 1023,
+   "text_measured": {
+    "o200k": 960,
+    "cl100k": 1176,
+    "xlmr": 988
+   },
+   "structured_estimate": 1197,
+   "structured_measured": {
+    "o200k": 1232,
+    "cl100k": 1443,
+    "xlmr": 1403
+   }
+  },
+  "recall:en:150:text": {
+   "items": 1,
+   "omitted": 3,
+   "text_estimate": 127,
+   "text_measured": {
+    "o200k": 119,
+    "cl100k": 121,
+    "xlmr": 132
+   },
+   "structured_estimate": 510,
+   "structured_measured": {
+    "o200k": 515,
+    "cl100k": 514,
+    "xlmr": 607
+   }
+  },
+  "recall:en:150:both": {
+   "items": 0,
+   "omitted": 3,
+   "text_estimate": 146,
+   "text_measured": {
+    "o200k": 140,
+    "cl100k": 139,
+    "xlmr": 150
+   },
+   "structured_estimate": 245,
+   "structured_measured": {
+    "o200k": 237,
+    "cl100k": 232,
+    "xlmr": 298
+   }
+  },
+  "recall:en:300:text": {
+   "items": 2,
+   "omitted": 3,
+   "text_estimate": 297,
+   "text_measured": {
+    "o200k": 276,
+    "cl100k": 277,
+    "xlmr": 303
+   },
+   "structured_estimate": 713,
+   "structured_measured": {
+    "o200k": 715,
+    "cl100k": 713,
+    "xlmr": 851
+   }
+  },
+  "recall:en:300:both": {
+   "items": 0,
+   "omitted": 4,
+   "text_estimate": 206,
+   "text_measured": {
+    "o200k": 200,
+    "cl100k": 199,
+    "xlmr": 211
+   },
+   "structured_estimate": 300,
+   "structured_measured": {
+    "o200k": 300,
+    "cl100k": 295,
+    "xlmr": 363
+   }
+  },
+  "recall:en:600:text": {
+   "items": 2,
+   "omitted": 3,
+   "text_estimate": 586,
+   "text_measured": {
+    "o200k": 528,
+    "cl100k": 538,
+    "xlmr": 618
+   },
+   "structured_estimate": 935,
+   "structured_measured": {
+    "o200k": 944,
+    "cl100k": 951,
+    "xlmr": 1144
+   }
+  },
+  "recall:en:600:both": {
+   "items": 2,
+   "omitted": 4,
+   "text_estimate": 373,
+   "text_measured": {
+    "o200k": 346,
+    "cl100k": 346,
+    "xlmr": 387
+   },
+   "structured_estimate": 586,
+   "structured_measured": {
+    "o200k": 570,
+    "cl100k": 567,
+    "xlmr": 721
+   }
+  },
+  "recall:en:1200:text": {
+   "items": 3,
+   "omitted": 3,
+   "text_estimate": 1178,
+   "text_measured": {
+    "o200k": 1059,
+    "cl100k": 1090,
+    "xlmr": 1222
+   },
+   "structured_estimate": 1454,
+   "structured_measured": {
+    "o200k": 1476,
+    "cl100k": 1503,
+    "xlmr": 1779
+   }
+  },
+  "recall:en:1200:both": {
+   "items": 3,
+   "omitted": 4,
+   "text_estimate": 998,
+   "text_measured": {
+    "o200k": 902,
+    "cl100k": 925,
+    "xlmr": 1037
+   },
+   "structured_estimate": 1177,
+   "structured_measured": {
+    "o200k": 1179,
+    "cl100k": 1198,
+    "xlmr": 1458
+   }
+  }
+ },
+ "search_broad_questions": {
+  "ko": {
+   "base_default": {
+    "o200k": 3937,
+    "cl100k": 5099,
+    "xlmr": 4059
+   },
+   "new_default": {
+    "o200k": 1544,
+    "cl100k": 1947,
+    "xlmr": 1607
+   },
+   "new_full_text": {
+    "o200k": 3937,
+    "cl100k": 5099,
+    "xlmr": 4059
+   }
+  },
+  "en": {
+   "base_default": {
+    "o200k": 2928,
+    "cl100k": 3056,
+    "xlmr": 3509
+   },
+   "new_default": {
+    "o200k": 1523,
+    "cl100k": 1556,
+    "xlmr": 1776
+   },
+   "new_full_text": {
+    "o200k": 2928,
+    "cl100k": 3056,
+    "xlmr": 3509
+   }
+  }
+ },
+ "holdout3_answers_o200k": {
+  "base:search": {
+   "n": 28,
+   "mean": 939,
+   "p95": 2467,
+   "max": 6180
+  },
+  "base:recall": {
+   "n": 28,
+   "mean": 313,
+   "p95": 1128,
+   "max": 1179
+  },
+  "new:search": {
+   "n": 28,
+   "mean": 641,
+   "p95": 1526,
+   "max": 1586
+  },
+  "new:recall": {
+   "n": 28,
+   "mean": 315,
+   "p95": 1128,
+   "max": 1179
+  }
+ },
+ "tool_definitions": {
+  "base": {
+   "o200k": 6247,
+   "cl100k": 6251,
+   "xlmr": 8956
+  },
+  "new": {
+   "o200k": 4798,
+   "cl100k": 4790,
+   "xlmr": 7139
+  }
+ }
+}

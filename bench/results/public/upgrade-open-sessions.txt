@@ -1,0 +1,35 @@
+[default] proxy=main backend main -> candidate (default)
+    before:add=ok+sc
+    upgraded,no-relist: search=ok+sc add=ok+sc recall=n/a
+    after restart: search=ok+sc add=ok+sc
+    after re-list: search=ok+sc
+    stored once: {'before': 1, 'after': 1, 'restart': 1}
+    fresh session: search=ok+sc recall=ok+sc
+[default] proxy=v2pre backend v2pre -> candidate (default)
+    before:add=ok+sc
+    upgraded,no-relist: search=ok+sc add=ok+sc recall=ok+sc
+    after restart: search=ok+sc add=ok+sc
+    after re-list: search=ok+sc
+    stored once: {'before': 1, 'after': 1, 'restart': 1}
+    fresh session: search=ok+sc recall=ok+sc
+[default] proxy=cand backend v2pre -> candidate (default)
+    before:add=ok+sc
+    upgraded,no-relist: search=ok+sc add=ok+sc recall=ok+sc
+    after restart: search=ok+sc add=ok+sc
+    after re-list: search=ok+sc
+    stored once: {'before': 1, 'after': 1, 'restart': 1}
+    fresh session: search=ok+sc recall=ok+sc
+[default] proxy=cand backend main -> candidate (default)
+    before:add=ok+sc
+    upgraded,no-relist: search=ok+sc add=ok+sc recall=n/a
+    after restart: search=ok+sc add=ok+sc
+    after re-list: search=ok+sc
+    stored once: {'before': 1, 'after': 1, 'restart': 1}
+    fresh session: search=ok+sc recall=ok+sc
+[opt-in text-only] proxy=cand backend v2pre -> candidate {'MEM0_WRAP_TEXT_RESULTS': '0'}
+    before:add=ok+sc
+    upgraded,no-relist: search=ERR(Output validation error: outputSchema defined but no structured output) add=ERR(Output validation error: outputSchema defined but no structured output) recall=ok+sc
+    after restart: search=ERR(Output validation error: outputSchema defined but no structured output) add=ERR(Output validation error: outputSchema defined but no structured output)
+    after re-list: search=ok
+    stored once: {'before': 1, 'after': 1, 'restart': 1}
+    fresh session: search=ok recall=ok+sc

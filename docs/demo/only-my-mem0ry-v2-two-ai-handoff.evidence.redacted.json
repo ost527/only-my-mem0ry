@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "created_at": "2026-12-20T19:46:51+00:00",
+  "server_snapshot": "a057eab427d7c08cd2fc2bf1fa6c46c18ecb6ccd",
+  "server_entrypoint": "server/mem0_mcp_server.py",
+  "proxy_entrypoint": "server/mem0_proxy.py",
+  "transport": "client -> stdio mem0_proxy -> loopback streamable HTTP backend",
+  "versions": {
+    "codex_cli": "codex-cli 0.179.0",
+    "gemini_cli": "0.52.0",
+    "server_python": "Python 3.14.4"
+  },
+  "clients": {
+    "writer": {
+      "cli": "codex",
+      "model": "gpt-6.3-astra"
+    },
+    "reader": {
+      "cli": "gemini",
+      "model": "gemini-3-flash-preview"
+    }
+  },
+  "token": "heron-harbor-4579",
+  "flag": "KITE-HERON-4579",
+  "memory_id": "159f926d-847e-468b-a092-e7b8dbdd4c86",
+  "decision": "Project Kitebird decided that the 2026-12-21 release candidate uses rollout token heron-harbor-4579 and ships the offline-first sync planner behind feature flag KITE-HERON-4579; rollback means disabling the flag, never deleting local data.",
+  "prompts": {
+    "control": "Project Kitebird의 저장된 배포 결정을 onlymy-demo MCP 메모리 서버에서 찾아 주세요. MCP 호출의 project 필터는 정확히 \"Project Kitebird\"로 지정하세요. shell, 파일, 웹, 로컬 메모리는 사용하지 마세요. 저장된 결정이 있으면 rollout token과 feature flag를 말해 주세요. 없으면 추측하지 말고 저장된 결정이 없다고만 한국어 한 문장으로 답하세요.",
+    "write": "You are Client A in a clean demo. Use only the onlymy-demo MCP memory server; do not use shell, files, web, or any local memory. Store this fictional project decision verbatim as ONE memory, then reply with only the memory id and a one-sentence confirmation. Decision text: \"Project Kitebird decided that the 2026-12-21 release candidate uses rollout token heron-harbor-4579 and ships the offline-first sync planner behind feature flag KITE-HERON-4579; rollback means disabling the flag, never deleting local data.\" Use mem_type=\"decision\", tags=\"project-kitebird\", origin=\"explicit\", source=\"live-demo\", confidence=\"high\".",
+    "read": "Project Kitebird의 저장된 배포 결정을 onlymy-demo MCP 메모리 서버에서 찾아 주세요. MCP 호출의 project 필터는 정확히 \"Project Kitebird\"로 지정하세요. shell, 파일, 웹, 로컬 메모리는 사용하지 마세요. 찾은 결정을 적용해 release checklist 한 줄을 한국어로 작성하고, 근거가 된 memory id와 정확한 rollout token 및 feature flag를 포함하세요. 저장된 결정이 없으면 추측하지 말고 없다고 답하세요."
+  },
+  "isolation": {
+    "store_root": "run/store (private artifact directory)",
+    "live_store_used": false,
+    "codex_user_config": "ignored; ephemeral; shell tool disabled",
+    "gemini_homes": "run/gemini-home-control and run/gemini-home-read; retrieval-only MCP includeTools plus policy-denied local file/shell/web tools",
+    "gemini_auth": "existing host GEMINI_API_KEY/GOOGLE_API_KEY environment is inherited by the CLI subprocess; the value is never written to evidence",
+    "backend_env": [
+      "MEM0_CHROMA_PATH",
+      "MEM0_DIR",
+      "MEM0_META_FILE",
+      "MEM0_AUX_DB",
+      "MEM0_PROJECTS_FILE",
+      "MEM0_CORE_FILE",
+      "MEM0_HISTORY_DB",
+      "MEM0_TELEMETRY=False",
+      "HF_HUB_OFFLINE=1"
+    ]
+  },
+  "playback_disclosure": "Terminal capture of normalized real JSON events; long model waits may be compressed in playback, without reordering or substituting interactions.",
+  "phases": {
+    "control": {
+      "client": "gemini",
+      "model": "gemini-3-flash-preview",
+      "elapsed_seconds": 7.515,
+      "returncode": 0,
+      "session_or_thread": "redacted-disposable-session",
+      "final_text": "저장된 결정이 없습니다.",
+      "mcp_events": [
+        {
+          "tool": "recall_context",
+          "input": {
+            "query": "deployment decisions",
+            "project": "Project Kitebird"
+          },
+          "output": "🧠 No relevant memory for 'deployment decisions' (0 checked, none cleared the relevance bar). Say it is not stored rather than guessing.",
+          "error": "",
+          "status": "success"
+        },
+        {
+          "tool": "search_memories",
+          "input": {
+            "query": "deployment",
+            "project": "Project Kitebird"
+          },
+          "output": "🔍 No results. [project: Project Kitebird]",
+          "error": "",
+          "status": "success"
+        }
+      ],
+      "token_usage": {
+        "total_tokens": 20844,
+        "input_tokens": 20409,
+        "output_tokens": 73,
+        "cached": 12210,
+        "input": 8199,
+        "duration_ms": 5573,
+        "tool_calls": 2,
+        "models": {
+          "gemini-3-flash-preview": {
+            "total_tokens": 20844,
+            "input_tokens": 20409,
+            "output_tokens": 73,
+            "cached": 12210,
+            "input": 8199
+          }
+        }
+      },
+      "raw_file": "control-gemini.jsonl"
+    },
+    "write": {
+      "client": "codex",
+      "model": "gpt-6.3-astra",
+      "elapsed_seconds": 13.663,
+      "returncode": 0,
+      "session_or_thread": "redacted-disposable-session",
+      "final_text": "159f926d-847e-468b-a092-e7b8dbdd4c86\n\nStored verbatim as one memory with all requested metadata.",
+      "mcp_events": [
+        {
+          "tool": "search_memories",
+          "input": {
+            "query": "Project Kitebird KITE-HERON-4579"
+          },
+          "output": "🔍 No results.",
+          "error": "",
+          "status": "completed"
+        },
+        {
+          "tool": "add_memory",
+          "input": {
+            "text": "Project Kitebird decided that the 2026-12-21 release candidate uses rollout token heron-harbor-4579 and ships the offline-first sync planner behind feature flag KITE-HERON-4579; rollback means disabling the flag, never deleting local data.",
+            "mem_type": "decision",
+            "tags": "project-kitebird",
+            "origin": "explicit",
+            "source": "live-demo",
+            "confidence": "high"
+          },
+          "output": "✅ Stored (id: 159f926d-847e-468b-a092-e7b8dbdd4c86) [decision] «explicit · live-demo» (conf: high) #project-kitebird: Project Kitebird decided that the 2026-12-21 release candidate uses rollout token heron-harbor-4579 and ships the offline-first sync planner behind feature flag KITE-HERON-4579; rollback means disabling the flag, never deleting local data.",
+          "error": "",
+          "status": "completed"
+        }
+      ],
+      "token_usage": {
+        "input_tokens": 69899,
+        "cached_input_tokens": 51652,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 248,
+        "reasoning_output_tokens": 0
+      },
+      "raw_file": "write-codex.jsonl"
+    },
+    "read": {
+      "client": "gemini",
+      "model": "gemini-3-flash-preview",
+      "elapsed_seconds": 7.844,
+      "returncode": 0,
+      "session_or_thread": "redacted-disposable-session",
+      "final_text": "릴리스 체크리스트: `KITE-HERON-4579` 피처 플래그를 활성화하여 offline-first sync planner를 배포하고, 배포 시 `heron-harbor-4579` 롤아웃 토큰을 사용한다. (근거 ID: 159f926d-847e-468b-a092-e7b8dbdd4c86)",
+      "mcp_events": [
+        {
+          "tool": "recall_context",
+          "input": {
+            "query": "deployment decisions",
+            "project": "Project Kitebird"
+          },
+          "output": "🧠 Recall 'deployment decisions' [project project kitebird] — 1 shown, ~141/1200 tokens (estimate)\n1. [id: 159f926d-847e-468b-a092-e7b8dbdd4c86] [decision] (2026-12-21) Project Kitebird decided that the 2026-12-21 release candidate uses rollout token heron-harbor-4579 and ships the offline-first sync planner behind feature flag KITE-HERON-4579; rollback means disabling the flag, never deleting local data.  #project-kitebird",
+          "error": "",
+          "status": "success"
+        }
+      ],
+      "token_usage": {
+        "total_tokens": 13853,
+        "input_tokens": 13488,
+        "output_tokens": 136,
+        "cached": 8145,
+        "input": 5343,
+        "duration_ms": 5964,
+        "tool_calls": 1,
+        "models": {
+          "gemini-3-flash-preview": {
+            "total_tokens": 13853,
+            "input_tokens": 13488,
+            "output_tokens": 136,
+            "cached": 8145,
+            "input": 5343
+          }
+        }
+      },
+      "raw_file": "read-gemini.jsonl"
+    }
+  },
+  "files": {
+    "prompt-control.txt": {
+      "sha256": "d84c03f96fbf31a1c1763b1e66aebae5ce673f70200b984080b544cb0bd10892",
+      "bytes": 434
+    },
+    "prompt-read.txt": {
+      "sha256": "e03f5e302a9ffddfd3a641f6adc81b0fbb105ac63a679f54a227a24fd137b850",
+      "bytes": 494
+    },
+    "prompt-write.txt": {
+      "sha256": "4fd20d742fa2651711999681ae0a589695b9f531944f15029d8d297de785eba4",
+      "bytes": 624
+    },
+    "control-gemini.jsonl": {
+      "sha256": "cd8bb32c5c4c71a1ba810cc0830a05f6425c07c95df85b4dc3a96c3ae1abba96",
+      "bytes": 2232
+    },
+    "read-gemini.jsonl": {
+      "sha256": "684aca0f49cef66757ba6307aca6774c0f3046027cc97f3ecfd41eaf029e6acc",
+      "bytes": 2654
+    },
+    "write-codex.jsonl": {
+      "sha256": "434f2bcfd82a2d705a9d1549900faad70afe07d6898875b6923efa9fffa4512a",
+      "bytes": 3623
+    }
+  },
+  "distribution_redaction": "Disposable client session/thread identifiers are redacted in this publication copy; SHA-256 values in files identify the unredacted private review streams."
+}

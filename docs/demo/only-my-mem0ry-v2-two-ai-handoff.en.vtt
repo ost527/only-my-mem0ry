@@ -1,0 +1,22 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.809
+Silent terminal capture of the real clients. Long
+model waits are compressed; event order is unchanged.
+
+00:00:03.009 --> 00:00:08.132
+Control: a fresh Gemini CLI session queries the empty
+isolated memory store through MCP and does not guess.
+
+00:00:08.332 --> 00:00:15.115
+Write: Codex CLI stores the fictional Project Kitebird
+decision as one memory through the same MCP server.
+
+00:00:15.315 --> 00:00:19.337
+Recall: a fresh Gemini CLI session independently
+retrieves the memory and applies it in Korean.
+
+00:00:19.537 --> 00:00:23.200
+Result: the memory id, rollout token and feature flag
+match exactly; the raw event streams are hashed as
+evidence.

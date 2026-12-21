@@ -36,7 +36,8 @@ RECALL_SCHEMA = {
             "hints": _STRS, "as_of": _STR_N, "view": _STR}},
         "items": {"type": "array", "items": MEMORY_ITEM},
         "omitted": {"type": "object", "properties": {
-            "count": _INT, "ids": _STRS, "reasons": {"type": "object"}}},
+            "count": _INT, "ids": _STRS, "reasons": {"type": "object"},
+            "ids_listed": _INT}},
         "budget": {"type": "object", "properties": {
             "token_budget": _INT, "used_estimate": _INT, "structured_estimate": _INT,
             "estimator": _STR, "applies_to": _STR, "too_small": _BOOL,

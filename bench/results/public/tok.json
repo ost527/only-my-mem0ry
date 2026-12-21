@@ -1,0 +1,2450 @@
+{
+ "bud-main.json": {
+  "tools_facing": {
+   "o200k": 3639,
+   "cl100k": 3650,
+   "xlmr": 5163
+  },
+  "tools_list_full": {
+   "o200k": 4248,
+   "cl100k": 4259,
+   "xlmr": 6235
+  },
+  "search:ko:default|text": {
+   "o200k": 3287,
+   "cl100k": 4294,
+   "xlmr": 3346
+  },
+  "search:ko:default|structured": {
+   "o200k": 3295,
+   "cl100k": 4302,
+   "xlmr": 3387
+  },
+  "search:en:default|text": {
+   "o200k": 2240,
+   "cl100k": 2321,
+   "xlmr": 2647
+  },
+  "search:en:default|structured": {
+   "o200k": 2248,
+   "cl100k": 2329,
+   "xlmr": 2688
+  },
+  "h3search:w1|text": {
+   "o200k": 135,
+   "cl100k": 158,
+   "xlmr": 144
+  },
+  "h3search:w1|structured": {
+   "o200k": 143,
+   "cl100k": 166,
+   "xlmr": 159
+  },
+  "h3search:w2|text": {
+   "o200k": 217,
+   "cl100k": 245,
+   "xlmr": 224
+  },
+  "h3search:w2|structured": {
+   "o200k": 225,
+   "cl100k": 253,
+   "xlmr": 241
+  },
+  "h3search:w3|text": {
+   "o200k": 96,
+   "cl100k": 114,
+   "xlmr": 108
+  },
+  "h3search:w3|structured": {
+   "o200k": 104,
+   "cl100k": 122,
+   "xlmr": 123
+  },
+  "h3search:w4|text": {
+   "o200k": 158,
+   "cl100k": 170,
+   "xlmr": 172
+  },
+  "h3search:w4|structured": {
+   "o200k": 166,
+   "cl100k": 178,
+   "xlmr": 189
+  },
+  "h3search:w5|text": {
+   "o200k": 135,
+   "cl100k": 159,
+   "xlmr": 143
+  },
+  "h3search:w5|structured": {
+   "o200k": 143,
+   "cl100k": 167,
+   "xlmr": 158
+  },
+  "h3search:w6|text": {
+   "o200k": 2368,
+   "cl100k": 2473,
+   "xlmr": 2764
+  },
+  "h3search:w6|structured": {
+   "o200k": 2376,
+   "cl100k": 2481,
+   "xlmr": 2805
+  },
+  "h3search:w7|text": {
+   "o200k": 3350,
+   "cl100k": 3512,
+   "xlmr": 3773
+  },
+  "h3search:w7|structured": {
+   "o200k": 3358,
+   "cl100k": 3520,
+   "xlmr": 3814
+  },
+  "h3search:w8|text": {
+   "o200k": 1782,
+   "cl100k": 1882,
+   "xlmr": 1986
+  },
+  "h3search:w8|structured": {
+   "o200k": 1790,
+   "cl100k": 1890,
+   "xlmr": 2027
+  },
+  "h3search:w9|text": {
+   "o200k": 2490,
+   "cl100k": 2677,
+   "xlmr": 2916
+  },
+  "h3search:w9|structured": {
+   "o200k": 2498,
+   "cl100k": 2685,
+   "xlmr": 2957
+  },
+  "h3search:w10|text": {
+   "o200k": 2431,
+   "cl100k": 2710,
+   "xlmr": 2798
+  },
+  "h3search:w10|structured": {
+   "o200k": 2439,
+   "cl100k": 2718,
+   "xlmr": 2839
+  },
+  "h3search:w11|text": {
+   "o200k": 13,
+   "cl100k": 14,
+   "xlmr": 14
+  },
+  "h3search:w11|structured": {
+   "o200k": 18,
+   "cl100k": 19,
+   "xlmr": 22
+  },
+  "h3search:w12|text": {
+   "o200k": 372,
+   "cl100k": 393,
+   "xlmr": 388
+  },
+  "h3search:w12|structured": {
+   "o200k": 380,
+   "cl100k": 401,
+   "xlmr": 411
+  },
+  "h3search:w13|text": {
+   "o200k": 103,
+   "cl100k": 122,
+   "xlmr": 102
+  },
+  "h3search:w13|structured": {
+   "o200k": 111,
+   "cl100k": 130,
+   "xlmr": 117
+  },
+  "h3search:w14|text": {
+   "o200k": 91,
+   "cl100k": 106,
+   "xlmr": 103
+  },
+  "h3search:w14|structured": {
+   "o200k": 99,
+   "cl100k": 114,
+   "xlmr": 118
+  },
+  "h3search:w15|text": {
+   "o200k": 159,
+   "cl100k": 160,
+   "xlmr": 181
+  },
+  "h3search:w15|structured": {
+   "o200k": 167,
+   "cl100k": 168,
+   "xlmr": 198
+  },
+  "h3search:w16|text": {
+   "o200k": 3938,
+   "cl100k": 4778,
+   "xlmr": 4250
+  },
+  "h3search:w16|structured": {
+   "o200k": 3946,
+   "cl100k": 4786,
+   "xlmr": 4291
+  },
+  "h3search:w17|text": {
+   "o200k": 2435,
+   "cl100k": 2617,
+   "xlmr": 2861
+  },
+  "h3search:w17|structured": {
+   "o200k": 2443,
+   "cl100k": 2625,
+   "xlmr": 2902
+  },
+  "h3search:w18|text": {
+   "o200k": 221,
+   "cl100k": 249,
+   "xlmr": 226
+  },
+  "h3search:w18|structured": {
+   "o200k": 229,
+   "cl100k": 257,
+   "xlmr": 243
+  },
+  "h3search:n1|text": {
+   "o200k": 130,
+   "cl100k": 149,
+   "xlmr": 139
+  },
+  "h3search:n1|structured": {
+   "o200k": 138,
+   "cl100k": 157,
+   "xlmr": 154
+  },
+  "h3search:n2|text": {
+   "o200k": 12,
+   "cl100k": 13,
+   "xlmr": 15
+  },
+  "h3search:n2|structured": {
+   "o200k": 17,
+   "cl100k": 18,
+   "xlmr": 23
+  },
+  "h3search:n3|text": {
+   "o200k": 374,
+   "cl100k": 395,
+   "xlmr": 390
+  },
+  "h3search:n3|structured": {
+   "o200k": 382,
+   "cl100k": 403,
+   "xlmr": 413
+  },
+  "h3search:n4|text": {
+   "o200k": 13,
+   "cl100k": 14,
+   "xlmr": 14
+  },
+  "h3search:n4|structured": {
+   "o200k": 18,
+   "cl100k": 19,
+   "xlmr": 22
+  },
+  "h3search:n5|text": {
+   "o200k": 12,
+   "cl100k": 13,
+   "xlmr": 15
+  },
+  "h3search:n5|structured": {
+   "o200k": 17,
+   "cl100k": 18,
+   "xlmr": 23
+  },
+  "h3search:n6|text": {
+   "o200k": 207,
+   "cl100k": 225,
+   "xlmr": 218
+  },
+  "h3search:n6|structured": {
+   "o200k": 215,
+   "cl100k": 233,
+   "xlmr": 235
+  },
+  "h3search:n7|text": {
+   "o200k": 4771,
+   "cl100k": 6029,
+   "xlmr": 4980
+  },
+  "h3search:n7|structured": {
+   "o200k": 4779,
+   "cl100k": 6037,
+   "xlmr": 5021
+  },
+  "h3search:n8|text": {
+   "o200k": 3759,
+   "cl100k": 4690,
+   "xlmr": 4062
+  },
+  "h3search:n8|structured": {
+   "o200k": 3767,
+   "cl100k": 4698,
+   "xlmr": 4103
+  },
+  "h3search:n9|text": {
+   "o200k": 95,
+   "cl100k": 98,
+   "xlmr": 105
+  },
+  "h3search:n9|structured": {
+   "o200k": 103,
+   "cl100k": 106,
+   "xlmr": 120
+  },
+  "h3search:n10|text": {
+   "o200k": 12,
+   "cl100k": 13,
+   "xlmr": 15
+  },
+  "h3search:n10|structured": {
+   "o200k": 17,
+   "cl100k": 18,
+   "xlmr": 23
+  }
+ },
+ "bud-v2pre.json": {
+  "tools_facing": {
+   "o200k": 6247,
+   "cl100k": 6251,
+   "xlmr": 8956
+  },
+  "tools_list_full": {
+   "o200k": 8911,
+   "cl100k": 8914,
+   "xlmr": 13345
+  },
+  "search:ko:default|text": {
+   "o200k": 3937,
+   "cl100k": 5099,
+   "xlmr": 4059
+  },
+  "search:ko:default|structured": {
+   "o200k": 3945,
+   "cl100k": 5107,
+   "xlmr": 4100
+  },
+  "search:en:default|text": {
+   "o200k": 2928,
+   "cl100k": 3056,
+   "xlmr": 3509
+  },
+  "search:en:default|structured": {
+   "o200k": 2936,
+   "cl100k": 3064,
+   "xlmr": 3550
+  },
+  "h3search:w1|text": {
+   "o200k": 573,
+   "cl100k": 603,
+   "xlmr": 605
+  },
+  "h3search:w1|structured": {
+   "o200k": 581,
+   "cl100k": 611,
+   "xlmr": 634
+  },
+  "h3recall:w1|text": {
+   "o200k": 54,
+   "cl100k": 63,
+   "xlmr": 65
+  },
+  "h3recall:w1|structured": {
+   "o200k": 142,
+   "cl100k": 147,
+   "xlmr": 196
+  },
+  "h3search:w2|text": {
+   "o200k": 570,
+   "cl100k": 598,
+   "xlmr": 602
+  },
+  "h3search:w2|structured": {
+   "o200k": 578,
+   "cl100k": 606,
+   "xlmr": 631
+  },
+  "h3recall:w2|text": {
+   "o200k": 51,
+   "cl100k": 58,
+   "xlmr": 62
+  },
+  "h3recall:w2|structured": {
+   "o200k": 139,
+   "cl100k": 142,
+   "xlmr": 193
+  },
+  "h3search:w3|text": {
+   "o200k": 308,
+   "cl100k": 326,
+   "xlmr": 339
+  },
+  "h3search:w3|structured": {
+   "o200k": 316,
+   "cl100k": 334,
+   "xlmr": 362
+  },
+  "h3recall:w3|text": {
+   "o200k": 113,
+   "cl100k": 122,
+   "xlmr": 126
+  },
+  "h3recall:w3|structured": {
+   "o200k": 267,
+   "cl100k": 272,
+   "xlmr": 353
+  },
+  "h3search:w4|text": {
+   "o200k": 305,
+   "cl100k": 317,
+   "xlmr": 336
+  },
+  "h3search:w4|structured": {
+   "o200k": 313,
+   "cl100k": 325,
+   "xlmr": 359
+  },
+  "h3recall:w4|text": {
+   "o200k": 106,
+   "cl100k": 109,
+   "xlmr": 112
+  },
+  "h3recall:w4|structured": {
+   "o200k": 262,
+   "cl100k": 261,
+   "xlmr": 343
+  },
+  "h3search:w5|text": {
+   "o200k": 573,
+   "cl100k": 604,
+   "xlmr": 604
+  },
+  "h3search:w5|structured": {
+   "o200k": 581,
+   "cl100k": 612,
+   "xlmr": 633
+  },
+  "h3recall:w5|text": {
+   "o200k": 54,
+   "cl100k": 64,
+   "xlmr": 64
+  },
+  "h3recall:w5|structured": {
+   "o200k": 142,
+   "cl100k": 148,
+   "xlmr": 195
+  },
+  "h3search:w6|text": {
+   "o200k": 2168,
+   "cl100k": 2349,
+   "xlmr": 2453
+  },
+  "h3search:w6|structured": {
+   "o200k": 2176,
+   "cl100k": 2357,
+   "xlmr": 2494
+  },
+  "h3recall:w6|text": {
+   "o200k": 1148,
+   "cl100k": 1188,
+   "xlmr": 1248
+  },
+  "h3recall:w6|structured": {
+   "o200k": 1677,
+   "cl100k": 1712,
+   "xlmr": 2017
+  },
+  "h3search:w7|text": {
+   "o200k": 3016,
+   "cl100k": 3180,
+   "xlmr": 3391
+  },
+  "h3search:w7|structured": {
+   "o200k": 3024,
+   "cl100k": 3188,
+   "xlmr": 3432
+  },
+  "h3recall:w7|text": {
+   "o200k": 1110,
+   "cl100k": 1154,
+   "xlmr": 1200
+  },
+  "h3recall:w7|structured": {
+   "o200k": 1642,
+   "cl100k": 1681,
+   "xlmr": 1926
+  },
+  "h3search:w8|text": {
+   "o200k": 1503,
+   "cl100k": 1577,
+   "xlmr": 1705
+  },
+  "h3search:w8|structured": {
+   "o200k": 1511,
+   "cl100k": 1585,
+   "xlmr": 1746
+  },
+  "h3recall:w8|text": {
+   "o200k": 1127,
+   "cl100k": 1155,
+   "xlmr": 1219
+  },
+  "h3recall:w8|structured": {
+   "o200k": 1734,
+   "cl100k": 1759,
+   "xlmr": 2103
+  },
+  "h3search:w9|text": {
+   "o200k": 2131,
+   "cl100k": 2287,
+   "xlmr": 2501
+  },
+  "h3search:w9|structured": {
+   "o200k": 2139,
+   "cl100k": 2295,
+   "xlmr": 2542
+  },
+  "h3recall:w9|text": {
+   "o200k": 1128,
+   "cl100k": 1193,
+   "xlmr": 1286
+  },
+  "h3recall:w9|structured": {
+   "o200k": 1629,
+   "cl100k": 1688,
+   "xlmr": 1985
+  },
+  "h3search:w10|text": {
+   "o200k": 2467,
+   "cl100k": 2770,
+   "xlmr": 2807
+  },
+  "h3search:w10|structured": {
+   "o200k": 2475,
+   "cl100k": 2778,
+   "xlmr": 2848
+  },
+  "h3recall:w10|text": {
+   "o200k": 1179,
+   "cl100k": 1278,
+   "xlmr": 1283
+  },
+  "h3recall:w10|structured": {
+   "o200k": 1681,
+   "cl100k": 1775,
+   "xlmr": 1971
+  },
+  "h3search:w11|text": {
+   "o200k": 173,
+   "cl100k": 190,
+   "xlmr": 179
+  },
+  "h3search:w11|structured": {
+   "o200k": 181,
+   "cl100k": 198,
+   "xlmr": 196
+  },
+  "h3recall:w11|text": {
+   "o200k": 44,
+   "cl100k": 46,
+   "xlmr": 51
+  },
+  "h3recall:w11|structured": {
+   "o200k": 128,
+   "cl100k": 126,
+   "xlmr": 174
+  },
+  "h3search:w12|text": {
+   "o200k": 564,
+   "cl100k": 585,
+   "xlmr": 595
+  },
+  "h3search:w12|structured": {
+   "o200k": 572,
+   "cl100k": 593,
+   "xlmr": 624
+  },
+  "h3recall:w12|text": {
+   "o200k": 105,
+   "cl100k": 105,
+   "xlmr": 112
+  },
+  "h3recall:w12|structured": {
+   "o200k": 259,
+   "cl100k": 255,
+   "xlmr": 341
+  },
+  "h3search:w13|text": {
+   "o200k": 177,
+   "cl100k": 198,
+   "xlmr": 182
+  },
+  "h3search:w13|structured": {
+   "o200k": 185,
+   "cl100k": 206,
+   "xlmr": 199
+  },
+  "h3recall:w13|text": {
+   "o200k": 112,
+   "cl100k": 130,
+   "xlmr": 106
+  },
+  "h3recall:w13|structured": {
+   "o200k": 260,
+   "cl100k": 274,
+   "xlmr": 326
+  },
+  "h3search:w14|text": {
+   "o200k": 303,
+   "cl100k": 318,
+   "xlmr": 334
+  },
+  "h3search:w14|structured": {
+   "o200k": 311,
+   "cl100k": 326,
+   "xlmr": 357
+  },
+  "h3recall:w14|text": {
+   "o200k": 104,
+   "cl100k": 118,
+   "xlmr": 113
+  },
+  "h3recall:w14|structured": {
+   "o200k": 259,
+   "cl100k": 269,
+   "xlmr": 340
+  },
+  "h3search:w15|text": {
+   "o200k": 303,
+   "cl100k": 312,
+   "xlmr": 338
+  },
+  "h3search:w15|structured": {
+   "o200k": 311,
+   "cl100k": 320,
+   "xlmr": 361
+  },
+  "h3recall:w15|text": {
+   "o200k": 110,
+   "cl100k": 111,
+   "xlmr": 128
+  },
+  "h3recall:w15|structured": {
+   "o200k": 267,
+   "cl100k": 264,
+   "xlmr": 363
+  },
+  "h3search:w16|text": {
+   "o200k": 305,
+   "cl100k": 357,
+   "xlmr": 308
+  },
+  "h3search:w16|structured": {
+   "o200k": 313,
+   "cl100k": 365,
+   "xlmr": 325
+  },
+  "h3recall:w16|text": {
+   "o200k": 200,
+   "cl100k": 217,
+   "xlmr": 190
+  },
+  "h3recall:w16|structured": {
+   "o200k": 405,
+   "cl100k": 419,
+   "xlmr": 497
+  },
+  "h3search:w17|text": {
+   "o200k": 6180,
+   "cl100k": 8197,
+   "xlmr": 6806
+  },
+  "h3search:w17|structured": {
+   "o200k": 6188,
+   "cl100k": 8205,
+   "xlmr": 6847
+  },
+  "h3recall:w17|text": {
+   "o200k": 1073,
+   "cl100k": 1331,
+   "xlmr": 1115
+  },
+  "h3recall:w17|structured": {
+   "o200k": 1548,
+   "cl100k": 1799,
+   "xlmr": 1760
+  },
+  "h3search:w18|text": {
+   "o200k": 574,
+   "cl100k": 602,
+   "xlmr": 604
+  },
+  "h3search:w18|structured": {
+   "o200k": 582,
+   "cl100k": 610,
+   "xlmr": 633
+  },
+  "h3recall:w18|text": {
+   "o200k": 149,
+   "cl100k": 169,
+   "xlmr": 155
+  },
+  "h3recall:w18|structured": {
+   "o200k": 302,
+   "cl100k": 318,
+   "xlmr": 383
+  },
+  "h3search:n1|text": {
+   "o200k": 568,
+   "cl100k": 594,
+   "xlmr": 600
+  },
+  "h3search:n1|structured": {
+   "o200k": 576,
+   "cl100k": 602,
+   "xlmr": 629
+  },
+  "h3recall:n1|text": {
+   "o200k": 49,
+   "cl100k": 54,
+   "xlmr": 60
+  },
+  "h3recall:n1|structured": {
+   "o200k": 137,
+   "cl100k": 138,
+   "xlmr": 191
+  },
+  "h3search:n2|text": {
+   "o200k": 306,
+   "cl100k": 321,
+   "xlmr": 336
+  },
+  "h3search:n2|structured": {
+   "o200k": 314,
+   "cl100k": 329,
+   "xlmr": 359
+  },
+  "h3recall:n2|text": {
+   "o200k": 49,
+   "cl100k": 55,
+   "xlmr": 60
+  },
+  "h3recall:n2|structured": {
+   "o200k": 138,
+   "cl100k": 140,
+   "xlmr": 190
+  },
+  "h3search:n3|text": {
+   "o200k": 566,
+   "cl100k": 587,
+   "xlmr": 597
+  },
+  "h3search:n3|structured": {
+   "o200k": 574,
+   "cl100k": 595,
+   "xlmr": 626
+  },
+  "h3recall:n3|text": {
+   "o200k": 47,
+   "cl100k": 47,
+   "xlmr": 57
+  },
+  "h3recall:n3|structured": {
+   "o200k": 135,
+   "cl100k": 131,
+   "xlmr": 188
+  },
+  "h3search:n4|text": {
+   "o200k": 175,
+   "cl100k": 195,
+   "xlmr": 180
+  },
+  "h3search:n4|structured": {
+   "o200k": 183,
+   "cl100k": 203,
+   "xlmr": 197
+  },
+  "h3recall:n4|text": {
+   "o200k": 46,
+   "cl100k": 51,
+   "xlmr": 52
+  },
+  "h3recall:n4|structured": {
+   "o200k": 130,
+   "cl100k": 131,
+   "xlmr": 175
+  },
+  "h3search:n5|text": {
+   "o200k": 306,
+   "cl100k": 319,
+   "xlmr": 336
+  },
+  "h3search:n5|structured": {
+   "o200k": 314,
+   "cl100k": 327,
+   "xlmr": 359
+  },
+  "h3recall:n5|text": {
+   "o200k": 49,
+   "cl100k": 53,
+   "xlmr": 60
+  },
+  "h3recall:n5|structured": {
+   "o200k": 138,
+   "cl100k": 138,
+   "xlmr": 190
+  },
+  "h3search:n6|text": {
+   "o200k": 572,
+   "cl100k": 597,
+   "xlmr": 602
+  },
+  "h3search:n6|structured": {
+   "o200k": 580,
+   "cl100k": 605,
+   "xlmr": 631
+  },
+  "h3recall:n6|text": {
+   "o200k": 53,
+   "cl100k": 57,
+   "xlmr": 62
+  },
+  "h3recall:n6|structured": {
+   "o200k": 141,
+   "cl100k": 141,
+   "xlmr": 193
+  },
+  "h3search:n7|text": {
+   "o200k": 597,
+   "cl100k": 701,
+   "xlmr": 610
+  },
+  "h3search:n7|structured": {
+   "o200k": 605,
+   "cl100k": 709,
+   "xlmr": 630
+  },
+  "h3recall:n7|text": {
+   "o200k": 213,
+   "cl100k": 216,
+   "xlmr": 226
+  },
+  "h3recall:n7|structured": {
+   "o200k": 398,
+   "cl100k": 397,
+   "xlmr": 504
+  },
+  "h3search:n8|text": {
+   "o200k": 530,
+   "cl100k": 695,
+   "xlmr": 580
+  },
+  "h3search:n8|structured": {
+   "o200k": 538,
+   "cl100k": 703,
+   "xlmr": 597
+  },
+  "h3recall:n8|text": {
+   "o200k": 200,
+   "cl100k": 224,
+   "xlmr": 192
+  },
+  "h3recall:n8|structured": {
+   "o200k": 404,
+   "cl100k": 424,
+   "xlmr": 496
+  },
+  "h3search:n9|text": {
+   "o200k": 171,
+   "cl100k": 186,
+   "xlmr": 177
+  },
+  "h3search:n9|structured": {
+   "o200k": 179,
+   "cl100k": 194,
+   "xlmr": 194
+  },
+  "h3recall:n9|text": {
+   "o200k": 42,
+   "cl100k": 42,
+   "xlmr": 49
+  },
+  "h3recall:n9|structured": {
+   "o200k": 126,
+   "cl100k": 122,
+   "xlmr": 172
+  },
+  "h3search:n10|text": {
+   "o200k": 310,
+   "cl100k": 323,
+   "xlmr": 337
+  },
+  "h3search:n10|structured": {
+   "o200k": 318,
+   "cl100k": 331,
+   "xlmr": 360
+  },
+  "h3recall:n10|text": {
+   "o200k": 53,
+   "cl100k": 57,
+   "xlmr": 61
+  },
+  "h3recall:n10|structured": {
+   "o200k": 142,
+   "cl100k": 142,
+   "xlmr": 191
+  },
+  "recall:ko:300:text|text": {
+   "o200k": 288,
+   "cl100k": 335,
+   "xlmr": 294
+  },
+  "recall:ko:300:text|structured": {
+   "o200k": 717,
+   "cl100k": 759,
+   "xlmr": 820
+  },
+  "recall:ko:300:both|text": {
+   "o200k": 213,
+   "cl100k": 232,
+   "xlmr": 213
+  },
+  "recall:ko:300:both|structured": {
+   "o200k": 406,
+   "cl100k": 419,
+   "xlmr": 458
+  },
+  "recall:ko:600:text|text": {
+   "o200k": 553,
+   "cl100k": 687,
+   "xlmr": 584
+  },
+  "recall:ko:600:text|structured": {
+   "o200k": 959,
+   "cl100k": 1088,
+   "xlmr": 1088
+  },
+  "recall:ko:600:both|text": {
+   "o200k": 483,
+   "cl100k": 571,
+   "xlmr": 486
+  },
+  "recall:ko:600:both|structured": {
+   "o200k": 782,
+   "cl100k": 865,
+   "xlmr": 890
+  },
+  "recall:ko:1200:text|text": {
+   "o200k": 1114,
+   "cl100k": 1410,
+   "xlmr": 1165
+  },
+  "recall:ko:1200:text|structured": {
+   "o200k": 1472,
+   "cl100k": 1763,
+   "xlmr": 1659
+  },
+  "recall:ko:1200:both|text": {
+   "o200k": 960,
+   "cl100k": 1177,
+   "xlmr": 989
+  },
+  "recall:ko:1200:both|structured": {
+   "o200k": 1322,
+   "cl100k": 1534,
+   "xlmr": 1486
+  },
+  "recall:en:300:text|text": {
+   "o200k": 276,
+   "cl100k": 277,
+   "xlmr": 303
+  },
+  "recall:en:300:text|structured": {
+   "o200k": 715,
+   "cl100k": 713,
+   "xlmr": 851
+  },
+  "recall:en:300:both|text": {
+   "o200k": 200,
+   "cl100k": 200,
+   "xlmr": 213
+  },
+  "recall:en:300:both|structured": {
+   "o200k": 393,
+   "cl100k": 390,
+   "xlmr": 457
+  },
+  "recall:en:600:text|text": {
+   "o200k": 528,
+   "cl100k": 538,
+   "xlmr": 618
+  },
+  "recall:en:600:text|structured": {
+   "o200k": 944,
+   "cl100k": 951,
+   "xlmr": 1144
+  },
+  "recall:en:600:both|text": {
+   "o200k": 446,
+   "cl100k": 448,
+   "xlmr": 492
+  },
+  "recall:en:600:both|structured": {
+   "o200k": 763,
+   "cl100k": 762,
+   "xlmr": 917
+  },
+  "recall:en:1200:text|text": {
+   "o200k": 1059,
+   "cl100k": 1090,
+   "xlmr": 1222
+  },
+  "recall:en:1200:text|structured": {
+   "o200k": 1476,
+   "cl100k": 1503,
+   "xlmr": 1779
+  },
+  "recall:en:1200:both|text": {
+   "o200k": 953,
+   "cl100k": 979,
+   "xlmr": 1087
+  },
+  "recall:en:1200:both|structured": {
+   "o200k": 1324,
+   "cl100k": 1344,
+   "xlmr": 1599
+  }
+ },
+ "bud-cand.json": {
+  "tools_facing": {
+   "o200k": 4798,
+   "cl100k": 4790,
+   "xlmr": 7139
+  },
+  "tools_list_full": {
+   "o200k": 7473,
+   "cl100k": 7464,
+   "xlmr": 11546
+  },
+  "search:ko:default|text": {
+   "o200k": 1544,
+   "cl100k": 1947,
+   "xlmr": 1607
+  },
+  "search:ko:default|structured": {
+   "o200k": 1553,
+   "cl100k": 1956,
+   "xlmr": 1637
+  },
+  "search:en:default|text": {
+   "o200k": 1523,
+   "cl100k": 1556,
+   "xlmr": 1776
+  },
+  "search:en:default|structured": {
+   "o200k": 1532,
+   "cl100k": 1565,
+   "xlmr": 1806
+  },
+  "h3search:w1|text": {
+   "o200k": 573,
+   "cl100k": 603,
+   "xlmr": 605
+  },
+  "h3search:w1|structured": {
+   "o200k": 581,
+   "cl100k": 611,
+   "xlmr": 634
+  },
+  "h3recall:w1|text": {
+   "o200k": 148,
+   "cl100k": 157,
+   "xlmr": 159
+  },
+  "h3recall:w1|structured": {
+   "o200k": 301,
+   "cl100k": 306,
+   "xlmr": 388
+  },
+  "h3search:w2|text": {
+   "o200k": 570,
+   "cl100k": 598,
+   "xlmr": 602
+  },
+  "h3search:w2|structured": {
+   "o200k": 578,
+   "cl100k": 606,
+   "xlmr": 631
+  },
+  "h3recall:w2|text": {
+   "o200k": 124,
+   "cl100k": 131,
+   "xlmr": 135
+  },
+  "h3recall:w2|structured": {
+   "o200k": 277,
+   "cl100k": 280,
+   "xlmr": 363
+  },
+  "h3search:w3|text": {
+   "o200k": 308,
+   "cl100k": 326,
+   "xlmr": 339
+  },
+  "h3search:w3|structured": {
+   "o200k": 316,
+   "cl100k": 334,
+   "xlmr": 362
+  },
+  "h3recall:w3|text": {
+   "o200k": 113,
+   "cl100k": 122,
+   "xlmr": 126
+  },
+  "h3recall:w3|structured": {
+   "o200k": 267,
+   "cl100k": 272,
+   "xlmr": 353
+  },
+  "h3search:w4|text": {
+   "o200k": 305,
+   "cl100k": 317,
+   "xlmr": 336
+  },
+  "h3search:w4|structured": {
+   "o200k": 313,
+   "cl100k": 325,
+   "xlmr": 359
+  },
+  "h3recall:w4|text": {
+   "o200k": 106,
+   "cl100k": 109,
+   "xlmr": 112
+  },
+  "h3recall:w4|structured": {
+   "o200k": 262,
+   "cl100k": 261,
+   "xlmr": 343
+  },
+  "h3search:w5|text": {
+   "o200k": 573,
+   "cl100k": 604,
+   "xlmr": 604
+  },
+  "h3search:w5|structured": {
+   "o200k": 581,
+   "cl100k": 612,
+   "xlmr": 633
+  },
+  "h3recall:w5|text": {
+   "o200k": 148,
+   "cl100k": 158,
+   "xlmr": 158
+  },
+  "h3recall:w5|structured": {
+   "o200k": 301,
+   "cl100k": 307,
+   "xlmr": 387
+  },
+  "h3search:w6|text": {
+   "o200k": 1527,
+   "cl100k": 1589,
+   "xlmr": 1753
+  },
+  "h3search:w6|structured": {
+   "o200k": 1536,
+   "cl100k": 1598,
+   "xlmr": 1792
+  },
+  "h3recall:w6|text": {
+   "o200k": 1152,
+   "cl100k": 1191,
+   "xlmr": 1253
+  },
+  "h3recall:w6|structured": {
+   "o200k": 1683,
+   "cl100k": 1716,
+   "xlmr": 2018
+  },
+  "h3search:w7|text": {
+   "o200k": 1546,
+   "cl100k": 1621,
+   "xlmr": 1702
+  },
+  "h3search:w7|structured": {
+   "o200k": 1556,
+   "cl100k": 1631,
+   "xlmr": 1737
+  },
+  "h3recall:w7|text": {
+   "o200k": 1110,
+   "cl100k": 1154,
+   "xlmr": 1200
+  },
+  "h3recall:w7|structured": {
+   "o200k": 1642,
+   "cl100k": 1681,
+   "xlmr": 1926
+  },
+  "h3search:w8|text": {
+   "o200k": 1414,
+   "cl100k": 1476,
+   "xlmr": 1600
+  },
+  "h3search:w8|structured": {
+   "o200k": 1423,
+   "cl100k": 1485,
+   "xlmr": 1643
+  },
+  "h3recall:w8|text": {
+   "o200k": 1127,
+   "cl100k": 1155,
+   "xlmr": 1219
+  },
+  "h3recall:w8|structured": {
+   "o200k": 1734,
+   "cl100k": 1759,
+   "xlmr": 2103
+  },
+  "h3search:w9|text": {
+   "o200k": 1510,
+   "cl100k": 1610,
+   "xlmr": 1775
+  },
+  "h3search:w9|structured": {
+   "o200k": 1519,
+   "cl100k": 1619,
+   "xlmr": 1811
+  },
+  "h3recall:w9|text": {
+   "o200k": 1128,
+   "cl100k": 1193,
+   "xlmr": 1286
+  },
+  "h3recall:w9|structured": {
+   "o200k": 1629,
+   "cl100k": 1688,
+   "xlmr": 1985
+  },
+  "h3search:w10|text": {
+   "o200k": 1586,
+   "cl100k": 1753,
+   "xlmr": 1792
+  },
+  "h3search:w10|structured": {
+   "o200k": 1595,
+   "cl100k": 1762,
+   "xlmr": 1825
+  },
+  "h3recall:w10|text": {
+   "o200k": 1179,
+   "cl100k": 1278,
+   "xlmr": 1283
+  },
+  "h3recall:w10|structured": {
+   "o200k": 1681,
+   "cl100k": 1775,
+   "xlmr": 1971
+  },
+  "h3search:w11|text": {
+   "o200k": 173,
+   "cl100k": 190,
+   "xlmr": 179
+  },
+  "h3search:w11|structured": {
+   "o200k": 181,
+   "cl100k": 198,
+   "xlmr": 196
+  },
+  "h3recall:w11|text": {
+   "o200k": 107,
+   "cl100k": 111,
+   "xlmr": 112
+  },
+  "h3recall:w11|structured": {
+   "o200k": 254,
+   "cl100k": 254,
+   "xlmr": 333
+  },
+  "h3search:w12|text": {
+   "o200k": 564,
+   "cl100k": 585,
+   "xlmr": 595
+  },
+  "h3search:w12|structured": {
+   "o200k": 572,
+   "cl100k": 593,
+   "xlmr": 624
+  },
+  "h3recall:w12|text": {
+   "o200k": 105,
+   "cl100k": 105,
+   "xlmr": 112
+  },
+  "h3recall:w12|structured": {
+   "o200k": 259,
+   "cl100k": 255,
+   "xlmr": 341
+  },
+  "h3search:w13|text": {
+   "o200k": 177,
+   "cl100k": 198,
+   "xlmr": 182
+  },
+  "h3search:w13|structured": {
+   "o200k": 185,
+   "cl100k": 206,
+   "xlmr": 199
+  },
+  "h3recall:w13|text": {
+   "o200k": 112,
+   "cl100k": 130,
+   "xlmr": 106
+  },
+  "h3recall:w13|structured": {
+   "o200k": 260,
+   "cl100k": 274,
+   "xlmr": 326
+  },
+  "h3search:w14|text": {
+   "o200k": 303,
+   "cl100k": 318,
+   "xlmr": 334
+  },
+  "h3search:w14|structured": {
+   "o200k": 311,
+   "cl100k": 326,
+   "xlmr": 357
+  },
+  "h3recall:w14|text": {
+   "o200k": 104,
+   "cl100k": 118,
+   "xlmr": 113
+  },
+  "h3recall:w14|structured": {
+   "o200k": 259,
+   "cl100k": 269,
+   "xlmr": 340
+  },
+  "h3search:w15|text": {
+   "o200k": 303,
+   "cl100k": 312,
+   "xlmr": 338
+  },
+  "h3search:w15|structured": {
+   "o200k": 311,
+   "cl100k": 320,
+   "xlmr": 361
+  },
+  "h3recall:w15|text": {
+   "o200k": 110,
+   "cl100k": 111,
+   "xlmr": 128
+  },
+  "h3recall:w15|structured": {
+   "o200k": 267,
+   "cl100k": 264,
+   "xlmr": 363
+  },
+  "h3search:w16|text": {
+   "o200k": 305,
+   "cl100k": 357,
+   "xlmr": 308
+  },
+  "h3search:w16|structured": {
+   "o200k": 313,
+   "cl100k": 365,
+   "xlmr": 325
+  },
+  "h3recall:w16|text": {
+   "o200k": 104,
+   "cl100k": 120,
+   "xlmr": 94
+  },
+  "h3recall:w16|structured": {
+   "o200k": 252,
+   "cl100k": 265,
+   "xlmr": 312
+  },
+  "h3search:w17|text": {
+   "o200k": 1505,
+   "cl100k": 1866,
+   "xlmr": 1598
+  },
+  "h3search:w17|structured": {
+   "o200k": 1514,
+   "cl100k": 1875,
+   "xlmr": 1628
+  },
+  "h3recall:w17|text": {
+   "o200k": 1073,
+   "cl100k": 1331,
+   "xlmr": 1115
+  },
+  "h3recall:w17|structured": {
+   "o200k": 1548,
+   "cl100k": 1799,
+   "xlmr": 1760
+  },
+  "h3search:w18|text": {
+   "o200k": 574,
+   "cl100k": 602,
+   "xlmr": 604
+  },
+  "h3search:w18|structured": {
+   "o200k": 582,
+   "cl100k": 610,
+   "xlmr": 633
+  },
+  "h3recall:w18|text": {
+   "o200k": 149,
+   "cl100k": 169,
+   "xlmr": 155
+  },
+  "h3recall:w18|structured": {
+   "o200k": 302,
+   "cl100k": 318,
+   "xlmr": 383
+  },
+  "h3search:n1|text": {
+   "o200k": 568,
+   "cl100k": 594,
+   "xlmr": 600
+  },
+  "h3search:n1|structured": {
+   "o200k": 576,
+   "cl100k": 602,
+   "xlmr": 629
+  },
+  "h3recall:n1|text": {
+   "o200k": 49,
+   "cl100k": 54,
+   "xlmr": 60
+  },
+  "h3recall:n1|structured": {
+   "o200k": 137,
+   "cl100k": 138,
+   "xlmr": 191
+  },
+  "h3search:n2|text": {
+   "o200k": 306,
+   "cl100k": 321,
+   "xlmr": 336
+  },
+  "h3search:n2|structured": {
+   "o200k": 314,
+   "cl100k": 329,
+   "xlmr": 359
+  },
+  "h3recall:n2|text": {
+   "o200k": 49,
+   "cl100k": 55,
+   "xlmr": 60
+  },
+  "h3recall:n2|structured": {
+   "o200k": 138,
+   "cl100k": 140,
+   "xlmr": 190
+  },
+  "h3search:n3|text": {
+   "o200k": 566,
+   "cl100k": 587,
+   "xlmr": 597
+  },
+  "h3search:n3|structured": {
+   "o200k": 574,
+   "cl100k": 595,
+   "xlmr": 626
+  },
+  "h3recall:n3|text": {
+   "o200k": 47,
+   "cl100k": 47,
+   "xlmr": 57
+  },
+  "h3recall:n3|structured": {
+   "o200k": 135,
+   "cl100k": 131,
+   "xlmr": 188
+  },
+  "h3search:n4|text": {
+   "o200k": 175,
+   "cl100k": 195,
+   "xlmr": 180
+  },
+  "h3search:n4|structured": {
+   "o200k": 183,
+   "cl100k": 203,
+   "xlmr": 197
+  },
+  "h3recall:n4|text": {
+   "o200k": 46,
+   "cl100k": 51,
+   "xlmr": 52
+  },
+  "h3recall:n4|structured": {
+   "o200k": 130,
+   "cl100k": 131,
+   "xlmr": 175
+  },
+  "h3search:n5|text": {
+   "o200k": 306,
+   "cl100k": 319,
+   "xlmr": 336
+  },
+  "h3search:n5|structured": {
+   "o200k": 314,
+   "cl100k": 327,
+   "xlmr": 359
+  },
+  "h3recall:n5|text": {
+   "o200k": 49,
+   "cl100k": 53,
+   "xlmr": 60
+  },
+  "h3recall:n5|structured": {
+   "o200k": 138,
+   "cl100k": 138,
+   "xlmr": 190
+  },
+  "h3search:n6|text": {
+   "o200k": 572,
+   "cl100k": 597,
+   "xlmr": 602
+  },
+  "h3search:n6|structured": {
+   "o200k": 580,
+   "cl100k": 605,
+   "xlmr": 631
+  },
+  "h3recall:n6|text": {
+   "o200k": 53,
+   "cl100k": 57,
+   "xlmr": 62
+  },
+  "h3recall:n6|structured": {
+   "o200k": 141,
+   "cl100k": 141,
+   "xlmr": 193
+  },
+  "h3search:n7|text": {
+   "o200k": 597,
+   "cl100k": 701,
+   "xlmr": 610
+  },
+  "h3search:n7|structured": {
+   "o200k": 605,
+   "cl100k": 709,
+   "xlmr": 630
+  },
+  "h3recall:n7|text": {
+   "o200k": 200,
+   "cl100k": 205,
+   "xlmr": 204
+  },
+  "h3recall:n7|structured": {
+   "o200k": 378,
+   "cl100k": 379,
+   "xlmr": 476
+  },
+  "h3search:n8|text": {
+   "o200k": 530,
+   "cl100k": 695,
+   "xlmr": 580
+  },
+  "h3search:n8|structured": {
+   "o200k": 538,
+   "cl100k": 703,
+   "xlmr": 597
+  },
+  "h3recall:n8|text": {
+   "o200k": 107,
+   "cl100k": 121,
+   "xlmr": 96
+  },
+  "h3recall:n8|structured": {
+   "o200k": 255,
+   "cl100k": 266,
+   "xlmr": 314
+  },
+  "h3search:n9|text": {
+   "o200k": 171,
+   "cl100k": 186,
+   "xlmr": 177
+  },
+  "h3search:n9|structured": {
+   "o200k": 179,
+   "cl100k": 194,
+   "xlmr": 194
+  },
+  "h3recall:n9|text": {
+   "o200k": 42,
+   "cl100k": 42,
+   "xlmr": 49
+  },
+  "h3recall:n9|structured": {
+   "o200k": 126,
+   "cl100k": 122,
+   "xlmr": 172
+  },
+  "h3search:n10|text": {
+   "o200k": 310,
+   "cl100k": 323,
+   "xlmr": 337
+  },
+  "h3search:n10|structured": {
+   "o200k": 318,
+   "cl100k": 331,
+   "xlmr": 360
+  },
+  "h3recall:n10|text": {
+   "o200k": 53,
+   "cl100k": 57,
+   "xlmr": 61
+  },
+  "h3recall:n10|structured": {
+   "o200k": 142,
+   "cl100k": 142,
+   "xlmr": 191
+  },
+  "recall:ko:300:text|text": {
+   "o200k": 288,
+   "cl100k": 335,
+   "xlmr": 294
+  },
+  "recall:ko:300:text|structured": {
+   "o200k": 717,
+   "cl100k": 759,
+   "xlmr": 820
+  },
+  "recall:ko:300:both|text": {
+   "o200k": 187,
+   "cl100k": 205,
+   "xlmr": 187
+  },
+  "recall:ko:300:both|structured": {
+   "o200k": 287,
+   "cl100k": 300,
+   "xlmr": 340
+  },
+  "recall:ko:600:text|text": {
+   "o200k": 553,
+   "cl100k": 687,
+   "xlmr": 584
+  },
+  "recall:ko:600:text|structured": {
+   "o200k": 959,
+   "cl100k": 1088,
+   "xlmr": 1088
+  },
+  "recall:ko:600:both|text": {
+   "o200k": 378,
+   "cl100k": 465,
+   "xlmr": 390
+  },
+  "recall:ko:600:both|structured": {
+   "o200k": 593,
+   "cl100k": 675,
+   "xlmr": 709
+  },
+  "recall:ko:1200:text|text": {
+   "o200k": 1114,
+   "cl100k": 1410,
+   "xlmr": 1165
+  },
+  "recall:ko:1200:text|structured": {
+   "o200k": 1472,
+   "cl100k": 1763,
+   "xlmr": 1659
+  },
+  "recall:ko:1200:both|text": {
+   "o200k": 960,
+   "cl100k": 1176,
+   "xlmr": 988
+  },
+  "recall:ko:1200:both|structured": {
+   "o200k": 1232,
+   "cl100k": 1443,
+   "xlmr": 1403
+  },
+  "recall:en:300:text|text": {
+   "o200k": 276,
+   "cl100k": 277,
+   "xlmr": 303
+  },
+  "recall:en:300:text|structured": {
+   "o200k": 715,
+   "cl100k": 713,
+   "xlmr": 851
+  },
+  "recall:en:300:both|text": {
+   "o200k": 200,
+   "cl100k": 199,
+   "xlmr": 211
+  },
+  "recall:en:300:both|structured": {
+   "o200k": 300,
+   "cl100k": 295,
+   "xlmr": 363
+  },
+  "recall:en:600:text|text": {
+   "o200k": 528,
+   "cl100k": 538,
+   "xlmr": 618
+  },
+  "recall:en:600:text|structured": {
+   "o200k": 944,
+   "cl100k": 951,
+   "xlmr": 1144
+  },
+  "recall:en:600:both|text": {
+   "o200k": 346,
+   "cl100k": 346,
+   "xlmr": 387
+  },
+  "recall:en:600:both|structured": {
+   "o200k": 570,
+   "cl100k": 567,
+   "xlmr": 721
+  },
+  "recall:en:1200:text|text": {
+   "o200k": 1059,
+   "cl100k": 1090,
+   "xlmr": 1222
+  },
+  "recall:en:1200:text|structured": {
+   "o200k": 1476,
+   "cl100k": 1503,
+   "xlmr": 1779
+  },
+  "recall:en:1200:both|text": {
+   "o200k": 902,
+   "cl100k": 925,
+   "xlmr": 1037
+  },
+  "recall:en:1200:both|structured": {
+   "o200k": 1179,
+   "cl100k": 1198,
+   "xlmr": 1458
+  }
+ },
+ "bud-cand-textonly.json": {
+  "tools_facing": {
+   "o200k": 4798,
+   "cl100k": 4790,
+   "xlmr": 7139
+  },
+  "tools_list_full": {
+   "o200k": 6879,
+   "cl100k": 6870,
+   "xlmr": 10520
+  },
+  "search:ko:default|text": {
+   "o200k": 1544,
+   "cl100k": 1947,
+   "xlmr": 1607
+  },
+  "search:ko:default|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "search:en:default|text": {
+   "o200k": 1523,
+   "cl100k": 1556,
+   "xlmr": 1776
+  },
+  "search:en:default|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3search:w1|text": {
+   "o200k": 573,
+   "cl100k": 603,
+   "xlmr": 605
+  },
+  "h3search:w1|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w1|text": {
+   "o200k": 148,
+   "cl100k": 157,
+   "xlmr": 159
+  },
+  "h3recall:w1|structured": {
+   "o200k": 301,
+   "cl100k": 306,
+   "xlmr": 388
+  },
+  "h3search:w2|text": {
+   "o200k": 570,
+   "cl100k": 598,
+   "xlmr": 602
+  },
+  "h3search:w2|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w2|text": {
+   "o200k": 124,
+   "cl100k": 131,
+   "xlmr": 135
+  },
+  "h3recall:w2|structured": {
+   "o200k": 277,
+   "cl100k": 280,
+   "xlmr": 363
+  },
+  "h3search:w3|text": {
+   "o200k": 308,
+   "cl100k": 326,
+   "xlmr": 339
+  },
+  "h3search:w3|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w3|text": {
+   "o200k": 113,
+   "cl100k": 122,
+   "xlmr": 126
+  },
+  "h3recall:w3|structured": {
+   "o200k": 267,
+   "cl100k": 272,
+   "xlmr": 353
+  },
+  "h3search:w4|text": {
+   "o200k": 305,
+   "cl100k": 317,
+   "xlmr": 336
+  },
+  "h3search:w4|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w4|text": {
+   "o200k": 106,
+   "cl100k": 109,
+   "xlmr": 112
+  },
+  "h3recall:w4|structured": {
+   "o200k": 262,
+   "cl100k": 261,
+   "xlmr": 343
+  },
+  "h3search:w5|text": {
+   "o200k": 573,
+   "cl100k": 604,
+   "xlmr": 604
+  },
+  "h3search:w5|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w5|text": {
+   "o200k": 148,
+   "cl100k": 158,
+   "xlmr": 158
+  },
+  "h3recall:w5|structured": {
+   "o200k": 301,
+   "cl100k": 307,
+   "xlmr": 387
+  },
+  "h3search:w6|text": {
+   "o200k": 1527,
+   "cl100k": 1589,
+   "xlmr": 1753
+  },
+  "h3search:w6|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w6|text": {
+   "o200k": 1152,
+   "cl100k": 1191,
+   "xlmr": 1253
+  },
+  "h3recall:w6|structured": {
+   "o200k": 1683,
+   "cl100k": 1716,
+   "xlmr": 2018
+  },
+  "h3search:w7|text": {
+   "o200k": 1546,
+   "cl100k": 1621,
+   "xlmr": 1702
+  },
+  "h3search:w7|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w7|text": {
+   "o200k": 1110,
+   "cl100k": 1154,
+   "xlmr": 1200
+  },
+  "h3recall:w7|structured": {
+   "o200k": 1642,
+   "cl100k": 1681,
+   "xlmr": 1926
+  },
+  "h3search:w8|text": {
+   "o200k": 1414,
+   "cl100k": 1476,
+   "xlmr": 1600
+  },
+  "h3search:w8|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w8|text": {
+   "o200k": 1127,
+   "cl100k": 1155,
+   "xlmr": 1219
+  },
+  "h3recall:w8|structured": {
+   "o200k": 1734,
+   "cl100k": 1759,
+   "xlmr": 2103
+  },
+  "h3search:w9|text": {
+   "o200k": 1510,
+   "cl100k": 1610,
+   "xlmr": 1775
+  },
+  "h3search:w9|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w9|text": {
+   "o200k": 1128,
+   "cl100k": 1193,
+   "xlmr": 1286
+  },
+  "h3recall:w9|structured": {
+   "o200k": 1629,
+   "cl100k": 1688,
+   "xlmr": 1985
+  },
+  "h3search:w10|text": {
+   "o200k": 1586,
+   "cl100k": 1753,
+   "xlmr": 1792
+  },
+  "h3search:w10|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w10|text": {
+   "o200k": 1179,
+   "cl100k": 1278,
+   "xlmr": 1283
+  },
+  "h3recall:w10|structured": {
+   "o200k": 1681,
+   "cl100k": 1775,
+   "xlmr": 1971
+  },
+  "h3search:w11|text": {
+   "o200k": 173,
+   "cl100k": 190,
+   "xlmr": 179
+  },
+  "h3search:w11|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w11|text": {
+   "o200k": 107,
+   "cl100k": 111,
+   "xlmr": 112
+  },
+  "h3recall:w11|structured": {
+   "o200k": 254,
+   "cl100k": 254,
+   "xlmr": 333
+  },
+  "h3search:w12|text": {
+   "o200k": 564,
+   "cl100k": 585,
+   "xlmr": 595
+  },
+  "h3search:w12|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w12|text": {
+   "o200k": 105,
+   "cl100k": 105,
+   "xlmr": 112
+  },
+  "h3recall:w12|structured": {
+   "o200k": 259,
+   "cl100k": 255,
+   "xlmr": 341
+  },
+  "h3search:w13|text": {
+   "o200k": 177,
+   "cl100k": 198,
+   "xlmr": 182
+  },
+  "h3search:w13|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w13|text": {
+   "o200k": 112,
+   "cl100k": 130,
+   "xlmr": 106
+  },
+  "h3recall:w13|structured": {
+   "o200k": 260,
+   "cl100k": 274,
+   "xlmr": 326
+  },
+  "h3search:w14|text": {
+   "o200k": 303,
+   "cl100k": 318,
+   "xlmr": 334
+  },
+  "h3search:w14|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w14|text": {
+   "o200k": 104,
+   "cl100k": 118,
+   "xlmr": 113
+  },
+  "h3recall:w14|structured": {
+   "o200k": 259,
+   "cl100k": 269,
+   "xlmr": 340
+  },
+  "h3search:w15|text": {
+   "o200k": 303,
+   "cl100k": 312,
+   "xlmr": 338
+  },
+  "h3search:w15|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w15|text": {
+   "o200k": 110,
+   "cl100k": 111,
+   "xlmr": 128
+  },
+  "h3recall:w15|structured": {
+   "o200k": 267,
+   "cl100k": 264,
+   "xlmr": 363
+  },
+  "h3search:w16|text": {
+   "o200k": 305,
+   "cl100k": 357,
+   "xlmr": 308
+  },
+  "h3search:w16|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w16|text": {
+   "o200k": 104,
+   "cl100k": 120,
+   "xlmr": 94
+  },
+  "h3recall:w16|structured": {
+   "o200k": 252,
+   "cl100k": 265,
+   "xlmr": 312
+  },
+  "h3search:w17|text": {
+   "o200k": 1505,
+   "cl100k": 1866,
+   "xlmr": 1598
+  },
+  "h3search:w17|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w17|text": {
+   "o200k": 1073,
+   "cl100k": 1331,
+   "xlmr": 1115
+  },
+  "h3recall:w17|structured": {
+   "o200k": 1548,
+   "cl100k": 1799,
+   "xlmr": 1760
+  },
+  "h3search:w18|text": {
+   "o200k": 574,
+   "cl100k": 602,
+   "xlmr": 604
+  },
+  "h3search:w18|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:w18|text": {
+   "o200k": 149,
+   "cl100k": 169,
+   "xlmr": 155
+  },
+  "h3recall:w18|structured": {
+   "o200k": 302,
+   "cl100k": 318,
+   "xlmr": 383
+  },
+  "h3search:n1|text": {
+   "o200k": 568,
+   "cl100k": 594,
+   "xlmr": 600
+  },
+  "h3search:n1|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n1|text": {
+   "o200k": 49,
+   "cl100k": 54,
+   "xlmr": 60
+  },
+  "h3recall:n1|structured": {
+   "o200k": 137,
+   "cl100k": 138,
+   "xlmr": 191
+  },
+  "h3search:n2|text": {
+   "o200k": 306,
+   "cl100k": 321,
+   "xlmr": 336
+  },
+  "h3search:n2|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n2|text": {
+   "o200k": 49,
+   "cl100k": 55,
+   "xlmr": 60
+  },
+  "h3recall:n2|structured": {
+   "o200k": 138,
+   "cl100k": 140,
+   "xlmr": 190
+  },
+  "h3search:n3|text": {
+   "o200k": 566,
+   "cl100k": 587,
+   "xlmr": 597
+  },
+  "h3search:n3|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n3|text": {
+   "o200k": 47,
+   "cl100k": 47,
+   "xlmr": 57
+  },
+  "h3recall:n3|structured": {
+   "o200k": 135,
+   "cl100k": 131,
+   "xlmr": 188
+  },
+  "h3search:n4|text": {
+   "o200k": 175,
+   "cl100k": 195,
+   "xlmr": 180
+  },
+  "h3search:n4|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n4|text": {
+   "o200k": 46,
+   "cl100k": 51,
+   "xlmr": 52
+  },
+  "h3recall:n4|structured": {
+   "o200k": 130,
+   "cl100k": 131,
+   "xlmr": 175
+  },
+  "h3search:n5|text": {
+   "o200k": 306,
+   "cl100k": 319,
+   "xlmr": 336
+  },
+  "h3search:n5|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n5|text": {
+   "o200k": 49,
+   "cl100k": 53,
+   "xlmr": 60
+  },
+  "h3recall:n5|structured": {
+   "o200k": 138,
+   "cl100k": 138,
+   "xlmr": 190
+  },
+  "h3search:n6|text": {
+   "o200k": 572,
+   "cl100k": 597,
+   "xlmr": 602
+  },
+  "h3search:n6|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n6|text": {
+   "o200k": 53,
+   "cl100k": 57,
+   "xlmr": 62
+  },
+  "h3recall:n6|structured": {
+   "o200k": 141,
+   "cl100k": 141,
+   "xlmr": 193
+  },
+  "h3search:n7|text": {
+   "o200k": 597,
+   "cl100k": 701,
+   "xlmr": 610
+  },
+  "h3search:n7|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n7|text": {
+   "o200k": 200,
+   "cl100k": 205,
+   "xlmr": 204
+  },
+  "h3recall:n7|structured": {
+   "o200k": 378,
+   "cl100k": 379,
+   "xlmr": 476
+  },
+  "h3search:n8|text": {
+   "o200k": 530,
+   "cl100k": 695,
+   "xlmr": 580
+  },
+  "h3search:n8|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n8|text": {
+   "o200k": 107,
+   "cl100k": 121,
+   "xlmr": 96
+  },
+  "h3recall:n8|structured": {
+   "o200k": 255,
+   "cl100k": 266,
+   "xlmr": 314
+  },
+  "h3search:n9|text": {
+   "o200k": 171,
+   "cl100k": 186,
+   "xlmr": 177
+  },
+  "h3search:n9|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n9|text": {
+   "o200k": 42,
+   "cl100k": 42,
+   "xlmr": 49
+  },
+  "h3recall:n9|structured": {
+   "o200k": 126,
+   "cl100k": 122,
+   "xlmr": 172
+  },
+  "h3search:n10|text": {
+   "o200k": 310,
+   "cl100k": 323,
+   "xlmr": 337
+  },
+  "h3search:n10|structured": {
+   "o200k": 0,
+   "cl100k": 0,
+   "xlmr": 0
+  },
+  "h3recall:n10|text": {
+   "o200k": 53,
+   "cl100k": 57,
+   "xlmr": 61
+  },
+  "h3recall:n10|structured": {
+   "o200k": 142,
+   "cl100k": 142,
+   "xlmr": 191
+  },
+  "recall:ko:300:text|text": {
+   "o200k": 288,
+   "cl100k": 335,
+   "xlmr": 294
+  },
+  "recall:ko:300:text|structured": {
+   "o200k": 717,
+   "cl100k": 759,
+   "xlmr": 820
+  },
+  "recall:ko:300:both|text": {
+   "o200k": 187,
+   "cl100k": 205,
+   "xlmr": 187
+  },
+  "recall:ko:300:both|structured": {
+   "o200k": 287,
+   "cl100k": 300,
+   "xlmr": 340
+  },
+  "recall:ko:600:text|text": {
+   "o200k": 553,
+   "cl100k": 687,
+   "xlmr": 584
+  },
+  "recall:ko:600:text|structured": {
+   "o200k": 959,
+   "cl100k": 1088,
+   "xlmr": 1088
+  },
+  "recall:ko:600:both|text": {
+   "o200k": 378,
+   "cl100k": 465,
+   "xlmr": 390
+  },
+  "recall:ko:600:both|structured": {
+   "o200k": 593,
+   "cl100k": 675,
+   "xlmr": 709
+  },
+  "recall:ko:1200:text|text": {
+   "o200k": 1114,
+   "cl100k": 1410,
+   "xlmr": 1165
+  },
+  "recall:ko:1200:text|structured": {
+   "o200k": 1472,
+   "cl100k": 1763,
+   "xlmr": 1659
+  },
+  "recall:ko:1200:both|text": {
+   "o200k": 960,
+   "cl100k": 1176,
+   "xlmr": 988
+  },
+  "recall:ko:1200:both|structured": {
+   "o200k": 1232,
+   "cl100k": 1443,
+   "xlmr": 1403
+  },
+  "recall:en:300:text|text": {
+   "o200k": 276,
+   "cl100k": 277,
+   "xlmr": 303
+  },
+  "recall:en:300:text|structured": {
+   "o200k": 715,
+   "cl100k": 713,
+   "xlmr": 851
+  },
+  "recall:en:300:both|text": {
+   "o200k": 200,
+   "cl100k": 199,
+   "xlmr": 211
+  },
+  "recall:en:300:both|structured": {
+   "o200k": 300,
+   "cl100k": 295,
+   "xlmr": 363
+  },
+  "recall:en:600:text|text": {
+   "o200k": 528,
+   "cl100k": 538,
+   "xlmr": 618
+  },
+  "recall:en:600:text|structured": {
+   "o200k": 944,
+   "cl100k": 951,
+   "xlmr": 1144
+  },
+  "recall:en:600:both|text": {
+   "o200k": 346,
+   "cl100k": 346,
+   "xlmr": 387
+  },
+  "recall:en:600:both|structured": {
+   "o200k": 570,
+   "cl100k": 567,
+   "xlmr": 721
+  },
+  "recall:en:1200:text|text": {
+   "o200k": 1059,
+   "cl100k": 1090,
+   "xlmr": 1222
+  },
+  "recall:en:1200:text|structured": {
+   "o200k": 1476,
+   "cl100k": 1503,
+   "xlmr": 1779
+  },
+  "recall:en:1200:both|text": {
+   "o200k": 902,
+   "cl100k": 925,
+   "xlmr": 1037
+  },
+  "recall:en:1200:both|structured": {
+   "o200k": 1179,
+   "cl100k": 1198,
+   "xlmr": 1458
+  }
+ }
+}

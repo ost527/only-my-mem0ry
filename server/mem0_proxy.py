@@ -20,6 +20,14 @@ Env vars (all optional):
   MEM0_IDLE_TIMEOUT        backend idle timeout in s; sizes the keepalive (default: 600)
   MEM0_PROXY_KEEPALIVE     override keepalive interval in s (default: clamp(IDLE/3, 5, 120))
   MEM0_BACKEND_READY_TIMEOUT  seconds to wait for the backend to listen (default: 40)
+  MEM0_PROXY_REUSE_SESSION    1 (default): keep ONE upstream MCP session and reuse it
+                           for every call, reconnecting when the backend restarted
+                           (checked per call via its /health boot id); 0: open a
+                           fresh session per call (the pre-reuse behaviour)
+  MEM0_PROXY_VALIDATE      0 (default): the proxy forwards tool results without
+                           re-validating them (the backend produced them against
+                           the schema and the client validates what it receives);
+                           1: keep the MCP SDK's per-call validation in the proxy
 """
 import os
 import sys
@@ -27,6 +35,9 @@ import time
 import socket
 import asyncio
 import subprocess
+
+# FastMCP's start banner checks PyPI for updates on every proxy start; not wanted.
+os.environ.setdefault("FASTMCP_CHECK_FOR_UPDATES", "off")
 
 # Same dir as this script (sys.path[0]); the proxy must declare the instructions
 # itself because a FastMCP proxy answers initialize without mirroring the backend's.
@@ -39,6 +50,8 @@ LABEL = os.environ.get("MEM0_SERVER_LABEL", "com.only-my-mem0ry.server")
 IDLE_TIMEOUT = float(os.environ.get("MEM0_IDLE_TIMEOUT", "600"))
 KEEPALIVE = float(os.environ.get("MEM0_PROXY_KEEPALIVE", str(max(5.0, min(IDLE_TIMEOUT / 3, 120.0)))))
 READY_TIMEOUT = float(os.environ.get("MEM0_BACKEND_READY_TIMEOUT", "40"))
+REUSE = os.environ.get("MEM0_PROXY_REUSE_SESSION", "1").strip().lower() not in ("0", "false", "no")
+HEALTH_URL = f"http://{HOST}:{PORT}/health"
 
 
 def _log(msg: str) -> None:
@@ -91,9 +104,79 @@ async def _keepalive() -> None:
             _kickstart()
 
 
+class _Upstream:
+    """Client factory for the proxy. Opening an MCP session (initialize + the call +
+    teardown) cost ~30 ms per call on top of the tool itself, so the proxy keeps one
+    session open and reuses it. Before each call it reads the backend's boot id
+    (GET /health, ~1 ms): a different id means the backend restarted, so the old
+    session is dropped and a new one opened BEFORE the call is sent -- a call is
+    never retried, so a write can never be applied twice. A backend without
+    /health (older version) gets a fresh session per call, as before."""
+
+    def __init__(self):
+        from fastmcp import Client
+        self._client_cls = Client
+        self.client, self.boot, self.http = None, None, None
+        self.lock = asyncio.Lock()
+
+    async def _boot_id(self):
+        import httpx
+        if self.http is None:
+            self.http = httpx.AsyncClient(timeout=2.0)
+        try:
+            r = await self.http.get(HEALTH_URL)
+            return (r.json() or {}).get("boot") if r.status_code == 200 else None
+        except Exception:
+            return None
+
+    async def _drop(self):
+        c, self.client, self.boot = self.client, None, None
+        if c is not None:
+            try:
+                await asyncio.wait_for(c.__aexit__(None, None, None), timeout=3)
+            except Exception:
+                pass
+
+    async def __call__(self):
+        if not REUSE:
+            return self._client_cls(URL)
+        boot = await self._boot_id()
+        async with self.lock:
+            if boot is None:
+                await self._drop()
+                return self._client_cls(URL)          # fresh session per call
+            if self.client is not None and (boot != self.boot or not self.client.is_connected()):
+                await self._drop()
+            if self.client is None:
+                c = self._client_cls(URL)
+                await c.__aenter__()                   # held open; calls nest on it
+                self.client, self.boot = c, boot
+            return self.client
+
+
+def _skip_upstream_validation() -> None:
+    """The MCP SDK client validates every structured result against the tool's
+    output schema with jsonschema.validate(), which re-checks the schema itself
+    each time (~35 ms per recall_context call here), and on a fresh session first
+    calls list_tools just to fetch that schema. In this relay that work is
+    redundant: the backend built the result against the schema and the real
+    client validates what it gets (the schema is forwarded unchanged)."""
+    if os.environ.get("MEM0_PROXY_VALIDATE", "0").strip().lower() in ("1", "true", "yes"):
+        return
+    try:
+        from mcp.client.session import ClientSession
+    except Exception:
+        return
+    if hasattr(ClientSession, "_validate_tool_result"):
+        async def _no_validation(self, name, result):
+            return None
+        ClientSession._validate_tool_result = _no_validation
+
+
 async def main() -> None:
-    from fastmcp.server import create_proxy
     from fastmcp.server.middleware import Middleware
+    from fastmcp.server.providers.proxy import FastMCPProxy
+    _skip_upstream_validation()
 
     class _EnsureBackend(Middleware):
         """Before forwarding any request, make sure the backend is up; if it died
@@ -113,11 +196,13 @@ async def main() -> None:
     if not await _wait_ready(READY_TIMEOUT):
         _log(f"WARNING: backend {URL} not ready after {READY_TIMEOUT}s; serving anyway")
 
-    proxy = create_proxy(URL, name="only-my-mem0ry", instructions=INSTRUCTIONS)
+    upstream = _Upstream()
+    proxy = FastMCPProxy(client_factory=upstream, name="only-my-mem0ry",
+                         instructions=INSTRUCTIONS)
     proxy.add_middleware(_EnsureBackend())
     ka = asyncio.create_task(_keepalive())
     try:
-        await proxy.run_async(transport="stdio")
+        await proxy.run_async(transport="stdio", show_banner=False)
     finally:
         ka.cancel()
 

@@ -4,13 +4,27 @@ All notable changes to **only-my-mem0ry** are documented here. The format follow
 [Keep a Changelog](https://keepachangelog.com/); the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — recall v2
+## [0.10.0] — 2026-12-21
 
-Recall that finds the answer across Korean/English and renamed projects, fits a
-token budget, knows when a fact was true, and learns only from explicit
-feedback — still with no second LLM, no paid API and no network at runtime.
-Full Korean documentation, measurements and apply/rollback steps:
+**Recall v2.** Recall that finds the answer across Korean/English and renamed
+projects, fits a token budget, knows when a fact was true, and learns only from
+explicit feedback — still with no second LLM, no paid API and no network at
+runtime. Full Korean documentation, measurements and apply/rollback steps:
 `docs/recall-v2.ko.md`.
+
+Existing stores open in place; the new metadata is additive and old code ignores
+the new files/keys, so a code rollback does not require a data migration. The
+reproducible comparison in `docs/benchmark.md` measures public `main` (`b8463e2`),
+the first public v2 snapshot (`a057eab`) and the fixed-default release candidate
+on the same synthetic 2,314-memory store, machine and workload. Against public
+`main`: `search_memories` warm p50 289–291 → 52–53 ms, start → first valid answer
+12.5–13.6 → 8.2–8.3 s, and 4 clients + writer p50 1,219–1,260 → 306–312 ms. For
+the broad Korean `search_memories` example the reported comparison is early v2 →
+fixed: text block 3,937 → 1,544 o200k tokens and total returned content
+7,882 → 3,097. Token figures are measured MCP payload size, not billed LLM usage.
+Tool definitions rise from 3,639 o200k tokens (16 tools) in `main` to 4,798
+(27 tools); `MEM0_TOOLSET=lean` is 3,466 (19 tools). These are synthetic
+same-machine measurements, not a guarantee.
 
 ### Added
 - **`recall_context(query, project, token_budget, …)`** — relevance-gated,
@@ -48,13 +62,48 @@ Full Korean documentation, measurements and apply/rollback steps:
 - Benchmarks: `bench/bench_recall.py` (before/after on synthetic, de-identified
   data incl. two holdout sets), `bench/bench_scale.py`, `bench/demo_recall.py`;
   `server/eval_recall.py` gained a `v2` row (legacy rows unchanged).
+- `bench/bench_e2e.py` (production-scale end-to-end benchmark),
+  `bench/synth_corpus.py` and `bench/recall_holdout3.py` (frozen before the
+  performance changes; tune/test split).
+- `docs/benchmark.md`: reproducible public three-way comparison of public
+  `main`, pre-optimization v2 and the candidate (`bench/run_public_benchmark.sh`,
+  `bench/public_report.py`, `bench/results/public/`).
 - `MEM0_TOOLSET=lean` hides the management tools from the tool list.
 
 ### Changed
-- **`search_memories` uses the v2 ranking by default** (same text format, new
+- **`search_memories` uses the v2 ranking by default** (same entry format, new
   optional `project`, `as_of`, `layer`); tags expand to aliases; clearly
   irrelevant hits are dropped. `MEM0_RECALL_PIPELINE=legacy` restores the exact
   previous path. `load_context`/`answer`/`memory://search` use v2 as well.
+- **Proxy reuses one upstream MCP session** and detects a backend restart via
+  `GET /health` (boot id) before sending the next call; calls are never
+  retried. Redundant per-call jsonschema re-validation in the relay is skipped
+  (`MEM0_PROXY_REUSE_SESSION`, `MEM0_PROXY_VALIDATE`). Backends or proxies from
+  the previous version still interoperate using per-call sessions.
+- **Sidecar read once**: readers share one parsed copy, reloaded when the file
+  changes; usage stats are flushed within `MEM0_ACCESS_FLUSH_SECONDS` (2), before
+  any other sidecar write and on SIGTERM/shutdown instead of rewriting the file
+  on every search.
+- **New memories are appended to the cached recall index** (a rebuild cost
+  ~0.4 s on the first read after every write); visibility, tag keys and
+  normalized texts are computed once per sidecar version.
+- **Cold start**: a fully cached embedder runs offline for this process
+  (`MEM0_AUTO_OFFLINE`, falls back online once if the cache does not load); no
+  FastMCP banner/PyPI check; derived tokens are kept in
+  `<state>/cache/recall-index-v1.json` (0600, invalidated by text hash and
+  tokenizer fingerprint; `MEM0_INDEX_CACHE=off`).
+- **Answer size**: `search_memories` caps memory text at
+  `MEM0_SEARCH_BUDGET` (1500) estimated tokens with
+  `[+N chars: get_memories(id)]` markers and lists results past the budget by
+  id (`full_text=True` or `MEM0_SEARCH_BUDGET=0` for the old output); tool
+  descriptions are shorter. Text tools keep FastMCP's wrapped
+  `structuredContent {"result": …}` answer and output schema by default so
+  sessions open during an upgrade keep working; `MEM0_WRAP_TEXT_RESULTS=0` is
+  an explicit text-only opt-in only when no client session spans the switch.
+- `recall_context(budget_scope="both")` now also fits the JSON payload (omitted
+  id list trimmed first; `omitted.ids_listed`).
+- Weak matches must share a content term with the question; glossary adds GPU
+  product names, bank/transaction/reconcile and exchange rate.
 - Server instructions point agents at `recall_context`, consolidation and
   feedback.
 - **mem0 telemetry is off by default** (`MEM0_TELEMETRY=False` unless set).
@@ -81,6 +130,24 @@ Full Korean documentation, measurements and apply/rollback steps:
   results (dense always filled the limit), so "hybrid" behaved as dense-only.
   Left as-is on the legacy path for an exact rollback; v2 fuses the signals.
 - Tests and the eval used to write into the live `~/.mem0/history.db`.
+
+### Notes
+- **Client compatibility:** text tools keep the wrapped output schema older
+  clients already cached, so an open session can keep calling search/add across
+  the backend upgrade without a client restart or `tools/list` refresh. The
+  text-only opt-in must be enabled only while clients are closed: in a stale
+  session it makes text tools fail output-schema validation, and an `add_memory`
+  can be stored even though the client sees an error, so writes must never be
+  retried blindly. Structured v2 tools keep their explicit output schemas.
+- **Search output:** use `full_text=True` on a call, or `MEM0_SEARCH_BUDGET=0`
+  on the backend, for the pre-v0.10 full-text answer shape.
+- **Viewer/export:** the standalone HTML viewer and export still show the core
+  memory text, tags, type, provenance, confidence, pins and usage. They do not
+  yet display v2 layer/valid-time metadata or the feedback/relation aux data;
+  those remain in the store files.
+- Re-running `install.sh` regenerates the launchd plist (the previous file is
+  backed up next to it). Re-apply custom plist environment variables such as
+  `MEM0_RECALL_PIPELINE=legacy` after reinstalling.
 
 ## [0.9.0] — 2026-08-18
 
@@ -396,6 +463,9 @@ lifecycle, and one shared Chroma writer across all clients.
   Korean-heavy / bilingual stores — switch with `server/migrate_reembed.py`.
 - Migration scripts support opt-in backup pruning via `MEM0_BACKUP_KEEP`.
 
+[0.10.0]: https://github.com/ost527/only-my-mem0ry/releases/tag/v0.10.0
+[0.9.0]: https://github.com/ost527/only-my-mem0ry/releases/tag/v0.9.0
+[0.8.1]: https://github.com/ost527/only-my-mem0ry/releases/tag/v0.8.1
 [0.8.0]: https://github.com/ost527/only-my-mem0ry/releases/tag/v0.8.0
 [0.7.0]: https://github.com/ost527/only-my-mem0ry/releases/tag/v0.7.0
 [0.6.0]: https://github.com/ost527/only-my-mem0ry/releases/tag/v0.6.0

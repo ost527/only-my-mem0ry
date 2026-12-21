@@ -30,3 +30,6 @@ projects.json
 *.bak
 *.bak.*
 .pytest_cache/
+# Derived recall index cache (tokens of memory texts; lives next to the store)
+cache/
+recall-index*.json

@@ -24,6 +24,7 @@ Feedback and relation priors can reorder relevant candidates but never make an
 irrelevant one relevant: the gate looks at query evidence only.
 """
 import math
+from collections import Counter
 import os
 
 
@@ -62,19 +63,35 @@ BM25_B = 0.75
 
 
 class LexicalIndex:
-    """Inverted index over a fixed list of token lists (one per document)."""
+    """Inverted index over token lists (one per document); documents can be
+    appended (`add`) so a new memory does not force a rebuild."""
 
     def __init__(self, docs_tokens: list):
-        self.N = len(docs_tokens)
-        self.dl = [len(t) for t in docs_tokens]
-        self.avgdl = (sum(self.dl) / self.N) if self.N else 0.0
+        self.N = 0
+        self.dl = []
+        self._total = 0
         self.postings = {}
-        for i, toks in enumerate(docs_tokens):
-            tf = {}
-            for t in toks:
-                tf[t] = tf.get(t, 0) + 1
-            for t, c in tf.items():
-                self.postings.setdefault(t, []).append((i, c))
+        for toks in docs_tokens:
+            self.add(toks)
+
+    @property
+    def avgdl(self) -> float:
+        return (self._total / self.N) if self.N else 0.0
+
+    def add(self, toks: list) -> int:
+        """Append one document; returns its index."""
+        i = self.N
+        post = self.postings
+        for t, c in Counter(toks).items():
+            lst = post.get(t)
+            if lst is None:
+                post[t] = [(i, c)]
+            else:
+                lst.append((i, c))
+        self.dl.append(len(toks))
+        self._total += len(toks)
+        self.N += 1
+        return i
 
     def df(self, t: str) -> int:
         return len(self.postings.get(t, ()))
