@@ -378,6 +378,55 @@ def test_duplicates_merge_only_within_one_scope(srv, tmp_path, monkeypatch, case
         assert res["ok"] and res["status"] == "applied"
 
 
+@pytest.mark.parametrize("case,left,right,merge", [
+    ("future", {}, {"valid_from": "2099-01-01"}, False),
+    ("end_only", {}, {"valid_to": "2099-01-01"}, False),
+    ("working", {}, {"layer": "working"}, False),
+    ("boundary", {"valid_to": "2099-01-01"}, {"valid_from": "2099-01-01"}, False),
+    ("gap", {"valid_from": "2000-01-01", "valid_to": "2001-01-01"},
+     {"valid_from": "2099-01-01"}, False),
+    ("same_end", {"valid_to": "2099-01-01"}, {"valid_to": "2099-01-01"}, True),
+    ("same_instant", {"valid_from": "2000-01-01T00:00:00Z"},
+     {"valid_from": "2000-01-01T09:00:00+09:00"}, True),
+])
+def test_duplicate_validity_at_proposal(srv, case, left, right, merge):
+    uid = "v2_dup_time_" + case
+    text = "Lumen gateway sends metrics through the central collector"
+    ids = {_id(srv.add_memory(text, user_id=uid, tags="lumen", **fields))
+           for fields in (left, right)}
+    assert len(ids) == 2
+    props = srv.propose_consolidation(user_id=uid, kinds="merge_duplicates").structured_content
+    assert bool(props["proposals"]) == merge
+    if merge:
+        p, = props["proposals"]
+        assert set(p["member_ids"]) == ids
+        assert srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content["ok"]
+
+
+@pytest.mark.parametrize("change", ["future_keep", "last_member", "working_keep"])
+def test_duplicate_approval_rechecks_entire_group(srv, change):
+    uid = "v2_dup_drift_" + change
+    text = "Lumen gateway sends metrics through the central collector"
+    ids = [_id(srv.add_memory(text, user_id=uid, tags="lumen")) for _ in range(3)]
+    p, = srv.propose_consolidation(user_id=uid, kinds="merge_duplicates").structured_content[
+        "proposals"]
+    assert set(p["member_ids"]) == set(ids)
+    keep = p["action"]["keep"]
+    if change == "working_keep":
+        srv.set_memory_layer(keep, "working")
+    else:
+        mid = keep if change == "future_keep" else p["action"]["supersede"][-1]
+        srv.set_validity(mid, valid_from="2099-01-01")
+    before = srv._snapshot(srv._load_meta(), ids)
+    res = srv.review_consolidation(p["id"], "approve", user_id=uid,
+                                   merged_text="Must not be written").structured_content
+    assert not res["ok"] and res["status"] == "stale" and not res["changes"]
+    assert not srv._get_aux().oplog(p["id"])
+    assert srv._snapshot(srv._load_meta(), ids) == before
+    assert _ids(srv.recall_context(text, user_id=uid, project="lumen"))
+    assert any(mid in srv.search_memories(text, user_id=uid, project="lumen") for mid in ids)
+
+
 @pytest.mark.parametrize("kind,texts", [
     ("merge_duplicates", ["Deployments run on Friday" + suffix for suffix in ("", ".", "!")]),
     ("resolve_conflict", ["Cache TTL 30", "Cache TTL 60"]),
@@ -685,6 +734,29 @@ def test_correction_preserves_lifecycle(srv, case, fields, current):
         assert meta["validity"].get(new) == meta["validity"].get(old)
     assert (new in _ids(srv.recall_context("Nimbus queue", user_id=uid))) == current
     assert (new in srv.search_memories("Nimbus queue", user_id=uid)) == current
+
+
+@pytest.mark.parametrize("tags,mem_type", [
+    ("alpha", None), (None, "decision"), ("alpha", "decision"), ("", None), (None, ""), ("", ""),
+])
+def test_correction_uses_current_tags_and_type(srv, tags, mem_type):
+    uid = f"v2_correct_meta_{tags}_{mem_type}"
+    old = _id(srv.add_memory("Nimbus queue uses RabbitMQ", user_id=uid, tags="beta",
+                             mem_type="fact"))
+    fb = srv.memory_feedback(old, "correction", correction="Nimbus queue uses Redis", user_id=uid)
+    pid = fb.structured_content["proposal_id"]
+    if tags is not None:
+        srv.tag_memory(old, tags)
+    if mem_type is not None:
+        srv.set_memory_type(old, mem_type)
+    assert srv.review_consolidation(pid, "approve", user_id=uid).structured_content["ok"]
+    meta = srv._load_meta()
+    new = next(mid for mid, rel in meta["supersedes"].items() if old in rel["replaces"])
+    assert meta["tags"].get(new) == meta["tags"].get(old)
+    assert meta["types"].get(new) == meta["types"].get(old)
+    if tags == "alpha":
+        assert new in _ids(srv.recall_context("Nimbus queue", user_id=uid, project="alpha"))
+        assert new not in srv.search_memories("Nimbus queue", user_id=uid, project="beta")
 
 
 def test_correction_lookup_failure_is_retryable(srv, monkeypatch):

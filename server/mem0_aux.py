@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS id_remap(
 
 FEEDBACK_SIGNALS = ("useful", "irrelevant", "wrong", "outdated", "correction")
 PROPOSAL_STATUSES = ("pending", "approved", "applied", "rejected", "reverted", "stale")
+DUPLICATE_VALIDITY_MISMATCH = "duplicate memories have different validity windows"
 
 
 class AuxUnavailable(RuntimeError):
@@ -213,13 +214,18 @@ class AuxStore:
         members change (which changes the id)."""
         now = _now()
         with self.tx() as db:
-            row = db.execute("SELECT status FROM proposals WHERE id=?", (pid,)).fetchone()
+            row = db.execute("SELECT status, decision_note FROM proposals WHERE id=?",
+                             (pid,)).fetchone()
             if row:
-                if row["status"] == "pending":
-                    db.execute("UPDATE proposals SET evidence=?, action=?, summary=?, updated_at=? "
-                               "WHERE id=?", (json.dumps(evidence, ensure_ascii=False),
-                                              json.dumps(action, ensure_ascii=False), summary,
-                                              now, pid))
+                # Validity is not in the id. Only reopen groups blocked by validity alone.
+                if row["status"] == "pending" or (
+                        kind == "merge_duplicates" and row["status"] == "stale"
+                        and row["decision_note"] == DUPLICATE_VALIDITY_MISMATCH):
+                    db.execute("UPDATE proposals SET status='pending', decision_note=NULL, "
+                               "evidence=?, action=?, summary=?, updated_at=? WHERE id=?",
+                               (json.dumps(evidence, ensure_ascii=False),
+                                json.dumps(action, ensure_ascii=False), summary, now, pid))
+                    return {"id": pid, "status": "pending", "new": False}
                 return {"id": pid, "status": row["status"], "new": False}
             db.execute(
                 "INSERT INTO proposals(id, user_id, kind, status, member_ids, fingerprint, "

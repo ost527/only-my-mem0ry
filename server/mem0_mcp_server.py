@@ -119,12 +119,12 @@ from mem0_lifecycle import (  # noqa: E402
     check_validity, query_window, interval, overlaps, iso as _iso_dt, parse_when,
 )
 from mem0_projects import Projects, scope_class, DEFAULT_SHARED_TAGS  # noqa: E402
-from mem0_aux import open_aux, FEEDBACK_SIGNALS  # noqa: E402
+from mem0_aux import open_aux, FEEDBACK_SIGNALS, DUPLICATE_VALIDITY_MISMATCH  # noqa: E402
 from mem0_graph import mention_keys, mention_surfaces, spread, hubs_of  # noqa: E402
 from mem0_rerank import Reranker  # noqa: E402
 from mem0_consolidate import (  # noqa: E402
     text_hash as _thash, analyze as _consolidation_analyze, proposal_id as _proposal_id,
-    expired_working as _expired_working,
+    expired_working as _expired_working, duplicates as _duplicates,
 )
 import mem0_schemas as schemas  # noqa: E402
 
@@ -836,14 +836,20 @@ def _archive_version(meta: dict, mid: str, op: str) -> None:
     meta["history"][mid] = hist[-_HISTORY_DEPTH:]
 
 
+def _memory_text_and_created(memory_id: str) -> tuple:
+    """Read both fields together so approval can check validity without loading the corpus."""
+    try:
+        rec = m.vector_store.get(memory_id)
+        payload = getattr(rec, "payload", None) or {}
+        return payload.get("data"), payload.get("created_at")
+    except Exception:
+        return None, None
+
+
 def _memory_text(memory_id: str):
     """Text of one memory straight from the vector store (any user_id), or None
     if the id no longer exists."""
-    try:
-        rec = m.vector_store.get(memory_id)
-        return (getattr(rec, "payload", None) or {}).get("data")
-    except Exception:
-        return None
+    return _memory_text_and_created(memory_id)[0]
 
 
 def _core_items(meta: dict) -> list:
@@ -3141,17 +3147,26 @@ def _consolidation_scope(tags: list, projects: dict) -> frozenset:
     return frozenset(norm_key(projects.get(norm_key(t), t)) for t in tags) - {""}
 
 
+def _duplicate_window(mid: str, meta: dict, created: dict) -> tuple:
+    """Compare explicit starts and effective ends, including the working TTL.
+    Ordinary copies can differ in storage time: superseding preserves their
+    history up to the survivor's start. A TTL depends on the start itself."""
+    start, end, why = interval(mid, meta, created)
+    return (start if "valid_from" in why or "working-ttl" in why else None, end)
+
+
 def _consolidation_docs(uid: str, meta: dict, c: "_Corpus") -> list:
     now = datetime.datetime.now().astimezone()
     pinned = set(meta.get("pinned") or [])
     projects = _projects.all_keys()
     docs = []
     for i, mid in enumerate(c.ids):
-        start, end, _ = interval(mid, meta, c.created)
+        start, end = _duplicate_window(mid, meta, c.created)
         tags = (meta.get("tags") or {}).get(mid) or []
         docs.append({
             "id": mid, "text": c.texts[i], "hash": c.hashes[i], "tags": tags,
             "scope": sorted(_consolidation_scope(tags, projects)),
+            "duplicate_window": (start, end),
             "type": (meta.get("types") or {}).get(mid) or "",
             "layer": effective_layer(mid, meta),
             "explicit_layer": (meta.get("layers") or {}).get(mid) or "",
@@ -3221,8 +3236,16 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
             dup_pairs = keep_dup
             configured = {p: set(s["aliases"]) for p, s in _projects.projects().items()}
             want = [k for k in re.split(r"[,\s]+", kinds.strip()) if k] if kinds else None
-            found = _consolidation_analyze(_consolidation_docs(uid, meta, c), dup_pairs, band,
-                                           configured, _PREF_SIM, want)
+            docs = _consolidation_docs(uid, meta, c)
+            blocked_by_validity = set()
+            if not want or "merge_duplicates" in want:
+                # Split incompatible pairs before clustering, without treating them as conflicts.
+                dup_pairs = [(i, j, sim) for i, j, sim in dup_pairs
+                             if docs[i]["duplicate_window"] == docs[j]["duplicate_window"]]
+                if len(dup_pairs) != len(keep_dup):
+                    # Remember only groups that would still qualify on every other check.
+                    blocked_by_validity = {p["id"] for p in _duplicates(docs, keep_dup)}
+            found = _consolidation_analyze(docs, dup_pairs, band, configured, _PREF_SIM, want)
             live = {p["id"] for p in found}
             for p in found:
                 r = aux.upsert_proposal(p["id"], uid, p["kind"], p["member_ids"], p["fingerprint"],
@@ -3234,7 +3257,8 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
                     continue
                 if want and p["kind"] not in want:
                     continue
-                aux.set_proposal(p["id"], status="stale")
+                reason = DUPLICATE_VALIDITY_MISMATCH if p["id"] in blocked_by_validity else None
+                aux.set_proposal(p["id"], status="stale", decision_note=reason)
                 stale += 1
         pending = aux.list_proposals(uid, ("pending",), limit=max(1, int(limit or 20)))
     props = [{"id": p["id"], "kind": p["kind"], "status": p["status"], "summary": p["summary"],
@@ -3315,11 +3339,11 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str) -> tuple:
         added = _results(m.add(act["text"], user_id=owner or DEFAULT_USER, infer=False))
         new_id = added[0]["id"]
         _store_changed()
-        if act.get("tags"):
-            meta["tags"][new_id] = list(act["tags"])
-        if act.get("mem_type"):
-            meta["types"][new_id] = act["mem_type"]
-        # A correction changes the text, not the fact's lifetime. Use the settings at approval.
+        # Use the original's metadata at approval, including any tags or type cleared since.
+        if meta["tags"].get(old):
+            meta["tags"][new_id] = list(meta["tags"][old])
+        if meta["types"].get(old):
+            meta["types"][new_id] = meta["types"][old]
         if old in meta["layers"]:
             meta["layers"][new_id] = meta["layers"][old]
         if meta["validity"].get(old):
@@ -3396,7 +3420,9 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                 return res(False, p["status"], f"proposal is {p['status']}; only pending ones "
                                                "can be approved")
             meta = _load_meta()
-            current = {mid: _memory_text(mid) for mid in p["member_ids"]}
+            current, created = {}, {}
+            for mid in p["member_ids"]:
+                current[mid], created[mid] = _memory_text_and_created(mid)
             missing = [mid for mid, t in current.items() if t is None]
             changed = [mid for mid, t in current.items()
                        if t is not None and _thash(t) not in p["fingerprint"].split(",")]
@@ -3419,6 +3445,12 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                     aux.set_proposal(proposal_id, status="stale")
                     return res(False, "stale", "memories no longer share the same scope "
                                                "(tags or project aliases changed)")
+            if p["kind"] == "merge_duplicates":
+                windows = {_duplicate_window(mid, meta, created) for mid in p["member_ids"]}
+                if len(windows) > 1:
+                    aux.set_proposal(proposal_id, status="stale",
+                                     decision_note=DUPLICATE_VALIDITY_MISMATCH)
+                    return res(False, "stale", DUPLICATE_VALIDITY_MISMATCH + "; nothing was changed")
             if p["kind"] == "retire_expired":
                 lapsed = [mid for mid in p["member_ids"] if not _still_expired_working(mid, meta)]
                 if lapsed:
