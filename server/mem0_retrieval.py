@@ -7,8 +7,8 @@ needs the live embedding model + vector store; everything here operates on plain
 [{"id", "memory", "score"?}] dicts.
 
 Why hybrid retrieval: developer memories are full of exact identifiers -- file
-paths, env-var names, IPs, function names (e.g. ~/.ssh/oracle/oracle-32min.key,
-COUPANG_SEARCH_RESULT_PRICE_ENABLED, 168.107.21.193, crawlSearchResultCard). Pure
+paths, env-var names, IPs, function names (e.g. ~/.ssh/oracle/oracle-demo.key,
+COUPANG_SEARCH_RESULT_PRICE_ENABLED, 203.0.113.21, crawlSearchResultCard). Pure
 dense (semantic) retrieval often misses exact tokens; a lexical BM25 signal nails
 them. We then fuse the two rankings.
 """
@@ -25,7 +25,7 @@ RRF_K = 60
 
 def tokenize(text: str):
     """ASCII identifier parts split on _-./ etc.: COUPANG_SEARCH_RESULT ->
-    [coupang, search, result]; 168.107.21.193 -> [168, 107, 21, 193]. Non-ASCII
+    [coupang, search, result]; 203.0.113.21 -> [203, 0, 113, 21]. Non-ASCII
     runs (e.g. Korean 쿠팡, 화면공유) are kept as their own tokens so lexical
     search helps a bilingual store too. camelCase stays one token, matching a
     same-cased query token."""

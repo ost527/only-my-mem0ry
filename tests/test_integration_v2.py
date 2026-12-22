@@ -461,7 +461,7 @@ def test_duplicates_never_merge_differing_values(srv, case, texts, merged, confl
     values = {re.search(r"after (\S+)", t).group(1) for t in texts}
     assert {re.search(r"after (\S+)", t).group(1) for t, mid in zip(texts, ids)
             if st.get(mid, "active") == "active"} == values       # every value still stands
-    if case != "chain":       # (search folds the number-less copy's look-alikes on its own)
+    if case != "chain":       # (see test_a_changed_fact_is_shown_next_to_the_old_one)
         q = "gateway login session inactivity"
         found = srv.search_memories(q, user_id=uid, project="lumen-exp")
         recalled = set(_ids(srv.recall_context(q, user_id=uid, project="lumen-exp")))
@@ -494,6 +494,206 @@ def test_pending_merge_of_differing_values_is_refused(srv, case):
     kinds = {p["kind"] for p in srv.propose_consolidation(user_id=uid)
              .structured_content["proposals"]}
     assert kinds == {"resolve_conflict"}
+
+
+# The second one leaves out a number or weekday that the first one names. It may have been
+# forgotten or no longer hold: a merge must not decide that, whichever one is newer.
+_LEFT_OUT = {
+    "number": ("게이트웨이 로그인 세션은 60분 동안 활동이 없으면 만료된다",
+               "게이트웨이 로그인 세션은 한동안 활동이 없으면 만료된다"),
+    "weekday": ("백업 작업은 매주 월요일 밤에 게이트웨이 서버에서 실행된다",
+                "백업 작업은 매주 밤에 게이트웨이 서버에서 실행된다"),
+    "english_weekday": ("The gateway backup job runs every Monday night on the main server",
+                        "The gateway backup job runs every night on the main server"),
+    "another_fact": ("The billing API server listens on port 8080 behind the internal proxy",
+                     "The billing API server listens on a unix socket behind the internal proxy"),
+    "preference": ("사용자는 코드 리뷰 의견을 3줄 안으로 짧게 받는 것을 선호한다",
+                   "사용자는 코드 리뷰 의견을 짧게 받는 것을 선호한다"),
+    "reworded_preference": ("사용자는 답변을 3줄 이내로 짧게 받는 것을 선호한다",
+                            "사용자는 짧고 간결한 답변을 선호한다"),
+}
+
+
+@pytest.mark.parametrize("case", _LEFT_OUT)
+def test_a_value_only_one_memory_names_is_not_merged(srv, case):
+    for order in (1, -1):
+        uid = f"v2_left_out_{case}_{order}"
+        ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-now"))
+               for t in _LEFT_OUT[case][::order]]
+        assert _proposed(srv, uid) == []
+        # nor under another name: a preference merge would keep the newest
+        assert srv.propose_consolidation(user_id=uid, kinds="merge_preferences").structured_content[
+            "proposals"] == []
+        srv.pin_memory(ids[0])
+        try:
+            assert _proposed(srv, uid) == []
+        finally:
+            srv.unpin_memory(ids[0])
+
+
+def test_only_the_copies_in_a_group_merge(srv):
+    # 30, its copy, 60 and no number: the copies merge, 30 or 60 is asked, the last one stays
+    uid = "v2_left_out_group"
+    texts = [_EXPIRY.format(30), _EXPIRY.format(30)[:-1], _EXPIRY.format(60),
+             _EXPIRY.replace("{} minutes", "some time")]
+    ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-now")) for t in texts]
+    props = _proposed(srv, uid)
+    assert sorted((p["kind"], sorted(ids.index(m) for m in p["member_ids"])) for p in props) == [
+        ("merge_duplicates", [0, 1]), ("resolve_conflict", [0, 2]), ("resolve_conflict", [1, 2])]
+    for p in props:
+        srv.review_consolidation(p["id"], "approve", user_id=uid)
+    assert _proposed(srv, uid) == []
+    st = srv._load_meta()["status"]
+    assert [mid for mid in ids if st.get(mid, "active") == "active"] == ids[2:]
+
+
+def test_a_third_preference_does_not_cost_the_value(srv):
+    # the newest one is like both of the others, but only the first one names a value
+    uid = "v2_left_out_third"
+    ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-now")) for t in (
+        _LEFT_OUT["reworded_preference"][0], "사용자는 장황한 설명을 싫어한다",
+        _LEFT_OUT["reworded_preference"][1])]
+    p, = _proposed(srv, uid)
+    assert p["kind"] == "merge_preferences" and set(p["member_ids"]) == set(ids[1:])
+    # less alike than duplicates: a preference that changed, so the newest one still wins
+    uid += "_changed"
+    ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-now")) for t in (
+        _LEFT_OUT["reworded_preference"][0], "사용자는 장황한 설명을 싫어한다")]
+    p, = _proposed(srv, uid)
+    assert p["kind"] == "merge_preferences" and p["action"]["keep"] == ids[1]
+    assert srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content["ok"]
+
+
+@pytest.mark.parametrize("kind", ["merge_duplicates", "merge_preferences"])
+@pytest.mark.parametrize("case", _LEFT_OUT)
+def test_pending_merge_that_would_lose_a_value_is_refused(srv, case, kind):
+    # left by an earlier build; the id names the members only, not the one that is kept
+    aux = srv._get_aux()
+
+    def left(uid, keep):
+        ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-now")) for t in _LEFT_OUT[case]]
+        members = [(mid, srv._thash(srv._memory_text(mid))) for mid in ids]
+        pid = srv._proposal_id(kind, members)
+        aux.upsert_proposal(pid, uid, kind, ids, ",".join(h for _, h in members), {},
+                            {"op": "supersede", "keep": ids[keep], "supersede": [ids[1 - keep]]},
+                            "2 near-duplicates")
+        return pid, ids
+
+    def review(uid, pid, decision, **kw):
+        return srv.review_consolidation(pid, decision, user_id=uid, **kw).structured_content
+    uid = f"v2_left_out_pending_{case}_{kind}"
+    pid, ids = left(uid, keep=1)
+    before = srv._snapshot(srv._load_meta(), ids)
+    res = review(uid, pid, "approve", merged_text="Must not be written")
+    assert not res["ok"] and res["status"] == "stale" and not res["changes"], res
+    assert not aux.oplog(pid) and srv._snapshot(srv._load_meta(), ids) == before
+    assert _proposed(srv, uid) == [] and aux.get_proposal(pid)["status"] == "stale"
+    # the one that names the value stays: nothing to lose, so the approval still counts
+    pid, ids = left(uid + "_kept", keep=0)
+    assert review(uid + "_kept", pid, "approve")["ok"]
+    # an answered question is not asked again
+    pid, ids = left(uid + "_rejected", keep=1)
+    assert review(uid + "_rejected", pid, "reject")["ok"]
+    assert _proposed(srv, uid + "_rejected") == []
+    assert aux.get_proposal(pid)["status"] == "rejected"
+
+
+_CHANGED = {                       # two facts, one of them outdated, and a question about them
+    "weekday": ("백업 작업은 매주 월요일 밤에 게이트웨이 서버에서 실행된다",
+                "백업 작업은 매주 화요일 밤에 게이트웨이 서버에서 실행된다",
+                "백업 작업은 무슨 요일에 실행돼?"),
+    "on_off": ("게이트웨이 서버의 원격 로그 수집은 켜져 있다",
+               "게이트웨이 서버의 원격 로그 수집은 꺼져 있다", "원격 로그 수집은 켜져 있어?"),
+    "no_number": (*_LEFT_OUT["number"], "로그인 세션은 몇 분 뒤에 만료돼?"),
+    "not_used": ("테스트 서버의 결제 모듈은 실제 결제 API 키 사용",
+                 "테스트 서버의 결제 모듈은 실제 결제 API 키 사용 안 함",
+                 "테스트 서버에서 실제 결제 API 키를 써?"),
+    "part": ("장애 알림은 당번 엔지니어에게 메일과 문자로 함께 보낸다",
+             "장애 알림은 당번 엔지니어에게 메일로 보낸다", "장애 알림은 뭘로 보내?"),
+    "place": ("The production database for the billing service runs on servers in the Seoul region",
+              "The production database for the billing service runs on servers in the Tokyo region",
+              "which region does the billing production database run in"),
+    "word_order": ("Redis replaced Memcached as the session store of the gateway",
+                   "Memcached replaced Redis as the session store of the gateway",
+                   "what is the session store of the gateway"),
+    # letter case and spacing can belong to a name
+    "path": ("업로드 파일은 /srv/App/Uploads 폴더에 둔다",
+             "업로드 파일은 /srv/app/uploads 폴더에 둔다", "업로드 파일은 어디에 둬?"),
+    "variable": ("The cache switch is read from the variable enableCache",
+                 "The cache switch is read from the variable ENABLECACHE",
+                 "which variable is the cache switch read from"),
+    "table": ("주문 내역은 Orders 테이블에 저장한다", "주문 내역은 orders 테이블에 저장한다",
+              "주문 내역은 어느 테이블에 저장해?"),
+    "spacing": ("모임 장소는 서울대 공원 입구이다", "모임 장소는 서울 대공원 입구이다",
+                "모임 장소가 어디야?"),
+}
+
+
+@pytest.mark.parametrize("case", _CHANGED)
+def test_a_changed_fact_is_shown_next_to_the_old_one(srv, case):
+    first, second, question = _CHANGED[case]
+    for n, (old, new) in enumerate(((first, second), (second, first))):
+        uid = f"v2_changed_{case}_{n}"
+        a, copy, b = (_id(srv.add_memory(t, user_id=uid, tags="lumen-now"))
+                      for t in (old, old + ".", new))
+        for as_of in ("", "2099-01-01"):
+            view = {"user_id": uid, "project": "lumen-now", "as_of": as_of}
+            found = srv.search_memories(question, **view)
+            for shown in ([mid for mid in (a, copy, b) if mid in found],
+                          _ids(srv.recall_context(question, **view))):
+                # the change and what it changed; of the two copies only one
+                assert b in shown and len(shown) == 2, (as_of, shown)
+
+
+def _stored_on(srv, mid, day):
+    col = srv.m.vector_store.collection
+    data = col.get(ids=[mid], include=["metadatas"])["metadatas"][0]
+    col.update(ids=[mid], metadatas=[{**data, "created_at": f"{day}T12:00:00+00:00"}])
+    srv._store_changed()
+
+
+@pytest.mark.parametrize("case,one,other,copies", [
+    ("copies", {}, {}, True),
+    ("other_project", {"tags": "fold-alpha"}, {"tags": "fold-beta"}, False),
+    ("no_project", {}, {"tags": "fold-beta"}, False),
+    ("alias_of_same_project", {"tags": "fold-old"}, {"tags": "fold-new"}, True),
+    ("one_ends", {"valid_to": "2099-01-01"}, {}, False),
+    ("same_end", {"valid_to": "2099-01-01"}, {"valid_to": "2099-01-01"}, True),
+    ("events_of_two_days", {"mem_type": "event"}, {"mem_type": "event"}, False),
+])
+def test_the_same_words_are_folded_only_when_they_mean_the_same(srv, tmp_path, monkeypatch, case,
+                                                                one, other, copies):
+    monkeypatch.setattr(srv, "_projects", srv.Projects(str(tmp_path / "projects.json")))
+    srv.project_aliases("fold-new", "fold-old")
+    text, question = "게이트웨이 배포가 실패해서 되돌렸다", "게이트웨이 배포가 실패한 날은 언제야?"
+    for n, pair in enumerate(((one, other), (other, one))):
+        uid = f"v2_same_words_{case}_{n}"
+        ids = [_id(srv.add_memory(text, user_id=uid, **kw)) for kw in pair]
+        for mid, day in zip(ids, ("2026-04-01", "2026-06-01")):
+            _stored_on(srv, mid, day)
+        found = srv.search_memories(question, user_id=uid)
+        items = srv.recall_context(question, user_id=uid).structured_content["items"]
+        # the newest of several copies stands for all of them
+        expected = {ids[1]: "2026-06-01"} if copies else dict(zip(ids, ("2026-04-01", "2026-06-01")))
+        assert {it["id"]: it["created"] for it in items} == expected
+        assert {mid for mid in ids if f"[id: {mid}]" in found} == set(expected)
+
+
+def test_a_value_that_came_back_does_not_look_outdated(srv):
+    # Seoul, then Tokyo, then Seoul again: with the date of the first one, Tokyo would look newer
+    uid, question = "v2_came_back", "운영 데이터베이스는 어느 리전이야?"
+    ids = []
+    for day, region in (("2026-04-01", "서울"), ("2026-06-01", "도쿄"), ("2026-11-01", "서울")):
+        ids.append(_id(srv.add_memory(f"운영 데이터베이스는 {region} 리전에서 돈다", user_id=uid)))
+        _stored_on(srv, ids[-1], day)
+    items = srv.recall_context(question, user_id=uid).structured_content["items"]
+    assert {it["id"]: (it["created"], it.get("duplicates")) for it in items} == {
+        ids[1]: ("2026-06-01", None), ids[2]: ("2026-11-01", ids[:1])}
+    # nor does its first, replaced copy hide the current one when both are asked for
+    srv.supersede_memory(ids[1], ids[0])
+    srv.supersede_memory(ids[2], ids[1])
+    found = srv.search_memories(question, user_id=uid, include_superseded=True)
+    assert all(f"[id: {mid}]" in found for mid in ids), found
 
 
 @pytest.mark.parametrize("kind,texts", [

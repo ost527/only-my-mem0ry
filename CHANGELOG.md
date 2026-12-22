@@ -16,7 +16,9 @@ Existing stores open in place; the new metadata is additive and old code ignores
 the new files/keys, so a code rollback does not require a data migration. The
 reproducible comparison in `docs/benchmark.md` measures public `main` (`b8463e2`),
 the first public v2 snapshot (`a057eab`) and the fixed-default release candidate
-on the same synthetic 2,314-memory store, machine and workload. Against public
+on the same synthetic 2,314-memory store, machine and workload. The candidate was
+measured before the review fixes; the same page says what was checked again on the
+released code. Against public
 `main`: `search_memories` warm p50 289–291 → 52–53 ms, start → first valid answer
 12.5–13.6 → 8.2–8.3 s, and 4 clients + writer p50 1,219–1,260 → 306–312 ms. For
 the broad Korean `search_memories` example the reported comparison is early v2 →
@@ -28,7 +30,7 @@ same-machine measurements, not a guarantee.
 
 ### Added
 - **`recall_context(query, project, token_budget, …)`** — relevance-gated,
-  token-budgeted recall (key sentences of long memories, duplicates folded, ids,
+  token-budgeted recall (key sentences of long memories, copies folded, ids,
   omissions and estimate/actual distinction reported). Returns MCP
   `structuredContent` with an `outputSchema` plus a compact text block. Weak
   matches are labelled and never claim an answer (`no_answer`).
@@ -158,6 +160,18 @@ same-machine measurements, not a guarantee.
   third copy links them into one group; they get a `resolve_conflict` proposal
   that asks which one is right. Approving such a merge proposal made earlier
   is refused as stale. The merge used to hide one of the values.
+- When only one of two near-identical memories names a number or a weekday
+  ("expires after 60 minutes" / "expires after a while"), they are not merged,
+  as duplicates or as a repeated preference, and both stay. The merge kept the
+  newer one, so the value could disappear. A merge proposal made earlier that
+  would lose a value is refused as stale.
+- Search and recall fold two memories into one only when nothing is lost: same
+  text, letter for letter (only a final period may differ), same tags (a
+  project and its aliases count as one), status and validity period, and for
+  events the same day. The newest copy is shown. Similar wording used to be
+  enough, so a fact that had changed (Monday to Tuesday, on to off, `/srv/App`
+  to `/srv/app`) could be hidden behind the outdated one, and a fact about one
+  project behind the same sentence about another.
 - Conflict and repeated-preference proposals are made only when the memory that
   would stay can take the place of the ones it replaces, now and later. Values
   whose validity follows one another are a change over time, and a survivor

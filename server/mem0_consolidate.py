@@ -17,11 +17,13 @@ Kinds:
   project_alias       a rename statement ("X renamed to Y") -> alias in projects.json
   correction          (created by memory_feedback) add the corrected fact,
                       superseding the wrong one
+When only one of two near-identical memories names a number or weekday, neither merge
+replaces one by the other: both stay.
 """
 import re
 import hashlib
 
-from mem0_retrieval import is_conflict_pair, cluster_by_pairs
+from mem0_retrieval import _DAYS, is_conflict_pair, cluster_by_pairs, tokenize
 from mem0_text import norm_key
 
 KINDS = ("merge_duplicates", "resolve_conflict", "merge_preferences", "retire_expired",
@@ -105,6 +107,22 @@ def disagreeing(texts) -> bool:
     return any(is_conflict_pair(a, b) for n, a in enumerate(texts) for b in texts[n + 1:])
 
 
+_DAY_NAMES = (*_DAYS, *(day + "요일" for day in "월화수목금토일"))
+
+
+def named_values(text: str) -> tuple:
+    """The numbers (words with a digit: 30, 30m, v1) and the weekdays a memory names."""
+    low = (text or "").lower()
+    return ({t for t in tokenize(low) if any(ch.isdigit() for ch in t)},
+            {day for day in _DAY_NAMES if day in low})
+
+
+def loses_value(keep: tuple, other: tuple) -> bool:
+    """True when `other` names a number or weekday that `keep` leaves out and does not
+    replace by another one (named_values of each): a merge into `keep` would lose it."""
+    return any(a < b for a, b in zip(keep, other))
+
+
 def duplicates(docs: list, dup_pairs: list) -> list:
     """dup_pairs: [(i, j, cosine)] at/above the duplicate threshold."""
     sims = {}
@@ -155,7 +173,7 @@ def conflicts(docs: list, band_pairs: list) -> list:
 _PREF_CUE = re.compile(r"선호|좋아|싫어|원한다|바란다|prefer|likes?\b|dislikes?\b|wants?\b", re.I)
 
 
-def preferences(docs: list, band_pairs: list, min_sim: float) -> list:
+def preferences(docs: list, band_pairs: list, min_sim: float, apart=()) -> list:
     pairs = []
     for i, j, s in band_pairs:
         a, b = docs[i], docs[j]
@@ -165,7 +183,7 @@ def preferences(docs: list, band_pairs: list, min_sim: float) -> list:
         if is_pref:
             pairs.append((i, j))
     out = []
-    for cl in _groups(docs, pairs):
+    for cl in _groups(docs, pairs, apart):
         group = [docs[i] for i in cl]
         if sum(1 for d in group if d.get("pinned")) > 1:
             continue
@@ -183,11 +201,11 @@ def preferences(docs: list, band_pairs: list, min_sim: float) -> list:
     return out
 
 
-def _groups(docs: list, pairs: list) -> list:
-    """The clusters of `pairs`, split where the survivor cannot stand in for a member: the
-    pinned or newest one takes the members it can, reaching further only through those;
-    then the next one left does the same. So a survivor that ends first does not cost
-    the others their proposal."""
+def _groups(docs: list, pairs: list, apart=()) -> list:
+    """The clusters of `pairs`, split where the survivor cannot stand in for a member or
+    must stay `apart` from it: the pinned or newest one takes the members it can, reaching
+    further only through those; then the next one left does the same. So a survivor that
+    ends first does not cost the others their proposal."""
     links = {}
     for i, j in pairs:
         links.setdefault(i, []).append(j)
@@ -199,7 +217,8 @@ def _groups(docs: list, pairs: list) -> list:
             group, todo = [], [keep]
             while todo:
                 i = todo.pop()
-                if i in left and stands_in(docs[keep], docs[i]):
+                if i in left and stands_in(docs[keep], docs[i]) \
+                        and (min(i, keep), max(i, keep)) not in apart:
                     left.remove(i)
                     group.append(i)
                     todo += links[i]
@@ -314,8 +333,9 @@ def aliases(docs: list, configured: dict) -> list:
 
 
 def analyze(docs: list, dup_pairs: list, band_pairs: list, configured_aliases: dict,
-            pref_min_sim: float = 0.86, kinds=None) -> list:
-    """Run every analyzer; `kinds` (iterable) restricts which ones."""
+            pref_min_sim: float = 0.86, kinds=None, apart=()) -> list:
+    """Run every analyzer; `kinds` (iterable) restricts which ones. `apart`: pairs (i < j) in
+    neither list that a third memory must not join into one preference group either."""
     want = set(kinds) if kinds else set(KINDS)
     out = []
     if "merge_duplicates" in want:
@@ -323,7 +343,7 @@ def analyze(docs: list, dup_pairs: list, band_pairs: list, configured_aliases: d
     if "resolve_conflict" in want:
         out += conflicts(docs, band_pairs)
     if "merge_preferences" in want:
-        out += preferences(docs, band_pairs + dup_pairs, pref_min_sim)
+        out += preferences(docs, band_pairs + dup_pairs, pref_min_sim, apart)
     if "retire_expired" in want:
         out += expired_working(docs)
     if "reclassify_episodic" in want:

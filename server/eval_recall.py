@@ -42,7 +42,7 @@ EVAL_UID = "eval_user"
 # only the exact token disambiguates -- which is where dense-only retrieval slips.
 CORPUS = {
     # SSH keys (exact key/host token must disambiguate)
-    "oracle_key": "Oracle A1 worker SSH key is at ~/.ssh/oracle/oracle-32min.key, server IP 168.107.21.193",
+    "oracle_key": "Oracle A1 worker SSH key is at ~/.ssh/oracle/oracle-demo.key, server IP 203.0.113.21",
     "mac_key": "mac-worker-1 uses the SSH key at ~/.ssh/id_access",
     "backup_key": "backup-worker connects with the SSH key at ~/.ssh/id_backup",
     "deploy_key": "CI deploy uses the SSH key at ~/.ssh/deploy_ed25519",
@@ -87,8 +87,8 @@ CORPUS = {
 
 # query -> set of acceptable labels (a "hit" if any acceptable label is retrieved).
 QUERIES = [
-    ("oracle-32min.key path", {"oracle_key"}),
-    ("168.107.21.193", {"oracle_key"}),
+    ("oracle-demo.key path", {"oracle_key"}),
+    ("203.0.113.21", {"oracle_key"}),
     ("ssh key for backup-worker", {"backup_key"}),
     ("which SSH key does mac-worker-1 use", {"mac_key"}),
     ("COUPANG_SEARCH_RESULT_PRICE_ENABLED", {"coupang_env"}),

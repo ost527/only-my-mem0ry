@@ -15,7 +15,7 @@
 |---|---|---|
 | 1. 측정 | 재현 가능한 전/후 벤치마크를 추가했습니다(`bench/`). 같은 하니스가 `main` 코드와 이 브랜치를 같은 데이터·같은 기계에서 돌립니다. 기존 `server/eval_recall.py`는 그대로 두고 v2 행만 추가했습니다. | `bench/bench_recall.py`, `bench/bench_scale.py`, `bench/demo_recall.py` |
 | 2. 검색 | 프로젝트 별칭(옛 이름·옛 태그)으로 원본 태그를 바꾸지 않고 함께 검색합니다. 한국어 조사 처리와 KO↔EN 용어집, 외래어 음역 매칭을 BM25와 dense 신호에 결합하고, 강건 z-점수로 관련성 게이트를 둡니다. 로컬 reranker(BGE-reranker-v2-m3)는 선택형입니다. | `search_memories`(기본 경로), `recall_context` |
-| 3. 토큰 예산 | `recall_context(query, project, token_budget)`는 핵심 문장만 남기고 중복을 제거합니다. 출처, id, 한도, 생략 여부를 알려 주며, structuredContent와 outputSchema, 텍스트 응답을 함께 제공합니다. 원문은 `get_memories(ids)`로 받습니다. | `recall_context`, `get_memories` |
+| 3. 토큰 예산 | `recall_context(query, project, token_budget)`는 핵심 문장만 남기고 똑같은 기억은 하나로 접습니다. 출처, id, 한도, 생략 여부를 알려 주며, structuredContent와 outputSchema, 텍스트 응답을 함께 제공합니다. 원문은 `get_memories(ids)`로 받습니다. | `recall_context`, `get_memories` |
 | 4. 계층·유효시간 | Core/Semantic/Episodic/Procedural/Working 계층을 둡니다. `valid_from`/`valid_to`는 저장일과 분리했고, `as_of`로 그 시점에 유효했던 사실을 조회합니다. supersede·retire와 연동됩니다. | `add_memory(layer, valid_from, valid_to)`, `set_validity`, `set_memory_layer`, `as_of=` |
 | 5. 기억 통합 | 중복, 충돌, 반복 선호, 만료 작업기억, 실행 로그, 프로젝트 개명에서 **제안만** 자동 생성합니다. 적용은 명시적 승인이 있어야 하며, 중복 적용을 막고 변경 로그로 되돌릴 수 있습니다. | `propose_consolidation`, `review_consolidation` |
 | 6. 관계 기억 | SQLite에 개체·관계·근거를 두고, 기억 본문의 공동 언급까지 따라 최대 2홉을 탐색해 검색에 반영합니다. 근거가 바뀌거나 삭제·대체되면 숨기고, 복원하면 다시 연결합니다. | `add_relation`, `explore_relations`, `remove_relation` |
@@ -120,6 +120,13 @@ review_consolidation("p_3db0…", "revert")       # 변경 로그로 원상복�
 review_consolidation("p_9a1c…", "reject")       # 같은 버전이면 다시 제안하지 않음
 ```
 
+중복(`merge_duplicates`) 제안은 문구가 거의 같은 기억을 하나만 남기고 나머지를 대체합니다. 한쪽에만
+숫자나 요일이 있으면 합치지 않고 둘 다 둡니다. 합치면 그 값이 사라질 수 있기 때문입니다. 반복 선호도
+코사인이 `MEM0_DUP_THRESHOLD`(0.92) 이상이면 같은 규칙을 따릅니다. 그보다 덜 비슷하면 선호가 바뀐
+것으로 보고 최신을 남기므로, 승인하기 전에 두 문장을 비교하세요. 양쪽에 숫자가 있고 서로 다르면 어느
+쪽이 맞는지 상충으로 묻습니다. 전에 만들어 둔 제안도 승인할 때 다시 확인해, 값이 사라지는 병합이면
+아무것도 바꾸지 않고 `stale`로 거절합니다.
+
 상충(`resolve_conflict`)과 반복 선호(`merge_preferences`) 제안은 남을 기억이 대체될 기억의 자리를
 지금도 나중에도 채울 수 있을 때만 만듭니다. 6월까지 30분, 7월부터 60분처럼 기간이 이어지는 값은
 시간에 따른 변경이므로 묻지 않습니다. 남을 기억이 먼저 끝나도(`working` 수명 포함) 묻지 않고, 그때까지
@@ -168,9 +175,11 @@ explore_relations("only-my-mem0ry", depth=2)
    기록(episodic) −0.15 또는 사건 질문이면 +0.15, 피드백 ±0.4 한도, 관계 확산 최대 +0.35입니다.
 6. **선택형 reranker**: 상위 16개를 다시 점수화해 **순서만** 바꿉니다. 관련성 판정은 하지 않습니다.
    측정상 KO→EN과 긴 메모에서 절대 점수의 보정이 나빴기 때문입니다.
-7. **중복 제거**: 상위 40개에서 토큰 Jaccard ≥ 0.9이거나 임베딩 코사인 ≥ 0.97이면 하나만 남기고,
-   나머지는 `duplicates`에 기록합니다. 다만 숫자·요일·반의어·부정 표현으로 충돌 후보로
-   판정된 쌍과 토큰 집합의 차이가 한국어 부정어 ‘안’ 하나인 쌍은 각각 남깁니다.
+7. **사본 접기**: 상위 40개에서 **글자까지 같은 기억만** 하나로 접습니다. 맨 끝의 마침표는 있어도
+   없어도 같다고 봅니다. 태그(프로젝트와 그 별칭은 하나로 봄), 상태, 유효 기간도 같아야 하고, 사건
+   기록이면 날짜도 같아야 합니다. 가장 최근 사본을 보여 주고 나머지 id는 `duplicates`에 적습니다.
+   비슷하기만 해도 접으면 "월요일"이 "화요일"로, `/srv/App`이 `/srv/app`으로 바뀐 새 기억이 옛 기억에
+   가려질 수 있습니다. 표기만 다른 사본은 둘 다 나오며, `propose_consolidation`으로 합칠 수 있습니다.
 
 롤백 스위치 `MEM0_RECALL_PIPELINE=legacy`를 켜면 `search_memories`, 프롬프트, 리소스가
 **변경 전 코드 경로(`_semantic_search`) 그대로** 돕니다.
@@ -521,8 +530,9 @@ stdio 프록시를 거친 경로입니다. 원인을 먼저 나눠 재고(`bench
 ### 11.3 측정 (`bench/results/e2e-*.json`, `tokens-e2e.json`)
 
 이 절의 표는 텍스트 도구가 텍스트만 보내던 개발 중간본에서 잰 개발 중 측정입니다. 감싼 응답을
-기본으로 되돌린 최종 후보의 공개용 3자 비교(`main` `b8463e2` · `a057eab` · 후보, 같은 조건·순차 교차
-실행)는 [`docs/benchmark.md`](benchmark.md)에 있습니다.
+기본으로 되돌린 릴리스 후보의 공개용 3자 비교(`main` `b8463e2` · `a057eab` · 후보, 같은 조건·순차 교차
+실행)는 [`docs/benchmark.md`](benchmark.md)에 있습니다. 이 비교는 리뷰 수정 전의 후보로 쟀으며, 배포
+코드로 무엇을 다시 확인했는지도 그 문서에 적었습니다.
 
 환경: Apple M1 Max 64GB, macOS 27.2, Python 3.14.4. 합성 저장소 2,314개(평균 993자, 사이드카
 3.7MB). 네트워크는 launchd 환경처럼 열어 둔 상태. 같은 조건으로 기준본과 개선본을 2회씩 실행했고

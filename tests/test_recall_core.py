@@ -104,3 +104,41 @@ class TestDedup:
         ranked = [{"idx": 0}, {"idx": 1}]
         kept, _ = R.dedup(ranked, {0: {"a"}, 1: {"b"}}, cos_fn=lambda a, b: 0.99)
         assert [d["idx"] for d in kept] == [0]
+
+    def test_only_copies_are_folded(self):
+        # shared words and the cosine only say "similar": folding must not hide what the other
+        # one says, least of all a newer fact behind the outdated one
+        def fold(*texts):
+            ranked = [{"idx": i, "text": t} for i, t in enumerate(texts)]
+            sets = {i: set(doc_tokens(t)) for i, t in enumerate(texts)}
+            return R.dedup(ranked, sets, cos_fn=lambda a, b: 0.99)
+        for pair in (("백업은 매주 월요일 밤에 실행된다", "백업은 매주 화요일 밤에 실행된다"),
+                     ("원격 로그 수집은 켜져 있다", "원격 로그 수집은 꺼져 있다"),
+                     ("세션은 30분 뒤에 만료된다", "세션은 얼마 뒤에 만료된다"),
+                     ("알림은 메일과 문자로 보낸다", "알림은 메일로 보낸다"),
+                     ("실제 결제 키 사용", "실제 결제 키 사용 안 함"),
+                     ("외부 저장소에 접속한다", "외부 저장소에 못 접속한다"),
+                     ("Redis replaced Memcached", "Memcached replaced Redis"),
+                     ("The job can write to the bucket", "The job can't write to the bucket"),
+                     ("The alert fires at <100ms", "The alert fires at >100ms"),
+                     ("The firmware is built with C++", "The firmware is built with C"),
+                     ("The export folder is my data", "The export folder is mydata"),
+                     ("한도는 10(5)명이다", "한도는 105명이다"),
+                     # letter case, spacing and marks can belong to a name
+                     ("파일은 /srv/App/Uploads 폴더에 둔다", "파일은 /srv/app/uploads 폴더에 둔다"),
+                     ("The switch is enableCache", "The switch is ENABLECACHE"),
+                     ("모임 장소는 서울대 공원이다", "모임 장소는 서울 대공원이다"),
+                     ("초기화할 때는 setup 을 쓴다", "초기화할 때는 setup() 을 쓴다"),
+                     ("설정은 a:\n  b: 1\n  c: 2", "설정은 a:\n  b: 1\nc: 2"),
+                     ("The build context is ..", "The build context is .")):
+            for texts in (pair, pair[::-1]):
+                kept, dups = fold(*texts)
+                assert [d["idx"] for d in kept] == [0, 1] and dups == {}, texts
+        kept, dups = fold("로그 수집은 30분마다 돈다", "로그 수집은 30분마다 돈다.", "로그 수집은 30분마다 돈다\n")
+        assert [d["idx"] for d in kept] == [0] and dups == {0: [1, 2]}
+
+    def test_the_same_text_about_something_else_is_kept(self):
+        ranked = [{"idx": i, "text": "The API listens on port 3000"} for i in range(3)]
+        sets = {i: set(doc_tokens(ranked[i]["text"])) for i in range(3)}
+        kept, dups = R.dedup(ranked, sets, about={0: "alpha", 1: "beta", 2: "alpha"}.get)
+        assert [d["idx"] for d in kept] == [0, 1] and dups == {0: [2]}

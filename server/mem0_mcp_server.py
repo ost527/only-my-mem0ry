@@ -127,6 +127,7 @@ from mem0_rerank import Reranker  # noqa: E402
 from mem0_consolidate import (  # noqa: E402
     text_hash as _thash, analyze as _consolidation_analyze, proposal_id as _proposal_id,
     expired_working as _expired_working, duplicates as _duplicates, disagreeing as _disagreeing,
+    named_values as _named_values, loses_value as _loses_value,
     stands_in as _stands_in, HOLD_TOGETHER as _HOLD_TOGETHER,
 )
 import mem0_schemas as schemas  # noqa: E402
@@ -429,8 +430,8 @@ def _dense_search(query: str, uid: str, limit: int):
 
 # ---- lexical (BM25) + hybrid fusion ------------------------------------------
 # Why hybrid: developer memories are full of exact identifiers -- file paths,
-# env-var names, IPs, function names (e.g. ~/.ssh/oracle/oracle-32min.key,
-# COUPANG_SEARCH_RESULT_PRICE_ENABLED, 168.107.21.193, crawlSearchResultCard).
+# env-var names, IPs, function names (e.g. ~/.ssh/oracle/oracle-demo.key,
+# COUPANG_SEARCH_RESULT_PRICE_ENABLED, 203.0.113.21, crawlSearchResultCard).
 # Pure dense (semantic) retrieval often misses exact tokens; a lexical BM25 signal
 # nails them. The pure tokenizer/BM25/fusion primitives live in mem0_retrieval;
 # the env-driven knobs below configure them. All local, deterministic, no extra dep.
@@ -1603,13 +1604,30 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
             why.append(f"prior {fb[i]:+.2f}")
         d.update(id=c.ids[i], text=c.texts[i], why=why)
         ranked.append(d)
-    head, tail = ranked[:40], ranked[40:]          # near-duplicate check: top only
+
+    def about(i):
+        """What a memory applies to: its projects (aliases resolved), its status and period,
+        and the day of an event. Copies that differ in this are separate facts."""
+        mid = c.ids[i]
+        day = date_of(c.created.get(mid)) if effective_layer(mid, meta) == "episodic" else ""
+        return (_consolidation_scope(tagmap.get(mid) or [], alias_map), vis[i][0],
+                _duplicate_window(mid, meta, c.created), day)
+
+    head, tail = ranked[:40], ranked[40:]          # copies: looked for at the top only
     kept, dups = recall.dedup(head, {d["idx"]: c.tsets[d["idx"]] for d in head},
                               cos_fn=(lambda a, b: float(c.emb[a] @ c.emb[b]))
-                              if c.emb is not None else None)
+                              if c.emb is not None else None, about=about)
     kept += tail
     for d in kept:
-        d["duplicates"] = [c.ids[j] for j in dups.get(d["idx"], [])]
+        copies = dups.get(d["idx"], [])
+        if copies:
+            # The newest one stands for all of them: a value can change and change back, and
+            # with the older date it would look outdated.
+            copies = [d["idx"], *copies]
+            newest = max(copies, key=lambda j: c.created.get(c.ids[j]) or "")
+            copies.remove(newest)
+            d.update(id=c.ids[newest], text=c.texts[newest])
+        d["duplicates"] = [c.ids[j] for j in copies]
     out.update(ranked=kept, candidates=len(cand), rejected=rejected, low=low)
     return out
 
@@ -3245,8 +3263,16 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
             # cannot tell a duplicate from a same-topic memory (see CHANGELOG 0.9.0).
             # Near-identical wording with a different value (30 vs 60 minutes) is a
             # possible contradiction, not a duplicate: the conflict analysis gets it.
-            keep_dup = []
+            # When only one of them names a value (30 minutes vs no number), a merge could
+            # lose it or hide that it no longer holds: both stay (`apart`). The pair does not
+            # go to `band` either, where the preference analysis would keep the newest.
+            values = {n: _named_values(c.texts[n]) for n in {n for p in dup_pairs for n in p[:2]}}
+            keep_dup, apart = [], set()
             for i, j, s_ in dup_pairs:
+                if (_loses_value(values[i], values[j]) or _loses_value(values[j], values[i])) \
+                        and not is_conflict_pair(c.texts[i], c.texts[j]):
+                    apart.add((i, j))
+                    continue
                 same = (recall.jaccard(c.tsets[i], c.tsets[j]) >= _CONSOLIDATE_JACCARD
                         and not is_conflict_pair(c.texts[i], c.texts[j]))
                 (keep_dup if same else band).append((i, j, s_))
@@ -3262,7 +3288,8 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
                 if len(dup_pairs) != len(keep_dup):
                     # Remember only groups that would still qualify on every other check.
                     blocked_by_validity = {p["id"] for p in _duplicates(docs, keep_dup)}
-            found = _consolidation_analyze(docs, dup_pairs, band, configured, _PREF_SIM, want)
+            found = _consolidation_analyze(docs, dup_pairs, band, configured, _PREF_SIM, want,
+                                           apart)
             live = {p["id"] for p in found}
             for p in found:
                 r = aux.upsert_proposal(p["id"], uid, p["kind"], p["member_ids"], p["fingerprint"],
@@ -3292,6 +3319,21 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
     return _tool_result("\n".join(lines), {"proposals": props, "created": created,
                                            "pending": len(props), "stale": stale,
                                            "message": lines[0]})
+
+
+def _merge_loses_value(p: dict, texts: dict, uid: str) -> bool:
+    """True when the memory a merge keeps leaves out a number or weekday that one it
+    replaces names. Preferences less alike than duplicates may have changed instead: there
+    the newest one still wins, as in the analysis."""
+    keep = p["action"]["keep"]
+    kept = _named_values(texts[keep])
+    lost = [mid for mid in p["action"]["supersede"]
+            if _loses_value(kept, _named_values(texts[mid]))]
+    if lost and p["kind"] == "merge_preferences":
+        c = _corpus(uid)
+        lost = [mid for mid in lost if not is_conflict_pair(texts[keep], texts[mid])
+                and float(c.emb[c.pos[keep]] @ c.emb[c.pos[mid]]) >= _DUP_THRESHOLD]
+    return bool(lost)
 
 
 def _snapshot(meta: dict, ids: list) -> dict:
@@ -3476,6 +3518,14 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                                                "or yes/no), so a merge would hide one; run "
                                                "propose_consolidation again for a "
                                                "resolve_conflict proposal; nothing was changed")
+            # a merge proposal made before a value that only one of them names kept both
+            if p["kind"] in ("merge_duplicates", "merge_preferences") and \
+                    _merge_loses_value(p, current, uid):
+                aux.set_proposal(proposal_id, status="stale",
+                                 decision_note=WITHDRAWN if p["kind"] in _HOLD_TOGETHER else None)
+                return res(False, "stale", "the memory to keep leaves out a number or day that "
+                                           "another one names, so a merge would lose it; "
+                                           "nothing was changed")
             if p["kind"] in _HOLD_TOGETHER:
                 now, keep = datetime.datetime.now().astimezone(), p["action"]["keep"]
                 holds = {mid: _holds(mid, meta, created, now) for mid in p["member_ids"]}

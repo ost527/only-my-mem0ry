@@ -27,8 +27,6 @@ import math
 from collections import Counter
 import os
 
-from mem0_retrieval import is_conflict_pair
-
 
 def _env_float(name: str, default: float) -> float:
     try:
@@ -194,11 +192,20 @@ def jaccard(a: set, b: set) -> float:
     return len(a & b) / len(a | b)
 
 
+def _said(d: dict) -> str:
+    """The text of a ranked memory without the period that ends it. Nothing else is left
+    out: letter case, spacing and marks can belong to a name or a value."""
+    text = d.get("text", "").strip()
+    return text[:-1] if text.endswith(".") and text[-2:-1].isalnum() else text
+
+
 def dedup(ranked: list, token_sets: dict, cos_fn=None, cos_min: float = 0.97,
-          jac_min: float = 0.9) -> tuple:
-    """Drop near-duplicates (keep the better-ranked one). `token_sets` maps idx
-    -> set of tokens; `cos_fn(i, j)` optionally gives the embedding cosine.
-    Returns (kept, dups) where dups maps kept idx -> [dropped idx]."""
+          jac_min: float = 0.9, about=None) -> tuple:
+    """Fold copies into the better-ranked one. `token_sets` maps idx -> set of
+    tokens; `cos_fn(i, j)` optionally gives the embedding cosine. Both only find
+    similar memories: one is dropped when it also has the same text and, if
+    `about(i)` tells what a memory applies to, applies to the same, so nothing it
+    says is lost. Returns (kept, dups) where dups maps kept idx -> [dropped idx]."""
     kept, dups = [], {}
     for c in ranked:
         i = c["idx"]
@@ -208,9 +215,10 @@ def dedup(ranked: list, token_sets: dict, cos_fn=None, cos_min: float = 0.97,
             a, b = token_sets.get(i, set()), token_sets.get(j, set())
             if jaccard(a, b) >= jac_min or (
                     cos_fn is not None and cos_fn(i, j) >= cos_min):
-                # Keep conflicting facts. The shared detector knows English negations;
-                # in Korean, a standalone 안 may be the only token that differs.
-                if is_conflict_pair(c.get("text", ""), k.get("text", "")) or (a ^ b) == {"안"}:
+                # "every Monday" and "every Tuesday", 켜져 and 꺼져, or a path in another letter
+                # case are this similar too, and the better-ranked one may be the outdated
+                # one: keep both.
+                if _said(c) != _said(k) or (about is not None and about(i) != about(j)):
                     continue
                 twin = j
                 break

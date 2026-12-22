@@ -14,11 +14,11 @@ class TestTokenize:
         assert tokenize("COUPANG_SEARCH_RESULT") == ["coupang", "search", "result"]
 
     def test_splits_ip_into_octets(self):
-        assert tokenize("168.107.21.193") == ["168", "107", "21", "193"]
+        assert tokenize("203.0.113.21") == ["203", "0", "113", "21"]
 
     def test_splits_path_on_punctuation(self):
-        assert tokenize("~/.ssh/oracle/oracle-32min.key") == [
-            "ssh", "oracle", "oracle", "32min", "key"]
+        assert tokenize("~/.ssh/oracle/oracle-demo.key") == [
+            "ssh", "oracle", "oracle", "demo", "key"]
 
     def test_keeps_non_ascii_runs_as_tokens(self):
         assert tokenize("쿠팡 가격") == ["쿠팡", "가격"]
@@ -34,11 +34,11 @@ class TestTokenize:
 class TestBM25:
     def test_exact_identifier_ranks_its_doc_first(self):
         corpus = _corpus(
-            ("a", "Oracle A1 worker SSH key is at ~/.ssh/oracle/oracle-32min.key"),
+            ("a", "Oracle A1 worker SSH key is at ~/.ssh/oracle/oracle-demo.key"),
             ("b", "mac-worker-1 uses the SSH key at ~/.ssh/id_access"),
             ("c", "The staging server is reachable at 10.0.0.42"),
         )
-        ranked = bm25_rank("oracle-32min.key", corpus, limit=5)
+        ranked = bm25_rank("oracle-demo.key", corpus, limit=5)
         assert ranked and ranked[0]["id"] == "a"
 
     def test_empty_query_returns_empty(self):

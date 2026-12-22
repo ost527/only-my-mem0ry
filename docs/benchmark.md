@@ -1,21 +1,20 @@
 # Benchmark: public `main` vs recall v2
 
 We compared `main` at measurement time (`b8463e2`) with recall v2 before the
-latency work (`a057eab`) and the v2 candidate this release ships. All three
+latency work (`a057eab`) and the v2 release candidate (`2803a33`). All three
 were measured on the same machine, Python environment, embedding model,
 synthetic store and workload. The three-way comparison is recorded in
-[`bench/results/public/`](../bench/results/public/). Running
-`bench/run_public_benchmark.sh` on this release tests the candidate with the
-glossary fix already in place. [Retrieval quality](#retrieval-quality) also
+[`bench/results/public/`](../bench/results/public/). The candidate already has
+the glossary fix in place; [Retrieval quality](#retrieval-quality) also
 links to the earlier development runs. No real memory, personal data or
 anything derived from a private store was used.
 
-Measured on 2026-12-21, before release. The candidate runs are labelled with the
-frozen measurement-lane revision `2803a33` in the raw result files; its `server/`
-tree is byte-identical to the one this release ships, which is why the
-reproduction below measures the release checkout itself. Text tools
-keep their previous answer format by default (see [Tokens](#tokens) and
-[Compatibility](#compatibility)).
+Measured on 2026-12-21, before release. **The candidate is not the released code,
+byte for byte:** its `server/` tree is the one in the first v0.10.0 commit
+(`69c177b`), and review fixes changed parts of it after that. The tables keep the
+numbers measured then; [Released code](#released-code) says what was measured
+again and what differs. Text tools keep their previous answer format by default
+(see [Tokens](#tokens) and [Compatibility](#compatibility)).
 
 ## Summary
 
@@ -46,7 +45,7 @@ server starts: 0.55 in both runs here, 0.64 in an earlier matrix on the same dat
 
 | | |
 |---|---|
-| Versions | `main` at measurement time = `b8463e2c27d8`; `a057eab427d7` = recall v2 as pushed, before the latency work; candidate = this release's server code, measured on the frozen lane revision `2803a33efe45` with an identical `server/` tree |
+| Versions | `main` at measurement time = `b8463e2c27d8`; `a057eab427d7` = recall v2 as pushed, before the latency work; candidate = the frozen revision `2803a33efe45`, whose `server/` tree is the one in the first v0.10.0 commit `69c177b76ebc` |
 | Machine | Apple M1 Max (8 performance + 2 efficiency cores), 64 GB, macOS 27.2, arm64 |
 | Software | Python 3.14.4, fastmcp 3.4.2, mcp 1.27.2, mem0ai 2.0.4, chromadb 1.5.9, sentence-transformers 5.5.1, transformers 5.10.2, torch 2.12.0, numpy 2.4.6 |
 | Embedder | `intfloat/multilingual-e5-small` @ `614241f622f5`, on MPS, identical for all versions |
@@ -266,6 +265,29 @@ The candidate adds one derived file, `<state>/cache/recall-index-v1.json` (mode
 0600, ignored by older versions), so rollback needs no data migration. Existing
 tool names and parameters are kept; `search_memories` gained `full_text`.
 
+## Released code
+
+Between the runs above and the release, review fixes changed how `server/` proposes
+and approves merges, applies corrections, starts up offline and folds copies in
+results. On 2026-12-23 we ran the candidate (`2803a33`) and the released code
+against each other: the same machine and questions, and a 2,314-memory store from
+the same generator. Python (3.13) and the libraries were not the versions in the
+table above, so these runs only compare the two with each other.
+
+- **Quality:** every number in both quality tables is the same, and the correct
+  memory has the same rank in every question. In 22 of the 369 small-set answers
+  other results differ: only exact copies are folded now, and the newest one is
+  shown, so memories that are merely similar take a line each and can push out the
+  last of ten.
+- **Tokens:** tool definitions and all `search_memories` answers behind the token
+  table are byte-identical. One row is lower: "everything sent" for
+  `recall_context` on holdout 3 is about one token less on average, because one of
+  the 28 answers no longer carries the id of a folded memory.
+- **Time:** no difference beyond run-to-run noise. In four alternating runs of each
+  version, the averages for start-up, search, recall and 4 clients + writer are
+  within 3 % of each other.
+- **Not run again:** `main`, `a057eab` and the upgrade with open sessions.
+
 ## Regressions and limitations
 
 - **Tool definitions** cost 1,159 o200k tokens more than `main`, because there
@@ -294,9 +316,10 @@ tool names and parameters are kept; `search_memories` gained `full_text`.
 bench/run_public_benchmark.sh /tmp/omm-public-benchmark
 ```
 
-Run it from a checkout of this release: the candidate defaults to `HEAD` (a
-different ref can be passed as the optional second argument). The script exports
-the three server versions with `git archive`, builds the
+Run it from a checkout of this release. The candidate defaults to `HEAD`, the
+released code; pass `69c177b` as the second argument to run the code the tables
+were measured on (`git fetch origin pull/1/head` if your clone does not have it).
+The script exports the three server versions with `git archive`, builds the
 synthetic store once (about 10 minutes), runs the matrix above one run at a time,
 and collects the exact MCP results for the token tables
 (`bench/public_report.py --gen-broad`, which includes the text-only opt-in). It

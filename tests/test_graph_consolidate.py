@@ -127,6 +127,33 @@ class TestConsolidate:
         from mem0_consolidate import disagreeing
         assert disagreeing(texts) and not disagreeing(texts[:2]) and not disagreeing(texts[1:])
 
+    def test_a_value_the_kept_one_leaves_out_would_be_lost(self):
+        from mem0_consolidate import loses_value, named_values
+
+        def lost(keep, other):
+            return loses_value(named_values(keep), named_values(other))
+        for named, left_out in (("세션은 30분 뒤에 만료된다", "세션은 얼마 뒤에 만료된다"),
+                                ("백업은 월요일마다 돈다", "백업은 매주 돈다"),
+                                ("백업은 월요일과 화요일에 돈다", "백업은 월요일에 돈다"),
+                                ("backups run on Mondays", "backups run every week"),
+                                ("the cache TTL is 30m", "the cache TTL is short")):
+            assert lost(left_out, named) and not lost(named, left_out), named
+        for a, b in (("세션은 30분 뒤에 만료된다", "세션은 30 분 뒤에 만료된다."),      # copies
+                     ("backups run on MONDAY", "backups run on monday"),
+                     ("세션은 금방 만료된다", "세션은 곧 만료된다"),                      # no value
+                     ("세션은 30분 뒤에 만료된다", "세션은 60분 뒤에 만료된다"),         # another one
+                     ("백업은 월요일마다 돈다", "백업은 화요일마다 돈다")):
+            assert not lost(a, b) and not lost(b, a), a
+
+    def test_a_third_preference_does_not_join_two_that_stay_apart(self):
+        # m1 names a value that m3, the newest, leaves out; m2 is like both of them
+        docs = [_doc(1, "사용자는 답변을 3줄 이내로 받는 것을 선호한다"),
+                _doc(2, "사용자는 장황한 설명을 싫어한다"), _doc(3, "사용자는 짧은 답변을 선호한다")]
+        links = [(0, 1, 0.88), (1, 2, 0.88)]
+        for apart, groups in (((), [["m1", "m2", "m3"]]), ({(0, 2)}, [["m2", "m3"]])):
+            out = analyze(docs, [], links, {}, kinds=["merge_preferences"], apart=apart)
+            assert [sorted(p["member_ids"]) for p in out] == groups
+
     def test_supersede_proposals_stay_within_one_scope(self):
         # the survivor keeps only its own tags: memories whose tags put them in
         # different scopes are never merged, resolved or folded into one
