@@ -88,7 +88,9 @@ same-machine measurements, not a guarantee.
   ~0.4 s on the first read after every write); visibility, tag keys and
   normalized texts are computed once per sidecar version.
 - **Cold start**: a fully cached embedder runs offline for this process
-  (`MEM0_AUTO_OFFLINE`, falls back online once if the cache does not load); no
+  (`MEM0_AUTO_OFFLINE`; a cached model that does not load stops the start with a
+  re-download command and never switches to online, while a store or history DB
+  that does not open keeps its own error); no
   FastMCP banner/PyPI check; derived tokens are kept in
   `<state>/cache/recall-index-v1.json` (0600, invalidated by text hash and
   tokenizer fingerprint; `MEM0_INDEX_CACHE=off`).
@@ -151,6 +153,20 @@ same-machine measurements, not a guarantee.
 - Approving a project-alias proposal re-checks its rename statements, like
   other proposals: if one was edited, deleted or is no longer active, the
   proposal goes stale and `projects.json` is not changed.
+- Near-identical memories that differ in a value (a number, day or yes/no,
+  e.g. 30 vs 60 minutes) are no longer proposed as duplicates, also when a
+  third copy links them into one group; they get a `resolve_conflict` proposal
+  that asks which one is right. Approving such a merge proposal made earlier
+  is refused as stale. The merge used to hide one of the values.
+- Conflict and repeated-preference proposals are made only when the memory that
+  would stay can take the place of the ones it replaces, now and later. Values
+  whose validity follows one another are a change over time, and a survivor
+  that starts later, ends first (a `working` memory ends with its TTL), has
+  expired or is no longer active would leave nothing shown in place of the
+  older fact. If that happens after the proposal was made, approving it
+  changes nothing and marks it stale; it is made again once that no longer
+  applies. A repeated preference that ends first is left out, and the others
+  are still proposed.
 
 ### Notes
 - **Client compatibility:** text tools keep the wrapped output schema older

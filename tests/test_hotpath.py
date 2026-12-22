@@ -255,11 +255,6 @@ def test_model_cached_requires_ref_config_weights_and_tokenizer(tmp_path):
 ])
 def test_offline_default_respects_operator_choice(tmp_path, monkeypatch, env, expect):
     import mem0_startup
-    try:
-        import huggingface_hub.constants as hfc
-        monkeypatch.setattr(hfc, "HF_HUB_OFFLINE", hfc.HF_HUB_OFFLINE)   # restored afterwards
-    except ImportError:                                                 # CI: stdlib only
-        pass
     for k in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "MEM0_AUTO_OFFLINE"):
         monkeypatch.delenv(k, raising=False)
     for k, v in env.items():
@@ -268,9 +263,30 @@ def test_offline_default_respects_operator_choice(tmp_path, monkeypatch, env, ex
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
     assert mem0_startup.offline_default(repo) == expect
     if expect == "auto":
-        assert os.environ["HF_HUB_OFFLINE"] == "1"
-        mem0_startup.back_online()
-        assert os.environ["HF_HUB_OFFLINE"] == "0"
+        assert os.environ["HF_HUB_OFFLINE"] == os.environ["TRANSFORMERS_OFFLINE"] == "1"
+        # models load from local files only at runtime (AGENTS.md): nothing in the
+        # process switches back online; a cache that does not load stops the start
+        assert not hasattr(mem0_startup, "back_online")
+
+
+def test_cache_repair_hint_is_a_separate_explicit_download(tmp_path, monkeypatch):
+    import ast
+    import shlex
+    import sys
+    import mem0_startup
+    cache = tmp_path / "hub cache's"        # the command must survive spaces and quotes
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    msg = mem0_startup.cache_repair_hint("org/model", OSError("config.json is not valid JSON"))
+    assert "org/model" in msg and str(cache) in msg and "config.json is not valid JSON" in msg
+    # one shell command that re-downloads into THIS process's cache (a shell may use another)
+    argv = shlex.split(next(ln for ln in msg.splitlines() if "snapshot_download" in ln))
+    assert argv[:2] == [sys.executable, "-c"] and len(argv) == 3
+    call = ast.parse(argv[2]).body[-1].value
+    assert call.func.id == "snapshot_download" and [a.value for a in call.args] == ["org/model"]
+    assert {k.arg: k.value.value for k in call.keywords} == {"cache_dir": str(cache),
+                                                              "force_download": True}
+    local = mem0_startup.cache_repair_hint(str(tmp_path), OSError("bad weights"))
+    assert "snapshot_download" not in local and str(tmp_path) in local and "bad weights" in local
 
 
 def test_offline_default_stays_online_when_not_cached(tmp_path, monkeypatch):
@@ -299,26 +315,116 @@ def test_budget_scope_both_bounds_the_structured_payload(srv):
     assert tiny["budget"].get("too_small") and tiny["omitted"]["count"] >= 1
 
 
-def test_damaged_cached_model_falls_back_to_online_once(tmp_path):
-    """A cache that looks complete but does not load must not be trusted blindly:
-    the server retries online once (here the Hub is unreachable, so start-up fails
-    loudly instead of serving without an embedder)."""
+def test_damaged_cached_model_stops_offline_with_repair_hint(tmp_path):
+    """A cache that looks complete but does not load must not be trusted blindly, nor
+    repaired at runtime (models load from local files only, AGENTS.md): start-up fails
+    loudly with the separate repair command instead of serving without an embedder,
+    and nothing is requested from the Hub (here a local endpoint counting connections)."""
+    import socket
     import subprocess
     import sys
+    import threading
     for mod in ("fastmcp", "mem0", "sentence_transformers"):
         pytest.importorskip(mod)
     repo = _fake_model(tmp_path / "hub", repo="org/damaged-model",
                        files=("config.json", "model.safetensors", "tokenizer.json", "modules.json"))
     server = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server",
                           "mem0_mcp_server.py")
+    hub, hits, done = socket.create_server(("127.0.0.1", 0)), [], threading.Event()
+    hub.settimeout(0.2)
+
+    def count_connections():
+        while not done.is_set():
+            try:
+                conn, _ = hub.accept()
+            except OSError:              # accept timeout: look at `done` again
+                continue
+            hits.append(1)
+            conn.close()
+    counter = threading.Thread(target=count_connections, daemon=True)
+    counter.start()
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("MEM0_", "HF_", "TRANSFORMERS_"))}
-    env.update({"HF_HUB_CACHE": str(tmp_path / "hub"), "HF_ENDPOINT": "http://127.0.0.1:9",
+    env.update({"HF_HUB_CACHE": str(tmp_path / "hub"),
+                "HF_ENDPOINT": "http://127.0.0.1:%d" % hub.getsockname()[1],
                 "MEM0_EMBEDDER_MODEL": repo, "MEM0_CHROMA_PATH": str(tmp_path / "chroma"),
                 "MEM0_DIR": str(tmp_path / "m0"), "MEM0_MCP_TRANSPORT": "http",
                 "MEM0_MCP_PORT": "9", "MEM0_IDLE_TIMEOUT": "0"})
     os.makedirs(env["MEM0_DIR"])
-    p = subprocess.run([sys.executable, server], env=env, capture_output=True, text=True,
-                       timeout=300)
+    try:
+        p = subprocess.run([sys.executable, server], env=env, capture_output=True, text=True,
+                           timeout=300)
+    finally:
+        done.set()
+        counter.join(5)
+        hub.close()
+    out = p.stderr + p.stdout
     assert p.returncode != 0
-    assert "retrying online" in (p.stderr + p.stdout)
+    assert not hits, f"{len(hits)} connection(s) to the Hub endpoint"
+    assert "does not load from local files" in out and "retrying online" not in out, out[-2000:]
+    assert (f'snapshot_download("{repo}", cache_dir="{tmp_path / "hub"}", force_download=True)'
+            in out)
+
+
+def test_only_a_model_that_does_not_load_gets_the_repair_hint():
+    from mem0_startup import embedder_failed
+
+    def failed(module, code):
+        with pytest.raises(Exception) as e:
+            exec(compile(code, module, "exec"), {"__name__": module})
+        return embedder_failed(e.value)
+    build = "def create():\n    raise {}('x')\ncreate()"
+    assert failed("mem0.embeddings.huggingface", build.format("OSError"))
+    # a damaged tokenizer that falls back to a missing package is still the model
+    assert failed("mem0.embeddings.huggingface", build.format("ImportError"))
+    # the library itself does not import; the vector store or the history DB does not open
+    assert not failed("mem0.embeddings.huggingface", "raise ImportError('x')")
+    assert not failed("mem0.vector_stores.chroma", build.format("OSError"))
+    assert not failed("mem0.memory.storage", build.format("ValueError"))
+
+
+@pytest.mark.parametrize("broken,error", [
+    ("vector_store", "file is not a database"),
+    ("history", "file is not a database"),
+    ("model_library", "no such backend"),
+])
+def test_other_startup_failures_keep_their_own_error(tmp_path, broken, error):
+    """Memory.from_config opens the vector store and the history DB too. When one of them
+    fails the model is fine: the start stops with that error, does not send the user to
+    download the model again and asks the Hub (here a local endpoint) for nothing."""
+    import socket
+    import subprocess
+    import sys
+    for mod in ("fastmcp", "mem0", "chromadb"):
+        pytest.importorskip(mod)
+    repo = _fake_model(tmp_path / "hub")
+    for d in ("chroma", "m0", "lib"):
+        (tmp_path / d).mkdir()
+    # stands in for the model library: loads without weights, or does not import
+    (tmp_path / "lib" / "sentence_transformers.py").write_text(
+        f"raise ImportError({error!r})\n" if broken == "model_library" else
+        "class SentenceTransformer:\n    def __init__(self, *a, **kw):\n        pass\n")
+    damaged = {"vector_store": tmp_path / "chroma" / "chroma.sqlite3",
+               "history": tmp_path / "mem0_history.db"}.get(broken)
+    if damaged:
+        damaged.write_bytes(b"x" * 4096)
+    server = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server",
+                          "mem0_mcp_server.py")
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("MEM0_", "HF_", "TRANSFORMERS_"))}
+    with socket.create_server(("127.0.0.1", 0)) as hub:
+        env.update({"HF_HUB_CACHE": str(tmp_path / "hub"),
+                    "HF_ENDPOINT": "http://127.0.0.1:%d" % hub.getsockname()[1],
+                    "PYTHONPATH": os.pathsep.join(filter(None, (str(tmp_path / "lib"),
+                                                                env.get("PYTHONPATH")))),
+                    "MEM0_EMBEDDER_MODEL": repo, "MEM0_CHROMA_PATH": str(tmp_path / "chroma"),
+                    "MEM0_DIR": str(tmp_path / "m0"), "MEM0_MCP_TRANSPORT": "http",
+                    "MEM0_MCP_PORT": "9", "MEM0_IDLE_TIMEOUT": "0"})
+        p = subprocess.run([sys.executable, server], env=env, capture_output=True, text=True,
+                           timeout=300)
+        hub.setblocking(False)
+        with pytest.raises(BlockingIOError):       # nobody has connected
+            hub.accept()
+    out = p.stderr + p.stdout
+    assert p.returncode != 0 and error in out, out[-2000:]
+    assert "snapshot_download" not in out and "retrying online" not in out, out[-2000:]

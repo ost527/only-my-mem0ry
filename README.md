@@ -63,7 +63,7 @@ separate from the performance measurements below.
 | Question | Answer |
 |---|---|
 | **What stays on this Mac?** | Memory text, embeddings, metadata, feedback/proposals/relations, aliases, history, and the core mirror under `~/.only-my-mem0ry` (vectors in `chroma/`), plus backend logs in `~/Library/Logs/only-my-mem0ry.log`. They are local files, not an encrypted vault; the backend listens on `127.0.0.1` by default. |
-| **What does this server send out?** | Within this server's code, memory text is not sent to a remote service. There is no second LLM and no server-side LLM API key. mem0 telemetry is off unless explicitly enabled. Remaining network use is installation/model downloads and Hugging Face metadata/download checks when a model is missing or an online retry is needed; FastMCP update checks are off by default. Memory contents are not part of those checks. `MEM0_AUTO_OFFLINE=1` uses Hugging Face offline mode when the embedder is fully cached; use `HF_HUB_OFFLINE=1` and review startup behavior for strict offline use. |
+| **What does this server send out?** | Within this server's code, memory text is not sent to a remote service. There is no second LLM and no server-side LLM API key. mem0 telemetry is off unless explicitly enabled. Remaining network use is installation/model downloads and Hugging Face metadata/download checks when a model is not cached yet; a cached model that does not load stops the start with a repair command instead of going online; FastMCP update checks are off by default. Memory contents are not part of those checks. `MEM0_AUTO_OFFLINE=1` uses Hugging Face offline mode when the embedder is fully cached; use `HF_HUB_OFFLINE=1` and review startup behavior for strict offline use. |
 | **What may the AI client send out?** | The client controls its prompt. A cloud-backed client may send any recalled memory it inserts into model context to its model provider — like the rest of your conversation. This server cannot audit or prevent that. |
 
 `127.0.0.1` binding limits network exposure, but it is not authentication: this
@@ -864,9 +864,10 @@ always want in context.
   exits, so this only persists if a backend is genuinely still running.)
 - **First write is slow / needs internet** → the embedder downloads once. After
   it is cached, embedding runs locally; when the cache is complete the server uses
-  Hugging Face offline mode by default, and FastMCP update checks are off. A failed
-  cache load can still trigger one online retry. Use `HF_HUB_OFFLINE=1` for strict
-  offline use after checking startup.
+  Hugging Face offline mode by default, and FastMCP update checks are off. If the
+  cached model does not load, the backend stops with the command that downloads it
+  again (run it separately) instead of going online. Use `HF_HUB_OFFLINE=1` for
+  strict offline use after checking startup.
 - **Search feels off on an older store** → stores created before the cosine
   upgrade use Chroma's default L2 distance; with the backend stopped, run
   `.venv/bin/python server/migrate_cosine.py` to switch to cosine (reuses

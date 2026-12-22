@@ -69,7 +69,7 @@ os.environ.setdefault("MEM0_TELEMETRY", "False")
 os.environ.setdefault("FASTMCP_CHECK_FOR_UPDATES", "off")
 # A cached embedder needs no Hub lookups: offline for this process unless the
 # operator chose otherwise (see mem0_startup). Must precede the ML imports.
-from mem0_startup import offline_default, back_online  # noqa: E402
+from mem0_startup import offline_default, embedder_failed, cache_repair_hint  # noqa: E402
 _OFFLINE_MODE = offline_default(os.environ.get("MEM0_EMBEDDER_MODEL",
                                                "intfloat/multilingual-e5-small"))
 
@@ -119,12 +119,15 @@ from mem0_lifecycle import (  # noqa: E402
     check_validity, query_window, interval, overlaps, iso as _iso_dt, parse_when,
 )
 from mem0_projects import Projects, scope_class, DEFAULT_SHARED_TAGS  # noqa: E402
-from mem0_aux import open_aux, FEEDBACK_SIGNALS, DUPLICATE_VALIDITY_MISMATCH  # noqa: E402
+from mem0_aux import (  # noqa: E402
+    open_aux, FEEDBACK_SIGNALS, DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN,
+)
 from mem0_graph import mention_keys, mention_surfaces, spread, hubs_of  # noqa: E402
 from mem0_rerank import Reranker  # noqa: E402
 from mem0_consolidate import (  # noqa: E402
     text_hash as _thash, analyze as _consolidation_analyze, proposal_id as _proposal_id,
-    expired_working as _expired_working, duplicates as _duplicates,
+    expired_working as _expired_working, duplicates as _duplicates, disagreeing as _disagreeing,
+    stands_in as _stands_in, HOLD_TOGETHER as _HOLD_TOGETHER,
 )
 import mem0_schemas as schemas  # noqa: E402
 
@@ -270,13 +273,13 @@ if __name__ == "__main__":
 try:
     m = Memory.from_config(config)
 except Exception as _e:
-    if _OFFLINE_MODE != "auto":
-        raise
-    # the cache looked complete but does not load (damaged / partial): go online once
-    logger.warning("cached embedder failed to load offline (%s); retrying online", _e)
-    back_online()
-    _OFFLINE_MODE = "online-fallback"
-    m = Memory.from_config(config)
+    # Models load from local files only at runtime (AGENTS.md): nothing here is retried
+    # against the Hub. A cached model that does not load (damaged / partial) stops the
+    # start with the repair step; from_config also opens the vector store and the
+    # history DB, and those keep their own error.
+    if _OFFLINE_MODE == "auto" and embedder_failed(_e):
+        raise RuntimeError(cache_repair_hint(config["embedder"]["config"]["model"], _e)) from _e
+    raise
 
 
 def _ensure_cosine_for_new_store() -> None:
@@ -3155,6 +3158,16 @@ def _duplicate_window(mid: str, meta: dict, created: dict) -> tuple:
     return (start if "valid_from" in why or "working-ttl" in why else None, end)
 
 
+def _holds(mid: str, meta: dict, created: dict, now) -> dict:
+    """What stands_in compares, read the same way at proposal and approval: the validity
+    window (a working memory's TTL is its end), and from when on current recall shows
+    the memory (`now` if it does already, None if it never will: expired or no
+    longer active)."""
+    start, end, _ = interval(mid, meta, created)
+    shown = status_of(meta.get("status", {}), mid) == "active" and (end is None or end > now)
+    return {"window": (start, end), "shown_from": max(start or now, now) if shown else None}
+
+
 def _consolidation_docs(uid: str, meta: dict, c: "_Corpus") -> list:
     now = datetime.datetime.now().astimezone()
     pinned = set(meta.get("pinned") or [])
@@ -3174,6 +3187,7 @@ def _consolidation_docs(uid: str, meta: dict, c: "_Corpus") -> list:
             "pinned": mid in pinned, "created": c.created.get(mid) or "",
             "updated": c.updated.get(mid) or "",
             "expired": end is not None and end <= now, "valid_to": _iso_dt(end),
+            **_holds(mid, meta, c.created, now),
         })
     return docs
 
@@ -3228,11 +3242,14 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
             c = _corpus(uid)
             dup_pairs, band = _similar_pairs(c, _CONFLICT_LOW, _DUP_THRESHOLD, _DUP_MAX_DOCS)
             # a merge proposal needs near-identical WORDING too: with e5, cosine alone
-            # cannot tell a duplicate from a same-topic memory (see CHANGELOG 0.9.0)
-            keep_dup = [(i, j, s_) for i, j, s_ in dup_pairs
-                        if recall.jaccard(c.tsets[i], c.tsets[j]) >= _CONSOLIDATE_JACCARD]
-            band += [(i, j, s_) for i, j, s_ in dup_pairs
-                     if recall.jaccard(c.tsets[i], c.tsets[j]) < _CONSOLIDATE_JACCARD]
+            # cannot tell a duplicate from a same-topic memory (see CHANGELOG 0.9.0).
+            # Near-identical wording with a different value (30 vs 60 minutes) is a
+            # possible contradiction, not a duplicate: the conflict analysis gets it.
+            keep_dup = []
+            for i, j, s_ in dup_pairs:
+                same = (recall.jaccard(c.tsets[i], c.tsets[j]) >= _CONSOLIDATE_JACCARD
+                        and not is_conflict_pair(c.texts[i], c.texts[j]))
+                (keep_dup if same else band).append((i, j, s_))
             dup_pairs = keep_dup
             configured = {p: set(s["aliases"]) for p, s in _projects.projects().items()}
             want = [k for k in re.split(r"[,\s]+", kinds.strip()) if k] if kinds else None
@@ -3257,7 +3274,8 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
                     continue
                 if want and p["kind"] not in want:
                     continue
-                reason = DUPLICATE_VALIDITY_MISMATCH if p["id"] in blocked_by_validity else None
+                reason = DUPLICATE_VALIDITY_MISMATCH if p["id"] in blocked_by_validity else (
+                    WITHDRAWN if p["kind"] in _HOLD_TOGETHER else None)
                 aux.set_proposal(p["id"], status="stale", decision_note=reason)
                 stale += 1
         pending = aux.list_proposals(uid, ("pending",), limit=max(1, int(limit or 20)))
@@ -3451,6 +3469,21 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                     aux.set_proposal(proposal_id, status="stale",
                                      decision_note=DUPLICATE_VALIDITY_MISMATCH)
                     return res(False, "stale", DUPLICATE_VALIDITY_MISMATCH + "; nothing was changed")
+                # a merge proposal made before differing values were kept apart
+                if _disagreeing(current[mid] for mid in p["member_ids"]):
+                    aux.set_proposal(proposal_id, status="stale")
+                    return res(False, "stale", "these memories disagree on a value (number, day "
+                                               "or yes/no), so a merge would hide one; run "
+                                               "propose_consolidation again for a "
+                                               "resolve_conflict proposal; nothing was changed")
+            if p["kind"] in _HOLD_TOGETHER:
+                now, keep = datetime.datetime.now().astimezone(), p["action"]["keep"]
+                holds = {mid: _holds(mid, meta, created, now) for mid in p["member_ids"]}
+                # only a member that recall still shows, or will show, can go missing
+                if not all(_stands_in(holds[keep], h) for h in holds.values() if h["shown_from"]):
+                    aux.set_proposal(proposal_id, status="stale", decision_note=APART_IN_TIME)
+                    return res(False, "stale", APART_IN_TIME + ", so approving would hide a fact "
+                                               "that still stands; nothing was changed")
             if p["kind"] == "retire_expired":
                 lapsed = [mid for mid in p["member_ids"] if not _still_expired_working(mid, meta)]
                 if lapsed:

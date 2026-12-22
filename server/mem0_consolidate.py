@@ -26,6 +26,9 @@ from mem0_text import norm_key
 
 KINDS = ("merge_duplicates", "resolve_conflict", "merge_preferences", "retire_expired",
          "reclassify_episodic", "project_alias", "correction", "retire_flagged")
+# Kinds that supersede a memory only while its survivor can stand in for it (see
+# stands_in). merge_duplicates has a stricter rule of its own: equal windows.
+HOLD_TOGETHER = ("resolve_conflict", "merge_preferences")
 
 
 def text_hash(text: str) -> str:
@@ -41,6 +44,11 @@ def proposal_id(kind: str, members) -> str:
 
 def _newest(docs: list) -> dict:
     return max(docs, key=lambda d: (d.get("updated") or d.get("created") or "", d["id"]))
+
+
+def _rank(d: dict) -> tuple:
+    """Sort key of the member a preference merge keeps: the pinned one, else the newest."""
+    return bool(d.get("pinned")), d.get("updated") or d.get("created") or "", d["id"]
 
 
 def _proposal(kind, docs, evidence, action, summary) -> dict:
@@ -70,6 +78,33 @@ def _same_scope(a: dict, b: dict) -> bool:
     return _scope(a) == _scope(b)
 
 
+def stands_in(keep: dict, other: dict) -> bool:
+    """True when `keep` can take the place of `other`. A supersede hides `other` from
+    current recall at once and for good, so `keep` must be shown from the same moment on
+    and at least as long: if it starts later, ends first, has expired or is no longer
+    active, a fact would be missing now or later. Values whose windows never overlap are
+    a change over time, not a contradiction. The server fills in `shown_from` (when
+    current recall starts to show the memory; None: never again) and `window` (start,
+    end; a working memory's TTL is its end); docs without them hold now and never end."""
+    windows = [d.get("window") or (None, None) for d in (keep, other)]
+    (_, end), (_, other_end) = windows
+    if keep.get("shown_from") != other.get("shown_from"):
+        return False
+    if keep.get("shown_from") and end is not None and (other_end is None or other_end > end):
+        return False
+    starts = [start for start, _ in windows if start is not None]
+    ends = [end for _, end in windows if end is not None]
+    return not (starts and ends) or max(starts) < min(ends)
+
+
+def disagreeing(texts) -> bool:
+    """True when two of `texts` disagree on a number, day, boolean or negation
+    (is_conflict_pair). Such memories are never merged as duplicates, even when a
+    third copy links them into one group: the merge would hide one of the values."""
+    texts = list(texts)
+    return any(is_conflict_pair(a, b) for n, a in enumerate(texts) for b in texts[n + 1:])
+
+
 def duplicates(docs: list, dup_pairs: list) -> list:
     """dup_pairs: [(i, j, cosine)] at/above the duplicate threshold."""
     sims = {}
@@ -82,6 +117,8 @@ def duplicates(docs: list, dup_pairs: list) -> list:
         pinned = [d for d in group if d.get("pinned")]
         if len(pinned) > 1:
             continue                       # two pinned twins: a human decision
+        if disagreeing(d["text"] for d in group):
+            continue                       # linked through a third copy: resolve_conflict asks
         keep = pinned[0] if pinned else _newest(group)
         others = [d for d in group if d["id"] != keep["id"]]
         pair_ev = [{"a": docs[i]["id"], "b": docs[j]["id"], "cosine": round(s, 3)}
@@ -103,7 +140,7 @@ def conflicts(docs: list, band_pairs: list) -> list:
                 not is_conflict_pair(a["text"], b["text"]):
             continue
         older, newer = sorted((a, b), key=lambda d: (d.get("created") or "", d["id"]))
-        if older.get("pinned"):
+        if older.get("pinned") or not stands_in(newer, older):
             continue
         out.append(_proposal(
             "resolve_conflict", [older, newer],
@@ -128,7 +165,7 @@ def preferences(docs: list, band_pairs: list, min_sim: float) -> list:
         if is_pref:
             pairs.append((i, j))
     out = []
-    for cl in cluster_by_pairs(pairs):
+    for cl in _groups(docs, pairs):
         group = [docs[i] for i in cl]
         if sum(1 for d in group if d.get("pinned")) > 1:
             continue
@@ -143,6 +180,31 @@ def preferences(docs: list, band_pairs: list, min_sim: float) -> list:
              "merged_text_allowed": True},
             f"{len(group)} statements of one preference; keep {keep['id'][:8]} (optionally "
             f"with merged_text), supersede the rest"))
+    return out
+
+
+def _groups(docs: list, pairs: list) -> list:
+    """The clusters of `pairs`, split where the survivor cannot stand in for a member: the
+    pinned or newest one takes the members it can, reaching further only through those;
+    then the next one left does the same. So a survivor that ends first does not cost
+    the others their proposal."""
+    links = {}
+    for i, j in pairs:
+        links.setdefault(i, []).append(j)
+        links.setdefault(j, []).append(i)
+    out = []
+    for cl in cluster_by_pairs(pairs):
+        left = set(cl)
+        for keep in sorted(cl, key=lambda i: _rank(docs[i]), reverse=True):
+            group, todo = [], [keep]
+            while todo:
+                i = todo.pop()
+                if i in left and stands_in(docs[keep], docs[i]):
+                    left.remove(i)
+                    group.append(i)
+                    todo += links[i]
+            if len(group) > 1:
+                out.append(sorted(group))
     return out
 
 

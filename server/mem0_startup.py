@@ -5,10 +5,14 @@ Face cache does not need the Hub at all, yet by default huggingface_hub still
 asks the network about the model on every start (~4-5 s here, and an outbound
 request per start). `offline_default()` turns on HF offline mode for THIS
 process only when the model is fully cached and the operator did not choose a
-mode; a first install (nothing cached) keeps the normal online download, and a
-damaged cache falls back to online in the caller.
+mode; a first install (nothing cached) keeps the normal online download. A
+cache that looks complete but does not load is never retried online (models load
+from local files only at runtime): the caller stops with `cache_repair_hint()`.
 """
+import json
 import os
+import shlex
+import sys
 
 WEIGHTS = ("model.safetensors", "pytorch_model.bin", "onnx/model.onnx")
 TOKENIZER = ("tokenizer.json", "sentencepiece.bpe.model", "vocab.txt", "tokenizer.model")
@@ -60,12 +64,33 @@ def offline_default(repo_id: str) -> str:
     return "auto"
 
 
-def back_online() -> None:
-    """Undo an automatic offline mode inside a running process (damaged cache)."""
-    os.environ["HF_HUB_OFFLINE"] = "0"
-    os.environ["TRANSFORMERS_OFFLINE"] = "0"
-    try:
-        import huggingface_hub.constants as hfc
-        hfc.HF_HUB_OFFLINE = False
-    except Exception:
-        pass
+def embedder_failed(error: BaseException) -> bool:
+    """True when `error` comes from building the embedding model, the one failure that
+    cache_repair_hint() can help with. Memory.from_config() also imports the model
+    library and opens the vector store and the history DB; those keep their own error."""
+    tb = error.__traceback__
+    while tb is not None:
+        frame = tb.tb_frame
+        if (frame.f_globals.get("__name__") or "").startswith("mem0.embeddings.") and \
+                frame.f_code.co_name != "<module>":        # "<module>": still importing it
+            return True
+        tb = tb.tb_next
+    return False
+
+
+def cache_repair_hint(repo_id: str, error: BaseException) -> str:
+    """Why the start stops when a cached model does not load offline, and the
+    separate, explicit step that repairs it (the server never downloads at runtime).
+    The command names this process's cache: a shell may be set up for another one."""
+    if os.path.isdir(os.path.expanduser(repo_id)):
+        return (f"the local embedding model directory {repo_id} does not load: {error}\n"
+                "Fix or replace that directory, then start the server again.")
+    cache = hf_cache_dir()
+    code = ("from huggingface_hub import snapshot_download; snapshot_download("
+            f"{json.dumps(repo_id)}, cache_dir={json.dumps(cache, ensure_ascii=False)}, "
+            "force_download=True)")
+    cmd = f"{shlex.quote(sys.executable)} -c {shlex.quote(code)}"
+    return (f"embedding model {repo_id} is in the Hugging Face cache ({cache}) but "
+            f"does not load from local files: {error}\nThe server does not download models "
+            "while it runs; re-download it once, with network access:\n  "
+            f"{cmd}\nthen start the server again.")

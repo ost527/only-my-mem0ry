@@ -113,6 +113,20 @@ class TestConsolidate:
         docs = [_doc(1, "a"), _doc(2, "a!", status="superseded")]
         assert duplicates(docs, [(0, 1, 0.99)]) == []
 
+    def test_values_that_disagree_are_never_merged(self):
+        # a merge never hides a differing value, even when a copy that names no
+        # number links 30 and 60 into one group; true copies still merge
+        texts = ["previews are deleted after 30 days", "previews are deleted after several days",
+                 "previews are deleted after 60 days"]
+        chain = [_doc(i, t) for i, t in enumerate(texts, 1)]
+        assert duplicates(chain, [(0, 1, 0.98), (1, 2, 0.98)]) == []
+        assert duplicates(chain, [(0, 1, 0.98)])
+        copies = [_doc(1, texts[0]), _doc(2, texts[0] + "."), _doc(3, texts[0] + "!")]
+        out = duplicates(copies, [(0, 1, 0.99), (1, 2, 0.99)])
+        assert len(out) == 1 and len(out[0]["member_ids"]) == 3
+        from mem0_consolidate import disagreeing
+        assert disagreeing(texts) and not disagreeing(texts[:2]) and not disagreeing(texts[1:])
+
     def test_supersede_proposals_stay_within_one_scope(self):
         # the survivor keeps only its own tags: memories whose tags put them in
         # different scopes are never merged, resolved or folded into one
@@ -134,6 +148,82 @@ class TestConsolidate:
         docs = [_doc(1, "the db listens on port 5432"), _doc(5, "the db listens on port 5433")]
         out = conflicts(docs, [(0, 1, 0.9)])
         assert out and out[0]["action"] == {"op": "supersede", "keep": "m5", "supersede": ["m1"]}
+
+    def test_only_memories_that_hold_together_supersede(self):
+        # a supersede hides its older members from current recall at once, so nothing is
+        # proposed when the survivor starts later, has expired, or simply comes next
+        import datetime as dt
+        now = dt.datetime(2026, 8, 1)
+        texts = {conflicts: ("the db listens on port 5432", "the db listens on port 5433"),
+                 preferences: ("the user prefers short answers", "the user wants short replies")}
+
+        def held(start=None, end=None):
+            day = [dt.datetime.fromisoformat(d) if d else None for d in (start, end)]
+            return {"window": tuple(day), "shown_from":
+                    max(day[0] or now, now) if not day[1] or day[1] > now else None}
+        cases = [
+            (held(), held(), True),
+            (held("2026-01-01"), held("2026-06-01"), True),                 # both hold today
+            (held("2027-01-01"), held("2027-01-01"), True),                 # and will together
+            (held("2026-01-01", "2026-06-01"), held("2026-05-01", "2026-07-01"), True),
+            (held("2026-01-01"), held("2027-01-01"), False),                # planned
+            (held("2027-01-01"), held("2026-01-01"), False),
+            (held("2026-01-01"), held("2026-05-01", "2026-07-01"), False),  # expired
+            (held("2026-01-01", "2026-06-01"), held("2026-06-01"), False),  # then ... now
+            (held("2027-01-01"), held("2027-06-01"), False),                # one after the other
+            (held("2026-01-01", "2026-05-01"), held("2026-05-01", "2026-07-01"), False),
+            (held("2027-01-01"), held("2026-01-01", "2026-07-01"), False),
+        ]
+        for a, b, together in cases:
+            for find, args in ((conflicts, ()), (preferences, (0.86,))):
+                docs = [_doc(1, texts[find][0], **a), _doc(2, texts[find][1], **b)]
+                assert bool(find(docs, [(0, 1, 0.9)], *args)) == together, (find.__name__, a, b)
+        # a third statement that does not hold yet leaves the two that do
+        docs = [_doc(i, "the user prefers short answers" + "." * i, **w)
+                for i, w in enumerate((held(), held(), held("2027-01-01")))]
+        out = preferences(docs, [(0, 1, 0.9), (0, 2, 0.9), (1, 2, 0.9)], 0.86)
+        assert [p["member_ids"] for p in out] == [["m0", "m1"]]
+
+    @staticmethod
+    def _until(end):
+        """A memory that current recall shows today; end: the year it ends, None: never."""
+        import datetime as dt
+        return {"window": (dt.datetime(2026, 1, 1), end and dt.datetime(end, 1, 1)),
+                "shown_from": dt.datetime(2026, 8, 1)}
+
+    def test_a_survivor_that_ends_first_is_not_proposed(self):
+        # both hold today, but once the survivor has ended the older one would be missing
+        for older, newer, asked in ((None, 2027, False), (2028, 2027, False),
+                                    (2027, 2027, True), (2027, 2028, True), (2027, None, True)):
+            for find, text, args in ((conflicts, "the db listens on port 543{}", ()),
+                                     (preferences, "the user prefers {} short answers", (0.86,))):
+                docs = [_doc(1, text.format(2), **self._until(older)),
+                        _doc(2, text.format(3), **self._until(newer))]
+                out = find(docs, [(0, 1, 0.9)], *args)
+                assert bool(out) == asked, (find.__name__, older, newer)
+        # what counts is the memory that stays, not the newest one: here the pinned one
+        for pinned, newer, asked in ((None, 2027, True), (2027, None, False)):
+            docs = [_doc(1, "the user prefers short answers", pinned=True, **self._until(pinned)),
+                    _doc(2, "the user wants short replies", **self._until(newer))]
+            out = preferences(docs, [(0, 1, 0.9)], 0.86)
+            assert [p["action"]["keep"] for p in out] == ["m1"] * asked, (pinned, newer)
+
+    def test_a_preference_that_ends_first_leaves_the_others_their_proposal(self):
+        def merged(ends, links=((0, 1), (0, 2), (1, 2)), pinned=None):
+            docs = [_doc(i, f"the user prefers short answers {i}", pinned=i == pinned,
+                         **self._until(end)) for i, end in enumerate(ends)]
+            out = preferences(docs, [(i, j, 0.9) for i, j in links], 0.86)
+            return {p["action"]["keep"]: p["action"]["supersede"] for p in out}
+        assert merged((None, None, None)) == {"m2": ["m0", "m1"]}
+        assert merged((None, 2027, None)) == {"m2": ["m0", "m1"]}
+        assert merged((None, None, 2027)) == {"m1": ["m0"]}                # the newest one ends
+        assert merged((None, None, 2027), pinned=2) == {"m1": ["m0"]}
+        assert merged((2027, None, None), pinned=0) == {"m2": ["m1"]}      # ... or the pinned one
+        # m2 takes both, though m1 alone could not have replaced m0
+        assert merged((None, 2027, None), ((0, 1), (1, 2))) == {"m2": ["m0", "m1"]}
+        # m3 can replace m0, but not m1, which is linked to it only through m0
+        assert merged((2027, None, None, 2028), ((0, 1), (0, 3), (1, 2))) == {
+            "m3": ["m0"], "m2": ["m1"]}
 
     def test_repeated_preferences(self):
         docs = [_doc(1, "사용자는 짧은 답변을 선호한다", type="preference"),

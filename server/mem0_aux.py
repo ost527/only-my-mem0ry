@@ -73,6 +73,12 @@ CREATE TABLE IF NOT EXISTS id_remap(
 FEEDBACK_SIGNALS = ("useful", "irrelevant", "wrong", "outdated", "correction")
 PROPOSAL_STATUSES = ("pending", "approved", "applied", "rejected", "reverted", "stale")
 DUPLICATE_VALIDITY_MISMATCH = "duplicate memories have different validity windows"
+APART_IN_TIME = ("these memories do not hold together (one starts later, or the one that would "
+                 "stay ends first, has expired or is no longer active)")
+WITHDRAWN = "the analysis no longer proposes this"
+# Notes on a stale proposal that nobody decided and whose reason can pass (validity is not
+# part of the id): it is asked again when the analysis finds it again.
+REOPENABLE = (DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN)
 
 
 class AuxUnavailable(RuntimeError):
@@ -217,10 +223,8 @@ class AuxStore:
             row = db.execute("SELECT status, decision_note FROM proposals WHERE id=?",
                              (pid,)).fetchone()
             if row:
-                # Validity is not in the id. Only reopen groups blocked by validity alone.
                 if row["status"] == "pending" or (
-                        kind == "merge_duplicates" and row["status"] == "stale"
-                        and row["decision_note"] == DUPLICATE_VALIDITY_MISMATCH):
+                        row["status"] == "stale" and row["decision_note"] in REOPENABLE):
                     db.execute("UPDATE proposals SET status='pending', decision_note=NULL, "
                                "evidence=?, action=?, summary=?, updated_at=? WHERE id=?",
                                (json.dumps(evidence, ensure_ascii=False),

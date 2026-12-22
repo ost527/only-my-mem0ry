@@ -88,6 +88,24 @@ class TestAuxProposals:
         assert aux.get_proposal("p1")["status"] == "rejected"
         assert aux.get_proposal("p1")["evidence"] == {"x": 2}
 
+    def test_a_proposal_blocked_by_validity_alone_reopens(self, tmp_path):
+        from mem0_aux import APART_IN_TIME, DUPLICATE_VALIDITY_MISMATCH
+        aux = AuxStore(str(tmp_path / "aux.db"))
+
+        def found_again(kind, status, note=None):
+            pid = f"{kind}-{status}-{bool(note)}"
+            args = (pid, "u", kind, ["a", "b"], "ha,hb", {}, {"op": "supersede"}, "s")
+            aux.upsert_proposal(*args)
+            aux.set_proposal(pid, status=status, decision_note=note)
+            aux.upsert_proposal(*args)
+            return aux.get_proposal(pid)["status"]
+        for kind, note in (("merge_duplicates", DUPLICATE_VALIDITY_MISMATCH),
+                           ("resolve_conflict", APART_IN_TIME),
+                           ("merge_preferences", APART_IN_TIME)):
+            assert found_again(kind, "stale", note) == "pending", kind
+            assert found_again(kind, "stale") == "stale", kind             # something else changed
+            assert found_again(kind, "rejected", note) == "rejected", kind      # a human decided
+
     def test_oplog_roundtrip(self, tmp_path):
         aux = AuxStore(str(tmp_path / "aux.db"))
         aux.add_oplog("p1", "apply", {"a": {"status": None}}, {"a": {"status": "superseded"}})

@@ -3,6 +3,7 @@
 test because projects.json is shared by the session."""
 import re
 import json
+import datetime
 
 import pytest
 
@@ -427,6 +428,74 @@ def test_duplicate_approval_rechecks_entire_group(srv, change):
     assert any(mid in srv.search_memories(text, user_id=uid, project="lumen") for mid in ids)
 
 
+_EXPIRY = ("The gateway login session for enterprise accounts expires after {} minutes of "
+           "inactivity and requires fresh authentication before accessing protected resources.")
+_PREVIEW = ("Preview deployments for pull requests are deleted automatically after {} days "
+            "without new commits.")
+
+
+@pytest.mark.parametrize("case,texts,merged,conflicts", [
+    # near-identical wording, different value: a contradiction to confirm, never a merge
+    ("pair", [_EXPIRY.format(30), _EXPIRY.format(60)], [], [{0, 1}]),
+    # two true copies and a differing value: only the copies merge
+    ("three", [_EXPIRY.format(30), _EXPIRY.format(30)[:-1], _EXPIRY.format(60)], [{0, 1}],
+     [{0, 2}, {1, 2}]),
+    # 30 and 60 linked through a copy that names no number: nothing is merged
+    ("chain", [_PREVIEW.format(n) for n in (30, "several", 60)], [], [{0, 2}]),
+    ("copies", [_EXPIRY.format(30), _EXPIRY.format(30)[:-1]], [{0, 1}], []),
+])
+def test_duplicates_never_merge_differing_values(srv, case, texts, merged, conflicts):
+    uid = "v2_dup_values_" + case
+    ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-exp")) for t in texts]
+    props = srv.propose_consolidation(user_id=uid).structured_content["proposals"]
+
+    def groups(kind):
+        return sorted(({ids.index(m) for m in p["member_ids"]} for p in props
+                       if p["kind"] == kind), key=sorted)
+    assert groups("merge_duplicates") == merged
+    assert groups("resolve_conflict") == conflicts
+    for p in props:
+        if p["kind"] == "merge_duplicates":
+            assert srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content["ok"]
+    st = srv._load_meta().get("status") or {}
+    values = {re.search(r"after (\S+)", t).group(1) for t in texts}
+    assert {re.search(r"after (\S+)", t).group(1) for t, mid in zip(texts, ids)
+            if st.get(mid, "active") == "active"} == values       # every value still stands
+    if case != "chain":       # (search folds the number-less copy's look-alikes on its own)
+        q = "gateway login session inactivity"
+        found = srv.search_memories(q, user_id=uid, project="lumen-exp")
+        recalled = set(_ids(srv.recall_context(q, user_id=uid, project="lumen-exp")))
+        for v in values:
+            same = {mid for t, mid in zip(texts, ids) if f"after {v} " in t}
+            assert any(mid in found for mid in same) and same & recalled, v
+
+
+@pytest.mark.parametrize("case", ["pair", "chain"])
+def test_pending_merge_of_differing_values_is_refused(srv, case):
+    # a merge_duplicates proposal made before differing values were kept apart (an
+    # earlier build) is refused on approval and changes nothing
+    uid = "v2_dup_values_pending_" + case
+    texts = ([_EXPIRY.format(30), _EXPIRY.format(60)] if case == "pair"
+             else [_PREVIEW.format(n) for n in (30, "several", 60)])
+    ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-exp")) for t in texts]
+    aux = srv._get_aux()
+    members = [(mid, srv._thash(srv._memory_text(mid))) for mid in ids]
+    pid = srv._proposal_id("merge_duplicates", members)
+    aux.upsert_proposal(pid, uid, "merge_duplicates", ids, ",".join(h for _, h in members),
+                        {"pairs": [], "reason": "near-identical text (cosine >= threshold)"},
+                        {"op": "supersede", "keep": ids[-1], "supersede": ids[:-1]},
+                        f"{len(ids)} near-duplicates")
+    before = srv._snapshot(srv._load_meta(), ids)
+    res = srv.review_consolidation(pid, "approve", user_id=uid).structured_content
+    assert not res["ok"] and res["status"] == "stale" and not res["changes"], res
+    assert "disagree on a value" in res["message"]
+    assert not aux.oplog(pid) and aux.get_proposal(pid)["status"] == "stale"
+    assert srv._snapshot(srv._load_meta(), ids) == before
+    kinds = {p["kind"] for p in srv.propose_consolidation(user_id=uid)
+             .structured_content["proposals"]}
+    assert kinds == {"resolve_conflict"}
+
+
 @pytest.mark.parametrize("kind,texts", [
     ("merge_duplicates", ["Deployments run on Friday" + suffix for suffix in ("", ".", "!")]),
     ("resolve_conflict", ["Cache TTL 30", "Cache TTL 60"]),
@@ -447,6 +516,213 @@ def test_supersede_approval_rechecks_all_scopes(srv, kind, texts):
     assert srv._get_aux().get_proposal(p["id"])["status"] == "stale"
     assert not srv._get_aux().oplog(p["id"])
     assert srv._snapshot(srv._load_meta(), ids) == before
+
+
+# Two statements that a supersede folds into one: near-identical wording, the same
+# subject in other words (cosine below the duplicate threshold), one preference twice.
+_STANDING = {
+    "same_wording": ("resolve_conflict", _EXPIRY.format(30), _EXPIRY.format(60)),
+    "same_subject": ("resolve_conflict", "Login session timeout 30 minutes on the gateway",
+                     "Night shift nurses keep the login session on the gateway 60 minutes"),
+    "preference": ("merge_preferences", "For the code editor the user prefers a light color theme",
+                   "User now wants a dark color scheme in the editor"),
+}
+
+
+def _standing(srv, uid, pair, older=(), newer=()):
+    return [_id(srv.add_memory(text, user_id=uid, tags="lumen-now", **dict(window)))
+            for text, window in zip(_STANDING[pair][1:], (older, newer))]
+
+
+def _proposed(srv, uid):
+    return srv.propose_consolidation(user_id=uid).structured_content["proposals"]
+
+
+@pytest.mark.parametrize("pair", _STANDING)
+def test_supersede_is_proposed_only_while_both_hold(srv, pair):
+    past = {"valid_from": "2000-01-01", "valid_to": "2001-01-01"}
+    cases = {                      # window of the older memory, of the newer one, asked?
+        "no_window": ({}, {}, True),
+        "newer_since_2000": ({}, {"valid_from": "2000-01-01"}, True),
+        "both_from_2099": ({"valid_from": "2099-01-01"}, {"valid_from": "2099-01-01"}, True),
+        "newer_planned": ({}, {"valid_from": "2099-01-01"}, False),
+        "newer_expired": ({}, past, False),
+        "older_until_newer": (past, {"valid_from": "2001-01-01"}, False),
+        "older_planned": ({"valid_from": "2099-01-01"}, {}, False),
+        "planned_in_turn": ({"valid_from": "2098-01-01"}, {"valid_from": "2099-01-01"}, False),
+    }
+    found = {}
+    for name, (older, newer, _) in cases.items():
+        uid = f"v2_hold_{pair}_{name}"
+        _standing(srv, uid, pair, older, newer)
+        found[name] = [p["kind"] for p in _proposed(srv, uid)]
+    assert found == {name: [_STANDING[pair][0]] * asked for name, (_, _, asked) in cases.items()}
+
+
+@pytest.mark.parametrize("change", ["planned", "expired", "retired"])
+@pytest.mark.parametrize("pair", _STANDING)
+def test_supersede_approval_refuses_a_survivor_that_does_not_hold(srv, pair, change):
+    # proposed while both held; applied now it would hide the older fact behind nothing
+    uid = f"v2_hold_{pair}_{change}"
+    older, newer = ids = _standing(srv, uid, pair)
+    p, = _proposed(srv, uid)
+    assert p["kind"] == _STANDING[pair][0] and p["action"]["keep"] == newer
+    if change == "planned":
+        srv.set_validity(newer, valid_from="2099-01-01")
+    elif change == "expired":
+        srv.set_validity(newer, valid_from="2000-01-01", valid_to="2001-01-01")
+    else:
+        srv.set_status(newer, "retired")
+    before = srv._snapshot(srv._load_meta(), ids)
+    res = srv.review_consolidation(p["id"], "approve", user_id=uid,
+                                   merged_text="Must not be written").structured_content
+    assert not res["ok"] and res["status"] == "stale" and not res["changes"], res
+    assert not srv._get_aux().oplog(p["id"])
+    assert srv._snapshot(srv._load_meta(), ids) == before
+    q = _STANDING[pair][1]
+    assert _ids(srv.recall_context(q, user_id=uid, project="lumen-now")) == [older]
+    assert older in srv.search_memories(q, user_id=uid, project="lumen-now")
+
+
+@pytest.mark.parametrize("pair", _STANDING)
+def test_supersede_is_proposed_again_once_both_hold(srv, pair):
+    uid = "v2_hold_again_" + pair
+    older, newer = _standing(srv, uid, pair)
+    first, = [p["id"] for p in _proposed(srv, uid)]
+    for refuse in (False, True):           # withdrawn by the analysis, or by a refused approval
+        srv.set_validity(newer, valid_from="2099-01-01")
+        if refuse:
+            assert not srv.review_consolidation(first, "approve",
+                                                user_id=uid).structured_content["ok"]
+        assert _proposed(srv, uid) == []
+        srv.set_validity(newer)
+        assert [p["id"] for p in _proposed(srv, uid)] == [first]
+    assert srv.review_consolidation(first, "approve", user_id=uid).structured_content["ok"]
+    assert _ids(srv.recall_context(_STANDING[pair][1], user_id=uid, project="lumen-now")) == [newer]
+
+
+def test_a_member_that_does_not_hold_does_not_block_the_others(srv):
+    uid = "v2_hold_three"
+    held = _standing(srv, uid, "preference")
+    third = _id(srv.add_memory("The user wants dark colors in the code editor", user_id=uid,
+                               tags="lumen-now", valid_from="2099-01-01"))
+    p, = _proposed(srv, uid)                         # planned: the two that hold are offered
+    assert p["kind"] == "merge_preferences" and set(p["member_ids"]) == set(held)
+    srv.set_validity(third)
+    p, = [p for p in _proposed(srv, uid) if p["kind"] == "merge_preferences"]
+    assert set(p["member_ids"]) == {*held, third} and p["action"]["keep"] == third
+    srv.set_status(held[0], "retired")               # gone meanwhile: nothing left to hide
+    assert srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content["ok"]
+    q = _STANDING["preference"][1]
+    assert _ids(srv.recall_context(q, user_id=uid, project="lumen-now")) == [third]
+
+
+@pytest.mark.parametrize("pair", _STANDING)
+def test_supersede_leaves_no_later_gap(srv, pair):
+    # both hold today; the older one must not be gone once the memory that stays has ended
+    end, later = {"valid_to": "2099-01-01"}, {"valid_to": "2099-06-01"}
+    working = {"layer": "working"}
+    cases = {                      # the older memory, the newer one, asked?
+        "newer_ends": ({}, end, False),
+        "newer_ends_first": (later, end, False),
+        "newer_working": ({}, working, False),
+        "newer_working_ends_first": (end, working, False),
+        "same_end": (end, end, True),
+        "newer_ends_last": (end, later, True),
+        "older_ends": (end, {}, True),
+        "older_working": (working, {}, True),
+        "both_working": (working, working, True),
+    }
+    in_30_days = str(datetime.date.today() + datetime.timedelta(days=30))
+    found, gaps = {}, {}
+    for name, (older, newer, _) in cases.items():
+        uid = f"v2_later_{pair}_{name}"
+        _standing(srv, uid, pair, older, newer)
+
+        def shown():
+            return {day: bool(_ids(srv.recall_context(_STANDING[pair][1], user_id=uid,
+                                                      project="lumen-now", as_of=day)))
+                    for day in ("", in_30_days, "2099-03-01", "2100-01-01")}      # "": now
+        before, props = shown(), _proposed(srv, uid)
+        found[name] = [p["kind"] for p in props]
+        for p in props:
+            res = srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content
+            assert res["ok"], res
+        gaps[name] = [day for day, had in shown().items() if before[day] and not had]
+    assert gaps == {name: [] for name in cases}
+    assert found == {name: [_STANDING[pair][0]] * asked for name, (_, _, asked) in cases.items()}
+
+
+@pytest.mark.parametrize("change", ["ends", "ends_first", "working"])
+@pytest.mark.parametrize("pair", _STANDING)
+def test_supersede_approval_refuses_a_survivor_that_ends_first(srv, pair, change):
+    uid = f"v2_ends_{pair}_{change}"
+    last = "2099-12-01" if change == "ends_first" else ""
+    older, newer = ids = _standing(srv, uid, pair,
+                                   {"valid_to": "2099-06-01"} if last else {}, {"valid_to": last})
+    first, = [p["id"] for p in _proposed(srv, uid)]
+
+    def ends_first(yes):
+        if change == "working":
+            srv.set_memory_layer(newer, "working" if yes else "")
+        else:
+            srv.set_validity(newer, valid_to="2099-01-01" if yes else last)
+
+    def review(decision, **kw):
+        return srv.review_consolidation(first, decision, user_id=uid, **kw).structured_content
+    for refuse in (True, False):           # by a refused approval, or withdrawn by the analysis
+        ends_first(True)
+        if refuse:
+            before = srv._snapshot(srv._load_meta(), ids)
+            res = review("approve", merged_text="Must not be written")
+            assert not res["ok"] and res["status"] == "stale" and not res["changes"], res
+            assert not srv._get_aux().oplog(first)
+            assert srv._snapshot(srv._load_meta(), ids) == before
+        assert _proposed(srv, uid) == []
+        ends_first(False)
+        assert [p["id"] for p in _proposed(srv, uid)] == [first]         # the same question
+    assert review("reject")["ok"]                                        # answered for good
+    ends_first(True)
+    assert _proposed(srv, uid) == []
+    ends_first(False)
+    assert _proposed(srv, uid) == []
+
+
+def test_a_pinned_preference_that_ends_first_is_not_kept(srv):
+    uid = "v2_ends_pinned"
+    pinned, newer = _standing(srv, uid, "preference")
+    srv.pin_memory(pinned)
+    try:
+        p, = _proposed(srv, uid)
+        assert p["action"]["keep"] == pinned
+        srv.set_validity(pinned, valid_to="2099-01-01")
+        res = srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content
+        assert not res["ok"] and res["status"] == "stale", res
+        assert _proposed(srv, uid) == []
+        srv.set_validity(newer, valid_to="2098-01-01")
+        assert [q["id"] for q in _proposed(srv, uid)] == [p["id"]]
+        assert srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content["ok"]
+        assert _ids(srv.recall_context(_STANDING["preference"][1], user_id=uid, project="lumen-now",
+                                       as_of="2098-06-01")) == [pinned]
+    finally:
+        srv.unpin_memory(pinned)
+
+
+def test_a_preference_that_ends_first_does_not_block_the_others(srv):
+    uid = "v2_ends_three"
+    two = _standing(srv, uid, "preference")
+    third = _id(srv.add_memory("The user wants dark colors in the code editor", user_id=uid,
+                               tags="lumen-now"))
+
+    def asked():
+        return [set(p["member_ids"]) for p in _proposed(srv, uid)
+                if p["kind"] == "merge_preferences"]
+    assert asked() == [{*two, third}]
+    for _ in range(2):                     # and again when the end comes back
+        srv.set_validity(third, valid_to="2099-01-01")
+        assert asked() == [set(two)]
+        srv.set_validity(third)
+        assert asked() == [{*two, third}]
 
 
 @pytest.mark.parametrize("change", ["extend", "semantic", "pinned", "unchanged"])
