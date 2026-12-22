@@ -105,6 +105,8 @@ memory_feedback(memory_id="…", signal="withdraw", feedback_id=12)       # 철�
 
 `correction`은 즉시 고치지 않습니다. "정정 사실을 추가하고 옛 기억을 supersede"하는
 **제안**만 만들고, `review_consolidation(proposal_id, "approve")`로 승인해야 적용됩니다.
+정정한 기억은 승인 시점의 명시적 계층과 유효기간을 이어받습니다.
+기간을 지정하지 않은 `working` 기억의 수명도 원래 저장 시점부터 계산합니다.
 `wrong`/`outdated`도 retire 제안을 함께 만듭니다. 기억 본문을 고치면(`update_memory`) 그 버전에
 붙었던 피드백은 더 이상 반영되지 않습니다.
 
@@ -159,7 +161,8 @@ explore_relations("only-my-mem0ry", depth=2)
 6. **선택형 reranker**: 상위 16개를 다시 점수화해 **순서만** 바꿉니다. 관련성 판정은 하지 않습니다.
    측정상 KO→EN과 긴 메모에서 절대 점수의 보정이 나빴기 때문입니다.
 7. **중복 제거**: 상위 40개에서 토큰 Jaccard ≥ 0.9이거나 임베딩 코사인 ≥ 0.97이면 하나만 남기고,
-   나머지는 `duplicates`에 기록합니다.
+   나머지는 `duplicates`에 기록합니다. 다만 숫자·요일·반의어·부정 표현으로 충돌 후보로
+   판정된 쌍과 토큰 집합의 차이가 한국어 부정어 ‘안’ 하나인 쌍은 각각 남깁니다.
 
 롤백 스위치 `MEM0_RECALL_PIPELINE=legacy`를 켜면 `search_memories`, 프롬프트, 리소스가
 **변경 전 코드 경로(`_semantic_search`) 그대로** 돕니다.

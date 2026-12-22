@@ -125,6 +125,23 @@ def test_search_memories_v2_keeps_text_format(srv):
     assert f"1. [id: {mid}] [error] nu-app crashes" in out and "#nu-app" in out
 
 
+def test_recall_keeps_conflicting_expirations(srv):
+    uid = "v2_conflicting_expirations"
+    text = ("The gateway login session for enterprise accounts expires after {} minutes of "
+            "inactivity and requires fresh authentication before accessing protected resources.")
+    ids = {_id(srv.add_memory(text.format(n), user_id=uid, valid_from="2020-01-01"))
+           for n in (30, 60)}
+    query = "gateway login session inactivity"
+    assert len(ids) == 2
+    for view in ({}, {"as_of": "2021-01-01"}):
+        found = srv.search_memories(query, user_id=uid, **view)
+        recalled = srv.recall_context(query, user_id=uid, **view)
+        assert all(f"[id: {mid}]" in found for mid in ids)
+        assert set(_ids(recalled)) == ids
+    active = srv.search_memories(query, user_id=uid, status="active")
+    assert all(f"[id: {mid}]" in active for mid in ids)
+
+
 def test_reranker_off_by_default_and_safe_fallback(srv, monkeypatch):
     from mem0_rerank import Reranker
     uid = "v2_rerank"
@@ -643,6 +660,57 @@ def test_correction_feedback_goes_through_a_proposal(srv):
     srv.review_consolidation(pid, "revert", user_id=uid)
     assert srv._load_meta()["status"].get(x) is None
     assert x in _ids(srv.recall_context("eta-svc cache TTL", project="eta-svc", user_id=uid))
+
+
+@pytest.mark.parametrize("case,fields,current", [
+    ("expired", {"valid_from": "2001-01-01", "valid_to": "2001-02-01", "layer": "working"}, False),
+    ("future", {"valid_from": "2099-01-01"}, False),
+    ("temporary", {"layer": "working"}, True),
+    ("default", {}, True),
+])
+def test_correction_preserves_lifecycle(srv, case, fields, current):
+    uid = "v2_correct_time_" + case
+    old = _id(srv.add_memory("Nimbus queue uses RabbitMQ", user_id=uid, **fields))
+    before = srv.interval(old, srv._load_meta(), srv._corpus(uid).created)
+    fb = srv.memory_feedback(old, "correction", correction="Nimbus queue uses Redis", user_id=uid)
+    pid = fb.structured_content["proposal_id"]
+    assert srv.review_consolidation(pid, "approve", user_id=uid).structured_content["ok"]
+    meta = srv._load_meta()
+    new = next(mid for mid, rel in meta["supersedes"].items() if old in rel["replaces"])
+    assert meta["status"][old] == "superseded" and new not in meta["status"]
+    assert meta["layers"].get(new) == meta["layers"].get(old)
+    if case == "temporary":  # a new storage timestamp must not restart the working TTL
+        assert srv.interval(new, meta, srv._corpus(uid).created)[:2] == before[:2]
+    else:
+        assert meta["validity"].get(new) == meta["validity"].get(old)
+    assert (new in _ids(srv.recall_context("Nimbus queue", user_id=uid))) == current
+    assert (new in srv.search_memories("Nimbus queue", user_id=uid)) == current
+
+
+def test_correction_lookup_failure_is_retryable(srv, monkeypatch):
+    uid = "v2_correct_retry"
+    old = _id(srv.add_memory("Nimbus queue uses RabbitMQ", user_id=uid, layer="working"))
+    fb = srv.memory_feedback(old, "correction", correction="Nimbus queue uses Redis", user_id=uid)
+    pid = fb.structured_content["proposal_id"]
+    get = srv.m.vector_store.get
+    reads = 0
+
+    def flaky_get(mid):
+        nonlocal reads
+        if mid == old:
+            reads += 1
+            if reads == 3:  # fingerprint and snapshot succeed, then the owner/TTL read fails
+                raise TimeoutError("private store detail")
+        return get(mid)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(srv.m.vector_store, "get", flaky_get)
+        res = srv.review_consolidation(pid, "approve", user_id=uid).structured_content
+    assert not res["ok"] and res["status"] == "pending" and not res["changes"]
+    assert "private store detail" not in res["message"]
+    assert not srv._get_aux().oplog(pid) and old not in srv._load_meta()["status"]
+    assert srv.review_consolidation(pid, "approve", user_id=uid).structured_content["ok"]
+    assert len(srv._get_all(uid)) == 2 and len(srv._get_aux().oplog(pid)) == 1
 
 
 def test_revised_correction_replaces_the_pending_proposal(srv):

@@ -3307,7 +3307,11 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str) -> tuple:
             changes.append(f"{mid} layer -> {act['layer']}")
     elif op == "add_correction":
         old = act["replace"]
-        owner, _ = _memory_owner(old)
+        try:
+            payload = getattr(m.vector_store.get(old), "payload", None) or {}
+        except Exception:
+            raise ValueError("could not read the original memory. Retry approval.") from None
+        owner = payload.get("user_id")
         added = _results(m.add(act["text"], user_id=owner or DEFAULT_USER, infer=False))
         new_id = added[0]["id"]
         _store_changed()
@@ -3315,6 +3319,14 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str) -> tuple:
             meta["tags"][new_id] = list(act["tags"])
         if act.get("mem_type"):
             meta["types"][new_id] = act["mem_type"]
+        # A correction changes the text, not the fact's lifetime. Use the settings at approval.
+        if old in meta["layers"]:
+            meta["layers"][new_id] = meta["layers"][old]
+        if meta["validity"].get(old):
+            meta["validity"][new_id] = dict(meta["validity"][old])
+        elif meta["layers"].get(old) == "working" and payload.get("created_at"):
+            # Keep the original TTL start instead of restarting the clock at correction.
+            meta["validity"][new_id] = {"from": payload["created_at"]}
         meta["provenance"][new_id] = {"origin": "explicit", "source": f"correction {p['id']}"}
         record_supersede(meta, new_id, [old], "explicit correction feedback")
         changes.append(f"added {new_id} (corrected fact), superseding {old}")

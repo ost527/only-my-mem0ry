@@ -78,6 +78,28 @@ class TestDedup:
         kept, dups = R.dedup(ranked, sets)
         assert [d["idx"] for d in kept] == [0, 2] and dups == {0: [1]}
 
+    def test_cosine_does_not_hide_conflicts_or_prevent_real_dedup(self):
+        texts = ["Session expires after 30 minutes", "Session expires after 60 minutes",
+                 "Session expires after 60 minutes."]
+        ranked = [{"idx": i, "text": t} for i, t in enumerate(texts)]
+        sets = {i: set(doc_tokens(t)) for i, t in enumerate(texts)}
+        kept, dups = R.dedup(ranked, sets, cos_fn=lambda a, b: 0.99)
+        assert [d["idx"] for d in kept] == [0, 1] and dups == {1: [2]}
+
+    def test_similar_wording_does_not_hide_negation(self):
+        text = "The gateway is allowed to forward customer requests to the billing service"
+        ranked = [{"idx": 0, "text": text}, {"idx": 1, "text": text.replace("is ", "is not ")}]
+        sets = {d["idx"]: set(doc_tokens(d["text"])) for d in ranked}
+        assert R.jaccard(sets[0], sets[1]) >= 0.9
+        assert R.dedup(ranked, sets) == (ranked, {})
+
+    def test_standalone_korean_negation_keeps_both_answers(self):
+        text = "회사 보안 정책에 따라 웹 포털 계정의 외부 네트워크 접근을 기본으로 허용합니다"
+        negative = text.replace("허용", "안 허용")
+        ranked = [{"idx": i, "text": t} for i, t in enumerate((text, negative, negative + "."))]
+        sets = {d["idx"]: set(doc_tokens(d["text"])) for d in ranked}
+        assert R.dedup(ranked, sets) == (ranked[:2], {1: [2]})
+
     def test_cosine_hook(self):
         ranked = [{"idx": 0}, {"idx": 1}]
         kept, _ = R.dedup(ranked, {0: {"a"}, 1: {"b"}}, cos_fn=lambda a, b: 0.99)
