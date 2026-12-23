@@ -7,7 +7,7 @@ measurements:
 
 | | measured on | code in the v0.10.0 column |
 |---|---|---|
-| **Answers and tokens:** which memory is found, what is shown, how many tokens it costs | 2026-12-24 | the released code (`git rev-parse HEAD:server` prints `edf779c398c0…`) |
+| **Answers and tokens:** which memory is found, what is shown, how many tokens it costs | 2026-12-24 | the released code (`git rev-parse HEAD:server` prints `15efd1a333c5…`) |
 | **Times:** latency, cold start, concurrency | 2026-12-21 | the release candidate `2803a33`. Its `server/` tree is the one in the first v0.10.0 commit (`69c177b`); review fixes changed parts of it later |
 
 The times were not measured again with the released code, so their columns say
@@ -43,7 +43,7 @@ used the updated glossary on the same questions.
 
 | | |
 |---|---|
-| Versions | `main` at measurement time = `b8463e2c27d8`; `a057eab427d7` = recall v2 as pushed, before the latency work; v0.10.0 = the released code, `server/` tree `edf779c398c0`; for the times, candidate = the frozen revision `2803a33efe45`, whose `server/` tree is the one in the first v0.10.0 commit `69c177b76ebc` |
+| Versions | `main` at measurement time = `b8463e2c27d8`; `a057eab427d7` = recall v2 as pushed, before the latency work; v0.10.0 = the released code, `server/` tree `15efd1a333c5`; for the times, candidate = the frozen revision `2803a33efe45`, whose `server/` tree is the one in the first v0.10.0 commit `69c177b76ebc` |
 | Machine | Apple M1 Max (8 performance + 2 efficiency cores), 64 GB, arm64; macOS 27.2.1 (times: 27.2) |
 | Software, answers and tokens | Python 3.13.3, fastmcp 3.4.16, mcp 1.30.0, mem0ai 2.0.4, chromadb 1.5.9, sentence-transformers 5.7.0, transformers 5.27.1, torch 2.16.0, numpy 2.5.5 |
 | Software, times | Python 3.14.4, fastmcp 3.4.2, mcp 1.27.2, mem0ai 2.0.4, chromadb 1.5.9, sentence-transformers 5.5.1, transformers 5.10.2, torch 2.12.0, numpy 2.4.6 |
