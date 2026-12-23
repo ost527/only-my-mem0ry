@@ -1,25 +1,25 @@
 {
  "label": "cand",
- "server_dir": "2803a33:server",
+ "server_dir": "server/ tree edf779c398c0",
  "env": {
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "machine": "arm64",
   "cpu": "Apple M1 Max",
   "ram_gb": 64.0,
-  "python": "3.14.4",
+  "python": "3.13.3",
   "packages": {
    "mem0ai": "2.0.4",
    "chromadb": "1.5.9",
-   "sentence-transformers": "5.5.1",
-   "fastmcp": "3.4.2",
-   "torch": "2.12.0",
-   "transformers": "5.10.2",
-   "numpy": "2.4.6"
+   "sentence-transformers": "5.7.0",
+   "fastmcp": "3.4.16",
+   "torch": "2.16.0",
+   "transformers": "5.27.1",
+   "numpy": "2.5.5"
   },
   "embedder": "intfloat/multilingual-e5-small",
   "embedder_device": "mps:0",
-  "other_backend_listening_on_8765": true,
-  "when": "2026-12-21T05:39:53+0900"
+  "other_backend_listening_on_8765": false,
+  "when": "2026-12-24T06:26:02+0900"
  },
  "config": {
   "budget": 1200,
@@ -35,7 +35,7 @@
   "corpus": 333,
   "queries": 23,
   "dataset": "holdout2",
-  "seed_seconds": 10.4
+  "seed_seconds": 8.6
  },
  "rows": [
   {
@@ -56,7 +56,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 328,
-   "tokens_est": 165,
+   "tokens_est": 162,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -67,15 +67,23 @@
    "mode": "search",
    "q": "sky-lantern 지도 렌더링은 뭘로 해?",
    "ko": true,
-   "ranked": [],
-   "first": null,
+   "ranked": [
+    "h2_sl_battery",
+    "h2_sl_map",
+    "h2_sl_rename"
+   ],
+   "first": 2,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "h2_sl_battery",
+    "h2_sl_map",
+    "h2_sl_rename"
+   ],
+   "chars": 538,
+   "tokens_est": 242,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -86,15 +94,23 @@
    "mode": "search",
    "q": "When does sky-lantern trigger return-to-home?",
    "ko": false,
-   "ranked": [],
+   "ranked": [
+    "ss_ban",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "ss_ban",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "chars": 732,
+   "tokens_est": 300,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -105,15 +121,23 @@
    "mode": "search",
    "q": "sky-lantern 펌웨어 버전",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "filler_095",
+    "filler_062",
+    "filler_140"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "filler_095",
+    "filler_062",
+    "filler_140"
+   ],
+   "chars": 932,
+   "tokens_est": 331,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -136,7 +160,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 176,
-   "tokens_est": 74,
+   "tokens_est": 73,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -148,16 +172,19 @@
    "q": "sky-lantern 추락 사고 원인이 뭐였지?",
    "ko": true,
    "ranked": [
-    "h2_sl_crash"
+    "h2_sl_crash",
+    "pref_reply_dup"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 176,
-   "tokens_est": 100,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 304,
+   "tokens_est": 173,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -180,7 +207,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 459,
-   "tokens_est": 203,
+   "tokens_est": 200,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -199,9 +226,9 @@
     "lb_new_limit",
     "filler_133",
     "filler_050",
+    "filler_097",
     "filler_085",
-    "pf_queue",
-    "filler_139"
+    "pf_queue"
    ],
    "first": 1,
    "all_rank": null,
@@ -211,8 +238,8 @@
    ],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 2055,
-   "tokens_est": 794,
+   "chars": 1702,
+   "tokens_est": 695,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -224,16 +251,21 @@
    "q": "parcel-hub 당일 출고 마감 시간",
    "ko": true,
    "ranked": [
-    "h2_ph_sla"
+    "h2_ph_sla",
+    "bp_schedule",
+    "pref_reply"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 177,
-   "tokens_est": 76,
+   "weak": [
+    "bp_schedule",
+    "pref_reply"
+   ],
+   "chars": 566,
+   "tokens_est": 249,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -255,7 +287,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 299,
-   "tokens_est": 148,
+   "tokens_est": 151,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -276,7 +308,7 @@
     "filler_098",
     "filler_250",
     "filler_124",
-    "filler_215"
+    "filler_230"
    ],
    "first": 1,
    "all_rank": null,
@@ -284,8 +316,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1272,
-   "tokens_est": 554,
+   "chars": 1280,
+   "tokens_est": 553,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -298,16 +330,19 @@
    "ko": true,
    "ranked": [
     "infra_staging",
-    "h2_runlog"
+    "h2_runlog",
+    "pref_reply_dup"
    ],
    "first": 2,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 324,
-   "tokens_est": 143,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 452,
+   "tokens_est": 222,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -319,16 +354,19 @@
    "q": "How should I phrase code review comments?",
    "ko": false,
    "ranked": [
-    "h2_pref_review"
+    "h2_pref_review",
+    "pref_commit"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 167,
-   "tokens_est": 76,
+   "weak": [
+    "pref_commit"
+   ],
+   "chars": 329,
+   "tokens_est": 138,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -340,16 +378,19 @@
    "q": "기능 브랜치는 어디서 따고 어떻게 머지해?",
    "ko": true,
    "ranked": [
-    "h2_pref_branch"
+    "h2_pref_branch",
+    "infra_db_pw"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 178,
-   "tokens_est": 76,
+   "weak": [
+    "infra_db_pw"
+   ],
+   "chars": 295,
+   "tokens_est": 143,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -360,15 +401,23 @@
    "mode": "search",
    "q": "What was sky-lantern called before?",
    "ko": false,
-   "ranked": [],
-   "first": null,
+   "ranked": [
+    "filler_055",
+    "h2_sl_rename",
+    "filler_152"
+   ],
+   "first": 2,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "filler_055",
+    "h2_sl_rename",
+    "filler_152"
+   ],
+   "chars": 782,
+   "tokens_est": 285,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -390,7 +439,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 294,
-   "tokens_est": 143,
+   "tokens_est": 146,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -402,16 +451,21 @@
    "q": "TimescaleDB 압축 주기",
    "ko": true,
    "ranked": [
-    "h2_sl_db"
+    "h2_sl_db",
+    "filler_249",
+    "filler_057"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 191,
-   "tokens_est": 71,
+   "weak": [
+    "filler_249",
+    "filler_057"
+   ],
+   "chars": 462,
+   "tokens_est": 207,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -422,15 +476,23 @@
    "mode": "search",
    "q": "sky-lantern 카메라 해상도는?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "chars": 593,
+   "tokens_est": 250,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -441,15 +503,23 @@
    "mode": "search",
    "q": "parcel-hub 환불 정책",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "filler_104",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "filler_104",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "chars": 565,
+   "tokens_est": 245,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -462,16 +532,19 @@
    "ko": false,
    "ranked": [
     "infra_db_pw",
-    "infra_nas"
+    "infra_nas",
+    "filler_013"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 263,
-   "tokens_est": 142,
+   "weak": [
+    "filler_013"
+   ],
+   "chars": 496,
+   "tokens_est": 241,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -483,16 +556,23 @@
    "q": "sky-lantern 보험사 이름",
    "ko": true,
    "ranked": [
-    "h2_sl_rename"
+    "h2_sl_rename",
+    "pref_reply",
+    "pref_reply_dup",
+    "h2_pref_branch"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 4,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 148,
-   "tokens_est": 77,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "h2_pref_branch"
+   ],
+   "chars": 545,
+   "tokens_est": 276,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -504,16 +584,21 @@
    "q": "parcel-hub 결제 수단은 뭐 지원해?",
    "ko": true,
    "ranked": [
-    "h2_runlog"
+    "h2_runlog",
+    "pref_reply",
+    "pref_reply_dup"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 202,
-   "tokens_est": 86,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "chars": 450,
+   "tokens_est": 228,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -526,16 +611,21 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "pref_code"
+    "pref_code",
+    "bp_image"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
-   "weak": [],
-   "chars": 304,
-   "tokens_est": 142,
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "pref_code",
+    "bp_image"
+   ],
+   "chars": 571,
+   "tokens_est": 245,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -561,7 +651,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 840,
-   "tokens_est": 403,
+   "tokens_est": 413,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -587,7 +677,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 838,
-   "tokens_est": 401,
+   "tokens_est": 411,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -613,7 +703,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 858,
-   "tokens_est": 401,
+   "tokens_est": 411,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -638,8 +728,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 831,
-   "tokens_est": 396,
+   "chars": 897,
+   "tokens_est": 427,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -661,7 +751,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 398,
-   "tokens_est": 171,
+   "tokens_est": 174,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -687,7 +777,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 839,
-   "tokens_est": 402,
+   "tokens_est": 412,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -755,8 +845,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 619,
-   "tokens_est": 263,
+   "chars": 685,
+   "tokens_est": 284,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -801,7 +891,7 @@
     "filler_098",
     "filler_250",
     "filler_124",
-    "filler_215"
+    "filler_230"
    ],
    "first": 1,
    "all_rank": null,
@@ -809,8 +899,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1272,
-   "tokens_est": 554,
+   "chars": 1280,
+   "tokens_est": 553,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -833,8 +923,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 617,
-   "tokens_est": 262,
+   "chars": 683,
+   "tokens_est": 283,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -846,16 +936,19 @@
    "q": "How should I phrase code review comments?",
    "ko": false,
    "ranked": [
-    "h2_pref_review"
+    "h2_pref_review",
+    "pref_commit"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 167,
-   "tokens_est": 76,
+   "weak": [
+    "pref_commit"
+   ],
+   "chars": 329,
+   "tokens_est": 138,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -867,16 +960,19 @@
    "q": "기능 브랜치는 어디서 따고 어떻게 머지해?",
    "ko": true,
    "ranked": [
-    "h2_pref_branch"
+    "h2_pref_branch",
+    "infra_db_pw"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 178,
-   "tokens_est": 76,
+   "weak": [
+    "infra_db_pw"
+   ],
+   "chars": 295,
+   "tokens_est": 143,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -901,8 +997,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 848,
-   "tokens_est": 396,
+   "chars": 914,
+   "tokens_est": 427,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -938,16 +1034,21 @@
    "q": "TimescaleDB 압축 주기",
    "ko": true,
    "ranked": [
-    "h2_sl_db"
+    "h2_sl_db",
+    "filler_249",
+    "filler_057"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 191,
-   "tokens_est": 71,
+   "weak": [
+    "filler_249",
+    "filler_057"
+   ],
+   "chars": 462,
+   "tokens_est": 207,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -973,7 +1074,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 834,
-   "tokens_est": 399,
+   "tokens_est": 409,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -996,8 +1097,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 613,
-   "tokens_est": 259,
+   "chars": 679,
+   "tokens_est": 280,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1010,16 +1111,19 @@
    "ko": false,
    "ranked": [
     "infra_db_pw",
-    "infra_nas"
+    "infra_nas",
+    "filler_013"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 263,
-   "tokens_est": 142,
+   "weak": [
+    "filler_013"
+   ],
+   "chars": 496,
+   "tokens_est": 241,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1045,7 +1149,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 831,
-   "tokens_est": 396,
+   "tokens_est": 406,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1082,16 +1186,21 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "pref_code"
+    "pref_code",
+    "bp_image"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
-   "weak": [],
-   "chars": 304,
-   "tokens_est": 142,
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "pref_code",
+    "bp_image"
+   ],
+   "chars": 571,
+   "tokens_est": 245,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1115,8 +1224,8 @@
     "vault_sync_owner"
    ],
    "chars": 443,
-   "tokens_est": 213,
-   "structured_chars": 955,
+   "tokens_est": 210,
+   "structured_chars": 1157,
    "tokens_measured": null
   },
   {
@@ -1126,16 +1235,24 @@
    "mode": "recall",
    "q": "sky-lantern 지도 렌더링은 뭘로 해?",
    "ko": true,
-   "ranked": [],
-   "first": null,
+   "ranked": [
+    "h2_sl_battery",
+    "h2_sl_map",
+    "h2_sl_rename"
+   ],
+   "first": 2,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 177,
-   "tokens_est": 61,
-   "structured_chars": 406,
+   "weak": [
+    "h2_sl_battery",
+    "h2_sl_map",
+    "h2_sl_rename"
+   ],
+   "chars": 639,
+   "tokens_est": 290,
+   "structured_chars": 1126,
    "tokens_measured": null
   },
   {
@@ -1145,16 +1262,24 @@
    "mode": "recall",
    "q": "When does sky-lantern trigger return-to-home?",
    "ko": false,
-   "ranked": [],
+   "ranked": [
+    "ss_ban",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 197,
-   "tokens_est": 61,
-   "structured_chars": 426,
+   "weak": [
+    "ss_ban",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "chars": 850,
+   "tokens_est": 331,
+   "structured_chars": 1373,
    "tokens_measured": null
   },
   {
@@ -1164,16 +1289,24 @@
    "mode": "recall",
    "q": "sky-lantern 펌웨어 버전",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "filler_095",
+    "filler_062",
+    "filler_140"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 170,
-   "tokens_est": 56,
-   "structured_chars": 399,
+   "weak": [
+    "filler_095",
+    "filler_062",
+    "filler_140"
+   ],
+   "chars": 1033,
+   "tokens_est": 379,
+   "structured_chars": 1482,
    "tokens_measured": null
   },
   {
@@ -1194,7 +1327,7 @@
    "weak": [],
    "chars": 279,
    "tokens_est": 120,
-   "structured_chars": 761,
+   "structured_chars": 875,
    "tokens_measured": null
   },
   {
@@ -1205,17 +1338,20 @@
    "q": "sky-lantern 추락 사고 원인이 뭐였지?",
    "ko": true,
    "ranked": [
-    "h2_sl_crash"
+    "h2_sl_crash",
+    "pref_reply_dup"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 265,
-   "tokens_est": 136,
-   "structured_chars": 682,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 406,
+   "tokens_est": 217,
+   "structured_chars": 1121,
    "tokens_measured": null
   },
   {
@@ -1237,8 +1373,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 559,
-   "tokens_est": 248,
-   "structured_chars": 1182,
+   "tokens_est": 245,
+   "structured_chars": 1386,
    "tokens_measured": null
   },
   {
@@ -1259,7 +1395,7 @@
    "weak": [],
    "chars": 243,
    "tokens_est": 92,
-   "structured_chars": 635,
+   "structured_chars": 836,
    "tokens_measured": null
   },
   {
@@ -1270,19 +1406,23 @@
    "q": "parcel-hub 당일 출고 마감 시간",
    "ko": true,
    "ranked": [
-    "h2_ph_sla"
+    "h2_ph_sla",
+    "bp_schedule",
+    "pref_reply"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
-    "h2_ph_sla"
+    "h2_ph_sla",
+    "bp_schedule",
+    "pref_reply"
    ],
-   "chars": 346,
-   "tokens_est": 128,
-   "structured_chars": 630,
+   "chars": 761,
+   "tokens_est": 317,
+   "structured_chars": 1190,
    "tokens_measured": null
   },
   {
@@ -1303,8 +1443,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 389,
-   "tokens_est": 185,
-   "structured_chars": 898,
+   "tokens_est": 188,
+   "structured_chars": 1009,
    "tokens_measured": null
   },
   {
@@ -1319,17 +1459,18 @@
     "h2_ph_label",
     "filler_254",
     "filler_002",
+    "filler_230",
     "nr_embed_bench"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 5,
+   "n": 6,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1563,
-   "tokens_est": 600,
-   "structured_chars": 2442,
+   "chars": 1717,
+   "tokens_est": 670,
+   "structured_chars": 2662,
    "tokens_measured": null
   },
   {
@@ -1341,19 +1482,21 @@
    "ko": true,
    "ranked": [
     "infra_staging",
-    "h2_runlog"
+    "h2_runlog",
+    "pref_reply_dup"
    ],
    "first": 2,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [
-    "h2_runlog"
+    "h2_runlog",
+    "pref_reply_dup"
    ],
-   "chars": 424,
-   "tokens_est": 184,
-   "structured_chars": 923,
+   "chars": 565,
+   "tokens_est": 271,
+   "structured_chars": 1294,
    "tokens_measured": null
   },
   {
@@ -1364,17 +1507,20 @@
    "q": "How should I phrase code review comments?",
    "ko": false,
    "ranked": [
-    "h2_pref_review"
+    "h2_pref_review",
+    "pref_commit"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 210,
-   "tokens_est": 95,
-   "structured_chars": 600,
+   "weak": [
+    "pref_commit"
+   ],
+   "chars": 386,
+   "tokens_est": 165,
+   "structured_chars": 871,
    "tokens_measured": null
   },
   {
@@ -1385,19 +1531,21 @@
    "q": "기능 브랜치는 어디서 따고 어떻게 머지해?",
    "ko": true,
    "ranked": [
-    "h2_pref_branch"
+    "h2_pref_branch",
+    "infra_db_pw"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
-    "h2_pref_branch"
+    "h2_pref_branch",
+    "infra_db_pw"
    ],
-   "chars": 337,
-   "tokens_est": 124,
-   "structured_chars": 632,
+   "chars": 467,
+   "tokens_est": 199,
+   "structured_chars": 857,
    "tokens_measured": null
   },
   {
@@ -1407,16 +1555,24 @@
    "mode": "recall",
    "q": "What was sky-lantern called before?",
    "ko": false,
-   "ranked": [],
-   "first": null,
+   "ranked": [
+    "filler_055",
+    "h2_sl_rename",
+    "filler_152"
+   ],
+   "first": 2,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 187,
-   "tokens_est": 56,
-   "structured_chars": 416,
+   "weak": [
+    "filler_055",
+    "h2_sl_rename",
+    "filler_152"
+   ],
+   "chars": 883,
+   "tokens_est": 333,
+   "structured_chars": 1325,
    "tokens_measured": null
   },
   {
@@ -1437,7 +1593,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 384,
-   "tokens_est": 180,
+   "tokens_est": 183,
    "structured_chars": 893,
    "tokens_measured": null
   },
@@ -1449,19 +1605,23 @@
    "q": "TimescaleDB 압축 주기",
    "ko": true,
    "ranked": [
-    "h2_sl_db"
+    "h2_sl_db",
+    "filler_249",
+    "filler_057"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
-    "h2_sl_db"
+    "h2_sl_db",
+    "filler_249",
+    "filler_057"
    ],
-   "chars": 339,
-   "tokens_est": 116,
-   "structured_chars": 622,
+   "chars": 636,
+   "tokens_est": 268,
+   "structured_chars": 1109,
    "tokens_measured": null
   },
   {
@@ -1471,16 +1631,24 @@
    "mode": "recall",
    "q": "sky-lantern 카메라 해상도는?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 173,
-   "tokens_est": 59,
-   "structured_chars": 402,
+   "weak": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "chars": 756,
+   "tokens_est": 310,
+   "structured_chars": 1265,
    "tokens_measured": null
   },
   {
@@ -1490,16 +1658,24 @@
    "mode": "recall",
    "q": "parcel-hub 환불 정책",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "filler_104",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 153,
-   "tokens_est": 47,
-   "structured_chars": 369,
+   "weak": [
+    "filler_104",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "chars": 651,
+   "tokens_est": 286,
+   "structured_chars": 1130,
    "tokens_measured": null
   },
   {
@@ -1511,19 +1687,23 @@
    "ko": false,
    "ranked": [
     "infra_db_pw",
-    "infra_nas"
+    "infra_nas",
+    "bp_image",
+    "filler_013"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 4,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [
-    "infra_nas"
+    "infra_nas",
+    "bp_image",
+    "filler_013"
    ],
-   "chars": 333,
-   "tokens_est": 173,
-   "structured_chars": 818,
+   "chars": 755,
+   "tokens_est": 354,
+   "structured_chars": 1450,
    "tokens_measured": null
   },
   {
@@ -1534,17 +1714,24 @@
    "q": "sky-lantern 보험사 이름",
    "ko": true,
    "ranked": [
-    "h2_sl_rename"
+    "h2_sl_rename",
+    "pref_reply",
+    "pref_reply_dup",
+    "h2_pref_branch"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 4,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 228,
-   "tokens_est": 110,
-   "structured_chars": 633,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "h2_pref_branch"
+   ],
+   "chars": 675,
+   "tokens_est": 336,
+   "structured_chars": 1507,
    "tokens_measured": null
   },
   {
@@ -1555,19 +1742,23 @@
    "q": "parcel-hub 결제 수단은 뭐 지원해?",
    "ko": true,
    "ranked": [
-    "h2_runlog"
+    "h2_runlog",
+    "pref_reply",
+    "pref_reply_dup"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
-    "h2_runlog"
+    "h2_runlog",
+    "pref_reply",
+    "pref_reply_dup"
    ],
-   "chars": 380,
-   "tokens_est": 141,
-   "structured_chars": 677,
+   "chars": 654,
+   "tokens_est": 299,
+   "structured_chars": 1141,
    "tokens_measured": null
   },
   {
@@ -1579,53 +1770,36 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "pref_code"
+    "pref_code",
+    "bp_image"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
+   "no_answer_flag": true,
    "weak": [
-    "pref_code"
+    "pref_reply",
+    "pref_code",
+    "bp_image"
    ],
-   "chars": 374,
-   "tokens_est": 173,
-   "structured_chars": 859,
+   "chars": 647,
+   "tokens_est": 282,
+   "structured_chars": 1130,
    "tokens_measured": null
   }
  ],
- "latency_ms": {
-  "search": {
-   "p50": 19.159416668117046,
-   "p95": 24.049125146120787,
-   "mean": 19.258152349325627,
-   "n": 23
-  },
-  "search_scoped": {
-   "p50": 18.601708114147186,
-   "p95": 21.233041770756245,
-   "mean": 18.439451009844955,
-   "n": 23
-  },
-  "recall": {
-   "p50": 17.721249721944332,
-   "p95": 21.002375055104494,
-   "mean": 17.744574250410434,
-   "n": 23
-  }
- },
  "summary": {
   "search": {
    "core": {
     "n": 16,
     "hit@1": 0.625,
-    "hit@3": 0.6875,
-    "MRR": 0.65625,
+    "hit@3": 0.8125,
+    "MRR": 0.71875,
     "invalid_rate": 0.0625,
     "all@3": 1.0,
     "all@5": 1.0,
-    "hit_only_weak": 0
+    "hit_only_weak": 2
    },
    "core_dev": {
     "n": 0,
@@ -1645,8 +1819,8 @@
     "alias": {
      "n": 2,
      "hit@1": 0.0,
-     "hit@3": 0.0,
-     "MRR": 0.0,
+     "hit@3": 0.5,
+     "MRR": 0.25,
      "invalid_rate": 0.0
     },
     "as_of": {
@@ -1703,16 +1877,16 @@
     "xling_ko2en": {
      "n": 4,
      "hit@1": 0.75,
-     "hit@3": 0.75,
-     "MRR": 0.75,
+     "hit@3": 1.0,
+     "MRR": 0.875,
      "invalid_rate": 0.0
     }
    },
    "no_answer": {
     "n": 6,
-    "shown_any": 0.6666666666666666,
-    "rejected_rate": 0.3333333333333333,
-    "mean_shown": 1.0,
+    "shown_any": 1.0,
+    "rejected_rate": 0.5,
+    "mean_shown": 3.1666666666666665,
     "invalid_rate": 0.0
    },
    "as_of": {
@@ -1721,11 +1895,11 @@
     "invalid_rate": 1.0
    },
    "size": {
-    "chars_p50": 178,
-    "chars_mean": 308.30434782608694,
-    "chars_max": 2055,
-    "ko_chars_mean": 195.75,
-    "tokens_est_mean": 135.04347826086956,
+    "chars_p50": 496,
+    "chars_mean": 571.7391304347826,
+    "chars_max": 1702,
+    "ko_chars_mean": 478.3125,
+    "tokens_est_mean": 250.2173913043478,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }
@@ -1825,8 +1999,8 @@
    "no_answer": {
     "n": 6,
     "shown_any": 1.0,
-    "rejected_rate": 0.0,
-    "mean_shown": 4.0,
+    "rejected_rate": 0.16666666666666666,
+    "mean_shown": 4.333333333333333,
     "invalid_rate": 0.0
    },
    "as_of": {
@@ -1835,11 +2009,11 @@
     "invalid_rate": 0.0
    },
    "size": {
-    "chars_p50": 621,
-    "chars_mean": 610.1304347826087,
-    "chars_max": 1272,
-    "ko_chars_mean": 626.8125,
-    "tokens_est_mean": 276.1304347826087,
+    "chars_p50": 679,
+    "chars_mean": 670.4782608695652,
+    "chars_max": 1280,
+    "ko_chars_mean": 684.25,
+    "tokens_est_mean": 304.5652173913044,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }
@@ -1848,12 +2022,12 @@
    "core": {
     "n": 16,
     "hit@1": 0.625,
-    "hit@3": 0.6875,
-    "MRR": 0.65625,
+    "hit@3": 0.8125,
+    "MRR": 0.71875,
     "invalid_rate": 0.0,
     "all@3": 1.0,
     "all@5": 1.0,
-    "hit_only_weak": 4
+    "hit_only_weak": 6
    },
    "core_dev": {
     "n": 0,
@@ -1873,8 +2047,8 @@
     "alias": {
      "n": 2,
      "hit@1": 0.0,
-     "hit@3": 0.0,
-     "MRR": 0.0,
+     "hit@3": 0.5,
+     "MRR": 0.25,
      "invalid_rate": 0.0
     },
     "as_of": {
@@ -1931,16 +2105,16 @@
     "xling_ko2en": {
      "n": 4,
      "hit@1": 0.75,
-     "hit@3": 0.75,
-     "MRR": 0.75,
+     "hit@3": 1.0,
+     "MRR": 0.875,
      "invalid_rate": 0.0
     }
    },
    "no_answer": {
     "n": 6,
-    "shown_any": 0.6666666666666666,
-    "rejected_rate": 0.5,
-    "mean_shown": 1.0,
+    "shown_any": 1.0,
+    "rejected_rate": 0.6666666666666666,
+    "mean_shown": 3.3333333333333335,
     "invalid_rate": 0.0
    },
    "as_of": {
@@ -1949,11 +2123,11 @@
     "invalid_rate": 0.0
    },
    "size": {
-    "chars_p50": 333,
-    "chars_mean": 354.4782608695652,
-    "chars_max": 1563,
-    "ko_chars_mean": 321.3125,
-    "tokens_est_mean": 146.0,
+    "chars_p50": 639,
+    "chars_mean": 642.5217391304348,
+    "chars_max": 1717,
+    "ko_chars_mean": 604.0625,
+    "tokens_est_mean": 275.8695652173913,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }

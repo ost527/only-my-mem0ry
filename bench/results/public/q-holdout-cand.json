@@ -1,25 +1,25 @@
 {
  "label": "cand",
- "server_dir": "2803a33:server",
+ "server_dir": "server/ tree edf779c398c0",
  "env": {
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "machine": "arm64",
   "cpu": "Apple M1 Max",
   "ram_gb": 64.0,
-  "python": "3.14.4",
+  "python": "3.13.3",
   "packages": {
    "mem0ai": "2.0.4",
    "chromadb": "1.5.9",
-   "sentence-transformers": "5.5.1",
-   "fastmcp": "3.4.2",
-   "torch": "2.12.0",
-   "transformers": "5.10.2",
-   "numpy": "2.4.6"
+   "sentence-transformers": "5.7.0",
+   "fastmcp": "3.4.16",
+   "torch": "2.16.0",
+   "transformers": "5.27.1",
+   "numpy": "2.5.5"
   },
   "embedder": "intfloat/multilingual-e5-small",
   "embedder_device": "mps:0",
-  "other_backend_listening_on_8765": true,
-  "when": "2026-12-21T05:38:51+0900"
+  "other_backend_listening_on_8765": false,
+  "when": "2026-12-24T06:25:36+0900"
  },
  "config": {
   "budget": 1200,
@@ -35,7 +35,7 @@
   "corpus": 338,
   "queries": 28,
   "dataset": "holdout",
-  "seed_seconds": 10.6
+  "seed_seconds": 8.9
  },
  "rows": [
   {
@@ -46,16 +46,21 @@
    "q": "trail-mapper 지오코딩은 뭘 써?",
    "ko": true,
    "ranked": [
-    "hx_tm_geocoder_new"
+    "hx_tm_geocoder_new",
+    "hx_tm_tiles",
+    "hx_kb_layout"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 215,
-   "tokens_est": 79,
+   "weak": [
+    "hx_tm_tiles",
+    "hx_kb_layout"
+   ],
+   "chars": 522,
+   "tokens_est": 213,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -78,7 +83,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 432,
-   "tokens_est": 242,
+   "tokens_est": 239,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -101,7 +106,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 508,
-   "tokens_est": 218,
+   "tokens_est": 214,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -113,16 +118,19 @@
    "q": "What is the maximum zoom level for trail-mapper?",
    "ko": false,
    "ranked": [
-    "hx_tm_zoom"
+    "hx_tm_zoom",
+    "hx_tm_geocoder_new"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 198,
-   "tokens_est": 93,
+   "weak": [
+    "hx_tm_geocoder_new"
+   ],
+   "chars": 384,
+   "tokens_est": 153,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -152,7 +160,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1234,
-   "tokens_est": 638,
+   "tokens_est": 643,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -173,7 +181,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 158,
-   "tokens_est": 63,
+   "tokens_est": 64,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -196,7 +204,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 453,
-   "tokens_est": 240,
+   "tokens_est": 241,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -208,16 +216,19 @@
    "q": "inkwell이 긴 스레드에서 죽은 이유",
    "ko": true,
    "ranked": [
-    "infra_staging"
+    "infra_staging",
+    "pref_reply_dup"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 167,
-   "tokens_est": 80,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 295,
+   "tokens_est": 156,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -240,7 +251,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 408,
-   "tokens_est": 174,
+   "tokens_est": 173,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -264,7 +275,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 592,
-   "tokens_est": 260,
+   "tokens_est": 276,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -294,7 +305,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1155,
-   "tokens_est": 635,
+   "tokens_est": 620,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -317,7 +328,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 462,
-   "tokens_est": 247,
+   "tokens_est": 248,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -342,7 +353,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1510,
-   "tokens_est": 570,
+   "tokens_est": 573,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -364,7 +375,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 308,
-   "tokens_est": 154,
+   "tokens_est": 151,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -386,7 +397,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 291,
-   "tokens_est": 150,
+   "tokens_est": 157,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -409,7 +420,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 410,
-   "tokens_est": 200,
+   "tokens_est": 195,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -420,15 +431,23 @@
    "mode": "search",
    "q": "What did we call inkwell before?",
    "ko": false,
-   "ranked": [],
+   "ranked": [
+    "filler_055",
+    "hx_ink_tone",
+    "filler_092"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "filler_055",
+    "hx_ink_tone",
+    "filler_092"
+   ],
+   "chars": 756,
+   "tokens_est": 273,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -478,7 +497,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 703,
-   "tokens_est": 311,
+   "tokens_est": 312,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -490,16 +509,23 @@
    "q": "한영 전환 키 뭐 쓰지?",
    "ko": true,
    "ranked": [
-    "hx_kb_layout"
+    "hx_kb_layout",
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 4,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 135,
-   "tokens_est": 68,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "chars": 524,
+   "tokens_est": 267,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -510,15 +536,23 @@
    "mode": "search",
    "q": "trail-mapper 결제 플랜 가격은?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "ss_selector",
+    "ss_ban",
+    "lb_new_limit"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "ss_selector",
+    "ss_ban",
+    "lb_new_limit"
+   ],
+   "chars": 826,
+   "tokens_est": 338,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -529,15 +563,21 @@
    "mode": "search",
    "q": "inkwell 모바일 앱 출시일은?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "filler_257",
+    "filler_113"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "filler_257",
+    "filler_113"
+   ],
+   "chars": 480,
+   "tokens_est": 176,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -561,7 +601,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 588,
-   "tokens_est": 245,
+   "tokens_est": 248,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -574,17 +614,21 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "hx_kb_layout",
-    "hx_pref_lang"
+    "hx_pref_lang",
+    "hx_kb_layout"
    ],
    "first": null,
    "all_rank": null,
    "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
-   "weak": [],
-   "chars": 384,
-   "tokens_est": 189,
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "chars": 519,
+   "tokens_est": 227,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -602,10 +646,10 @@
     "chroma_main_backup",
     "filler_027",
     "filler_228",
+    "filler_087",
+    "filler_183",
     "filler_090",
-    "filler_117",
-    "filler_175",
-    "filler_249"
+    "filler_117"
    ],
    "first": null,
    "all_rank": null,
@@ -613,8 +657,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1608,
-   "tokens_est": 751,
+   "chars": 1241,
+   "tokens_est": 665,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -625,15 +669,23 @@
    "mode": "search",
    "q": "inkwell 라이선스는 뭐야?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "pref_reply",
+    "hx_ink_model",
+    "hx_ink_tone"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "pref_reply",
+    "hx_ink_model",
+    "hx_ink_tone"
+   ],
+   "chars": 660,
+   "tokens_est": 275,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -645,18 +697,21 @@
    "q": "trail-mapper 지오코딩 엔진",
    "ko": true,
    "ranked": [
-    "hx_tm_geocoder_new"
+    "hx_tm_geocoder_new",
+    "hx_tm_zoom"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [
     "hx_tm_geocoder_new"
    ],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 212,
-   "tokens_est": 77,
+   "weak": [
+    "hx_tm_zoom"
+   ],
+   "chars": 356,
+   "tokens_est": 150,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -668,18 +723,21 @@
    "q": "trail-mapper API 포트",
    "ko": true,
    "ranked": [
-    "hx_new_port"
+    "hx_new_port",
+    "infra_db_pw"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [
     "hx_new_port"
    ],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 156,
-   "tokens_est": 64,
+   "weak": [
+    "infra_db_pw"
+   ],
+   "chars": 273,
+   "tokens_est": 131,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -705,7 +763,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 918,
-   "tokens_est": 413,
+   "tokens_est": 420,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -731,7 +789,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 923,
-   "tokens_est": 416,
+   "tokens_est": 423,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -757,7 +815,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 885,
-   "tokens_est": 395,
+   "tokens_est": 393,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -783,7 +841,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 943,
-   "tokens_est": 414,
+   "tokens_est": 421,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -805,7 +863,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 301,
-   "tokens_est": 139,
+   "tokens_est": 143,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -831,7 +889,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 916,
-   "tokens_est": 407,
+   "tokens_est": 414,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -857,7 +915,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 924,
-   "tokens_est": 417,
+   "tokens_est": 424,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -882,8 +940,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 885,
-   "tokens_est": 395,
+   "chars": 951,
+   "tokens_est": 414,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -906,7 +964,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 408,
-   "tokens_est": 174,
+   "tokens_est": 173,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -930,7 +988,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 592,
-   "tokens_est": 260,
+   "tokens_est": 276,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -952,7 +1010,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 304,
-   "tokens_est": 140,
+   "tokens_est": 144,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -978,7 +1036,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 933,
-   "tokens_est": 424,
+   "tokens_est": 431,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1003,7 +1061,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1510,
-   "tokens_est": 570,
+   "tokens_est": 573,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1029,7 +1087,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 877,
-   "tokens_est": 389,
+   "tokens_est": 387,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1055,7 +1113,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 885,
-   "tokens_est": 395,
+   "tokens_est": 393,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1081,7 +1139,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 880,
-   "tokens_est": 391,
+   "tokens_est": 389,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1106,8 +1164,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 895,
-   "tokens_est": 390,
+   "chars": 961,
+   "tokens_est": 409,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1133,7 +1191,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 935,
-   "tokens_est": 412,
+   "tokens_est": 419,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1160,7 +1218,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 703,
-   "tokens_est": 311,
+   "tokens_est": 312,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1172,16 +1230,23 @@
    "q": "한영 전환 키 뭐 쓰지?",
    "ko": true,
    "ranked": [
-    "hx_kb_layout"
+    "hx_kb_layout",
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 4,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 135,
-   "tokens_est": 68,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "chars": 524,
+   "tokens_est": 267,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1206,8 +1271,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 918,
-   "tokens_est": 413,
+   "chars": 1035,
+   "tokens_est": 456,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1232,8 +1297,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 882,
-   "tokens_est": 393,
+   "chars": 948,
+   "tokens_est": 412,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1257,7 +1322,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 588,
-   "tokens_est": 245,
+   "tokens_est": 248,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1270,17 +1335,21 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "hx_kb_layout",
-    "hx_pref_lang"
+    "hx_pref_lang",
+    "hx_kb_layout"
    ],
    "first": null,
    "all_rank": null,
    "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
-   "weak": [],
-   "chars": 384,
-   "tokens_est": 189,
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "chars": 519,
+   "tokens_est": 227,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1302,7 +1371,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 298,
-   "tokens_est": 136,
+   "tokens_est": 140,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1327,8 +1396,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 880,
-   "tokens_est": 392,
+   "chars": 946,
+   "tokens_est": 411,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1350,7 +1419,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 454,
-   "tokens_est": 187,
+   "tokens_est": 195,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1375,7 +1444,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 848,
-   "tokens_est": 386,
+   "tokens_est": 401,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1387,17 +1456,22 @@
    "q": "trail-mapper 지오코딩은 뭘 써?",
    "ko": true,
    "ranked": [
-    "hx_tm_geocoder_new"
+    "hx_tm_geocoder_new",
+    "hx_tm_tiles",
+    "hx_kb_layout"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 296,
-   "tokens_est": 111,
-   "structured_chars": 701,
+   "weak": [
+    "hx_tm_tiles",
+    "hx_kb_layout"
+   ],
+   "chars": 629,
+   "tokens_est": 261,
+   "structured_chars": 1223,
    "tokens_measured": null
   },
   {
@@ -1418,8 +1492,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 404,
-   "tokens_est": 212,
-   "structured_chars": 931,
+   "tokens_est": 211,
+   "structured_chars": 1085,
    "tokens_measured": null
   },
   {
@@ -1442,8 +1516,8 @@
     "hx_ink_model"
    ],
    "chars": 397,
-   "tokens_est": 185,
-   "structured_chars": 897,
+   "tokens_est": 182,
+   "structured_chars": 1013,
    "tokens_measured": null
   },
   {
@@ -1454,17 +1528,20 @@
    "q": "What is the maximum zoom level for trail-mapper?",
    "ko": false,
    "ranked": [
-    "hx_tm_zoom"
+    "hx_tm_zoom",
+    "hx_tm_geocoder_new"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 279,
-   "tokens_est": 125,
-   "structured_chars": 684,
+   "weak": [
+    "hx_tm_geocoder_new"
+   ],
+   "chars": 478,
+   "tokens_est": 193,
+   "structured_chars": 1056,
    "tokens_measured": null
   },
   {
@@ -1487,7 +1564,7 @@
    "weak": [],
    "chars": 458,
    "tokens_est": 247,
-   "structured_chars": 1077,
+   "structured_chars": 1286,
    "tokens_measured": null
   },
   {
@@ -1507,8 +1584,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 238,
-   "tokens_est": 95,
-   "structured_chars": 643,
+   "tokens_est": 96,
+   "structured_chars": 850,
    "tokens_measured": null
   },
   {
@@ -1530,8 +1607,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 569,
-   "tokens_est": 291,
-   "structured_chars": 1205,
+   "tokens_est": 292,
+   "structured_chars": 1405,
    "tokens_measured": null
   },
   {
@@ -1542,17 +1619,20 @@
    "q": "inkwell이 긴 스레드에서 죽은 이유",
    "ko": true,
    "ranked": [
-    "infra_staging"
+    "infra_staging",
+    "pref_reply_dup"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 242,
-   "tokens_est": 111,
-   "structured_chars": 647,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 383,
+   "tokens_est": 195,
+   "structured_chars": 883,
    "tokens_measured": null
   },
   {
@@ -1563,17 +1643,22 @@
    "q": "Ctrl+Option+I",
    "ko": false,
    "ranked": [
-    "hx_ink_hotkey"
+    "hx_ink_hotkey",
+    "filler_001",
+    "hx_kb_layout"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 192,
-   "tokens_est": 80,
-   "structured_chars": 582,
+   "weak": [
+    "filler_001",
+    "hx_kb_layout"
+   ],
+   "chars": 475,
+   "tokens_est": 215,
+   "structured_chars": 1055,
    "tokens_measured": null
   },
   {
@@ -1595,7 +1680,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 540,
-   "tokens_est": 226,
+   "tokens_est": 243,
    "structured_chars": 1150,
    "tokens_measured": null
   },
@@ -1619,8 +1704,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 627,
-   "tokens_est": 309,
-   "structured_chars": 1356,
+   "tokens_est": 311,
+   "structured_chars": 1568,
    "tokens_measured": null
   },
   {
@@ -1642,7 +1727,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 578,
-   "tokens_est": 298,
+   "tokens_est": 299,
    "structured_chars": 1214,
    "tokens_measured": null
   },
@@ -1666,7 +1751,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1487,
-   "tokens_est": 550,
+   "tokens_est": 551,
    "structured_chars": 2219,
    "tokens_measured": null
   },
@@ -1679,19 +1764,21 @@
    "ko": true,
    "ranked": [
     "hx_runlog",
-    "vault_sync_owner"
+    "vault_sync_owner",
+    "hx_kb_layout"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [
-    "vault_sync_owner"
+    "vault_sync_owner",
+    "hx_kb_layout"
    ],
-   "chars": 418,
-   "tokens_est": 200,
-   "structured_chars": 930,
+   "chars": 547,
+   "tokens_est": 264,
+   "structured_chars": 1154,
    "tokens_measured": null
   },
   {
@@ -1712,8 +1799,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 388,
-   "tokens_est": 192,
-   "structured_chars": 914,
+   "tokens_est": 199,
+   "structured_chars": 994,
    "tokens_measured": null
   },
   {
@@ -1735,8 +1822,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 511,
-   "tokens_est": 247,
-   "structured_chars": 1134,
+   "tokens_est": 242,
+   "structured_chars": 1249,
    "tokens_measured": null
   },
   {
@@ -1746,16 +1833,24 @@
    "mode": "recall",
    "q": "What did we call inkwell before?",
    "ko": false,
-   "ranked": [],
+   "ranked": [
+    "filler_055",
+    "hx_ink_tone",
+    "filler_092"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 179,
-   "tokens_est": 53,
-   "structured_chars": 408,
+   "weak": [
+    "filler_055",
+    "hx_ink_tone",
+    "filler_092"
+   ],
+   "chars": 852,
+   "tokens_est": 319,
+   "structured_chars": 1291,
    "tokens_measured": null
   },
   {
@@ -1778,8 +1873,8 @@
     "hx_tm_zoom"
    ],
    "chars": 470,
-   "tokens_est": 195,
-   "structured_chars": 970,
+   "tokens_est": 191,
+   "structured_chars": 1151,
    "tokens_measured": null
   },
   {
@@ -1805,7 +1900,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 824,
-   "tokens_est": 370,
+   "tokens_est": 371,
    "structured_chars": 1672,
    "tokens_measured": null
   },
@@ -1817,17 +1912,24 @@
    "q": "한영 전환 키 뭐 쓰지?",
    "ko": true,
    "ranked": [
-    "hx_kb_layout"
+    "hx_kb_layout",
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 4,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 178,
-   "tokens_est": 87,
-   "structured_chars": 568,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "chars": 607,
+   "tokens_est": 310,
+   "structured_chars": 1281,
    "tokens_measured": null
   },
   {
@@ -1837,16 +1939,24 @@
    "mode": "recall",
    "q": "trail-mapper 결제 플랜 가격은?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "ss_selector",
+    "ss_ban",
+    "lb_new_limit"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 176,
-   "tokens_est": 57,
-   "structured_chars": 405,
+   "weak": [
+    "ss_selector",
+    "ss_ban",
+    "lb_new_limit"
+   ],
+   "chars": 950,
+   "tokens_est": 378,
+   "structured_chars": 1440,
    "tokens_measured": null
   },
   {
@@ -1856,16 +1966,22 @@
    "mode": "recall",
    "q": "inkwell 모바일 앱 출시일은?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "filler_257",
+    "filler_113"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 166,
-   "tokens_est": 56,
-   "structured_chars": 395,
+   "weak": [
+    "filler_257",
+    "filler_113"
+   ],
+   "chars": 563,
+   "tokens_est": 214,
+   "structured_chars": 946,
    "tokens_measured": null
   },
   {
@@ -1888,7 +2004,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 687,
-   "tokens_est": 293,
+   "tokens_est": 296,
    "structured_chars": 1414,
    "tokens_measured": null
   },
@@ -1901,18 +2017,22 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "hx_kb_layout",
-    "hx_pref_lang"
+    "hx_pref_lang",
+    "hx_kb_layout"
    ],
    "first": null,
    "all_rank": null,
    "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
-   "weak": [],
-   "chars": 454,
-   "tokens_est": 224,
-   "structured_chars": 1062,
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "chars": 584,
+   "tokens_est": 261,
+   "structured_chars": 1057,
    "tokens_measured": null
   },
   {
@@ -1924,20 +2044,26 @@
    "ko": true,
    "ranked": [
     "infra_nas",
-    "chroma_main_backup"
+    "chroma_main_backup",
+    "filler_027",
+    "filler_228",
+    "filler_183"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 5,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
     "infra_nas",
-    "chroma_main_backup"
+    "chroma_main_backup",
+    "filler_027",
+    "filler_228",
+    "filler_183"
    ],
-   "chars": 451,
-   "tokens_est": 205,
-   "structured_chars": 831,
+   "chars": 1190,
+   "tokens_est": 530,
+   "structured_chars": 1828,
    "tokens_measured": null
   },
   {
@@ -1947,16 +2073,24 @@
    "mode": "recall",
    "q": "inkwell 라이선스는 뭐야?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "pref_reply",
+    "hx_ink_model",
+    "hx_ink_tone"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 164,
-   "tokens_est": 55,
-   "structured_chars": 393,
+   "weak": [
+    "pref_reply",
+    "hx_ink_model",
+    "hx_ink_tone"
+   ],
+   "chars": 756,
+   "tokens_est": 321,
+   "structured_chars": 1196,
    "tokens_measured": null
   },
   {
@@ -1967,17 +2101,20 @@
    "q": "trail-mapper 지오코딩 엔진",
    "ko": true,
    "ranked": [
-    "hx_tm_geocoder"
+    "hx_tm_geocoder",
+    "hx_kb_layout"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 312,
-   "tokens_est": 128,
-   "structured_chars": 794,
+   "weak": [
+    "hx_kb_layout"
+   ],
+   "chars": 449,
+   "tokens_est": 202,
+   "structured_chars": 1046,
    "tokens_measured": null
   },
   {
@@ -1988,40 +2125,23 @@
    "q": "trail-mapper API 포트",
    "ko": true,
    "ranked": [
-    "hx_old_port"
+    "hx_old_port",
+    "infra_db_pw"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 271,
-   "tokens_est": 116,
-   "structured_chars": 753,
+   "weak": [
+    "infra_db_pw"
+   ],
+   "chars": 409,
+   "tokens_est": 196,
+   "structured_chars": 1207,
    "tokens_measured": null
   }
  ],
- "latency_ms": {
-  "search": {
-   "p50": 18.592833541333675,
-   "p95": 23.144833277910948,
-   "mean": 18.93773804684835,
-   "n": 28
-  },
-  "search_scoped": {
-   "p50": 17.991625238209963,
-   "p95": 22.13308308273554,
-   "mean": 18.405665177851915,
-   "n": 28
-  },
-  "recall": {
-   "p50": 18.867603968828917,
-   "p95": 23.0811252258718,
-   "mean": 19.173626588391407,
-   "n": 28
-  }
- },
  "summary": {
   "search": {
    "core": {
@@ -2117,9 +2237,9 @@
    },
    "no_answer": {
     "n": 6,
-    "shown_any": 0.5,
-    "rejected_rate": 0.5,
-    "mean_shown": 2.8333333333333335,
+    "shown_any": 1.0,
+    "rejected_rate": 0.6666666666666666,
+    "mean_shown": 4.166666666666667,
     "invalid_rate": 0.0
    },
    "as_of": {
@@ -2128,11 +2248,11 @@
     "invalid_rate": 1.0
    },
    "size": {
-    "chars_p50": 396.0,
-    "chars_mean": 457.32142857142856,
-    "chars_max": 1608,
-    "ko_chars_mean": 429.94736842105266,
-    "tokens_est_mean": 213.35714285714286,
+    "chars_p50": 494.0,
+    "chars_mean": 589.7857142857143,
+    "chars_max": 1510,
+    "ko_chars_mean": 576.2631578947369,
+    "tokens_est_mean": 270.7142857142857,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }
@@ -2232,7 +2352,7 @@
    "no_answer": {
     "n": 6,
     "shown_any": 1.0,
-    "rejected_rate": 0.0,
+    "rejected_rate": 0.16666666666666666,
     "mean_shown": 4.5,
     "invalid_rate": 0.0
    },
@@ -2242,11 +2362,11 @@
     "invalid_rate": 0.0
    },
    "size": {
-    "chars_p50": 881.0,
-    "chars_mean": 750.1428571428571,
+    "chars_p50": 885.0,
+    "chars_mean": 782.4642857142857,
     "chars_max": 1510,
-    "ko_chars_mean": 711.2631578947369,
-    "tokens_est_mean": 330.75,
+    "ko_chars_mean": 755.421052631579,
+    "tokens_est_mean": 346.9642857142857,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }
@@ -2345,9 +2465,9 @@
    },
    "no_answer": {
     "n": 6,
-    "shown_any": 0.5,
-    "rejected_rate": 0.6666666666666666,
-    "mean_shown": 1.5,
+    "shown_any": 1.0,
+    "rejected_rate": 0.8333333333333334,
+    "mean_shown": 3.3333333333333335,
     "invalid_rate": 0.0
    },
    "as_of": {
@@ -2356,11 +2476,11 @@
     "invalid_rate": 0.0
    },
    "size": {
-    "chars_p50": 400.5,
-    "chars_mean": 427.0,
+    "chars_p50": 555.0,
+    "chars_mean": 608.9285714285714,
     "chars_max": 1487,
-    "ko_chars_mean": 371.57894736842104,
-    "tokens_est_mean": 189.92857142857142,
+    "ko_chars_mean": 578.8947368421053,
+    "tokens_est_mean": 271.07142857142856,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }

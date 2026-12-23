@@ -43,6 +43,7 @@ import recall_holdout3 as h3  # noqa: E402
 
 UID = "e2e_user"
 ID_RE = re.compile(r"\[(?:id|ID): ([0-9a-fA-F-]{36})\]")
+WEAK_RE = re.compile(r"\[id: ([0-9a-fA-F-]{36})\] \(weak match")     # did not clear the bar
 STORED_RE = re.compile(r"Stored \(id: ([0-9a-fA-F-]{36})\)")
 PY = sys.executable
 
@@ -275,7 +276,9 @@ async def _session(args, server_dir, env, man, out):
                 args_s["tags"] = q["project"]
             r, _ = await _call(c, "search_memories", args_s)
             keys_s = [id2key.get(i, "?") for i in ID_RE.findall(_text(r))]
-            row["search"] = {"keys": keys_s, **_payload_tokens(r)}
+            weak_s = len(WEAK_RE.findall(_text(r)))
+            row["search"] = {"keys": keys_s, "no_answer": weak_s == len(keys_s), "weak": weak_s,
+                             **_payload_tokens(r)}
             out["_texts"][f"search:{q['id']}"] = _text(r)
             for mode in ("recall", "search"):
                 if row[mode] is None:

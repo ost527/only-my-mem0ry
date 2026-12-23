@@ -6,6 +6,10 @@
                                            (for token counts; synthetic store only)
     public_report.py --count tiktoken OUT  measured tokens (o200k_base, cl100k_base)
     public_report.py --count xlmr OUT      measured tokens (the embedder's XLM-R tokenizer)
+
+OUT/h3-<version>.json and h3-<version>-2.json, when there are any, have holdout 3 rows
+measured apart from the times (--answers-only RUN DST makes one from a bench_e2e.py result);
+else the timed runs have them.
 """
 import json
 import os
@@ -45,6 +49,20 @@ def rng(xs, fmt="{:.0f}"):
     return lo if lo == hi else f"{lo}–{hi}"
 
 
+def answers_only(run, dst):
+    """The holdout 3 rows of a bench_e2e.py result, without its times."""
+    d = json.load(open(run))
+    with open(dst, "w", encoding="utf-8") as f:
+        json.dump({k: d[k] for k in ("label", "notes", "versions", "quality_rows")}, f,
+                  ensure_ascii=False, indent=1)
+
+
+def h3_rows(out, v, runs):
+    """The holdout 3 rows of every run."""
+    files = [f for f in (f"{out}/h3-{v}.json", f"{out}/h3-{v}-2.json") if os.path.exists(f)]
+    return [json.load(open(f))["quality_rows"] for f in files] or [r["quality_rows"] for r in runs]
+
+
 def h3(rows, mode, split):
     rs = [r for r in rows if r["split"] == split and r.get(mode) is not None]
     if not rs:
@@ -55,9 +73,9 @@ def h3(rows, mode, split):
     res = {"n": len(a), "hit@1": sum(f == 1 for f in first) / len(a),
            "hit@3": sum(bool(f) and f <= 3 for f in first) / len(a),
            "MRR": sum((1 / f) if f else 0 for f in first) / len(a),
-           "n_weak": len(n), "shown": sum(len(r[mode]["keys"]) for r in n) / len(n)}
-    if mode == "recall":
-        res["declined"] = sum(bool(r[mode].get("no_answer")) for r in n)
+           "n_weak": len(n), "shown": sum(len(r[mode]["keys"]) for r in n) / len(n),
+           # nothing shown, or only results marked as weak matches
+           "declined": sum(bool(r[mode].get("no_answer")) for r in n)}
     return res
 
 
@@ -118,21 +136,21 @@ def report(out):
     print("\n### Holdout 3 at scale (2,314 memories)\n")
     head(["tool · split", "metric"])
     res["holdout3"] = {}
+    rows = {v: h3_rows(out, v, e2e[v]) for v in VERS}
     for mode, tool in (("search", "search_memories"), ("recall", "recall_context")):
         for split in ("tune", "test"):
-            vals = {v: (h3(e2e[v][0]["quality_rows"], mode, split) if e2e[v] else None) for v in VERS}
-            res["holdout3"][f"{mode}:{split}"] = vals
-            ref = next(x for x in vals.values() if x)
+            vals = {v: [x for x in (h3(r, mode, split) for r in rows[v]) if x] for v in VERS}
+            res["holdout3"][f"{mode}:{split}"] = vals        # one entry per run
+            ref = next((x[0] for x in vals.values() if x), None)
+            if not ref:
+                continue
             print(f"| `{tool}` · {split} (n={ref['n']}) | hit@1 / hit@3 / MRR | " + " | ".join(
-                f"{x['hit@1']:.2f} / {x['hit@3']:.2f} / {x['MRR']:.2f}" if x else "n/a"
-                for x in vals.values()) + " |")
-            if mode == "recall":
-                print(f"| `{tool}` · {split} weak-only (n={ref['n_weak']}) | declined · shown per question | "
-                      + " | ".join(f"{x['declined']}/{x['n_weak']} · {x['shown']:.1f}" if x else "n/a"
-                                   for x in vals.values()) + " |")
-            else:
-                print(f"| `{tool}` · {split} weak-only (n={ref['n_weak']}) | results shown per question | "
-                      + " | ".join(f"{x['shown']:.1f}" if x else "n/a" for x in vals.values()) + " |")
+                " / ".join(rng([x[k] for x in xs], "{:.2f}") for k in ("hit@1", "hit@3", "MRR"))
+                if xs else "n/a" for xs in vals.values()) + " |")
+            print(f"| `{tool}` · {split} weak-only (n={ref['n_weak']}) | declined · shown per question | "
+                  + " | ".join(f"{rng([x['declined'] for x in xs])}/{ref['n_weak']} · "
+                               f"{rng([x['shown'] for x in xs], '{:.1f}')}" if xs else "n/a"
+                               for xs in vals.values()) + " |")
     print("\n### Small frozen sets (in-process)\n")
     head(["set · tool", "hit@1 / hit@3 / MRR · no-answer declined"])
     res["small"] = {}
@@ -308,5 +326,7 @@ if __name__ == "__main__":
         gen_broad_one(*a[1:4])
     elif a[0] == "--count":
         count(a[1], a[2])
+    elif a[0] == "--answers-only":
+        answers_only(a[1], a[2])
     else:
         report(a[0])

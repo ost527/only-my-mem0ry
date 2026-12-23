@@ -6,20 +6,20 @@
   "machine": "arm64",
   "cpu": "Apple M1 Max",
   "ram_gb": 64.0,
-  "python": "3.14.4",
+  "python": "3.13.3",
   "packages": {
    "mem0ai": "2.0.4",
    "chromadb": "1.5.9",
-   "sentence-transformers": "5.5.1",
-   "fastmcp": "3.4.2",
-   "torch": "2.12.0",
-   "transformers": "5.10.2",
-   "numpy": "2.4.6"
+   "sentence-transformers": "5.7.0",
+   "fastmcp": "3.4.16",
+   "torch": "2.16.0",
+   "transformers": "5.27.1",
+   "numpy": "2.5.5"
   },
   "embedder": "intfloat/multilingual-e5-small",
   "embedder_device": "mps:0",
-  "other_backend_listening_on_8765": true,
-  "when": "2026-12-21T05:39:32+0900"
+  "other_backend_listening_on_8765": false,
+  "when": "2026-12-24T01:14:04+0900"
  },
  "config": {
   "budget": 1200,
@@ -35,7 +35,7 @@
   "corpus": 333,
   "queries": 23,
   "dataset": "holdout2",
-  "seed_seconds": 10.2
+  "seed_seconds": 11.7
  },
  "rows": [
   {
@@ -56,7 +56,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 328,
-   "tokens_est": 167,
+   "tokens_est": 171,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -136,7 +136,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 176,
-   "tokens_est": 71,
+   "tokens_est": 73,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -180,7 +180,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 459,
-   "tokens_est": 194,
+   "tokens_est": 205,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -212,7 +212,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2055,
-   "tokens_est": 789,
+   "tokens_est": 782,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -233,7 +233,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 177,
-   "tokens_est": 74,
+   "tokens_est": 73,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -255,7 +255,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 299,
-   "tokens_est": 153,
+   "tokens_est": 150,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -285,7 +285,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1272,
-   "tokens_est": 554,
+   "tokens_est": 546,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -307,7 +307,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 324,
-   "tokens_est": 146,
+   "tokens_est": 147,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -328,7 +328,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 167,
-   "tokens_est": 79,
+   "tokens_est": 77,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -349,7 +349,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 178,
-   "tokens_est": 76,
+   "tokens_est": 80,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -390,7 +390,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 294,
-   "tokens_est": 148,
+   "tokens_est": 145,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -411,7 +411,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 191,
-   "tokens_est": 71,
+   "tokens_est": 72,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -471,7 +471,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 263,
-   "tokens_est": 141,
+   "tokens_est": 137,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -492,7 +492,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 148,
-   "tokens_est": 79,
+   "tokens_est": 76,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -513,7 +513,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 202,
-   "tokens_est": 88,
+   "tokens_est": 92,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -535,7 +535,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 304,
-   "tokens_est": 141,
+   "tokens_est": 138,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -561,7 +561,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 840,
-   "tokens_est": 412,
+   "tokens_est": 408,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -587,7 +587,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 838,
-   "tokens_est": 410,
+   "tokens_est": 406,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -613,7 +613,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 858,
-   "tokens_est": 410,
+   "tokens_est": 406,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -639,7 +639,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 831,
-   "tokens_est": 405,
+   "tokens_est": 401,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -661,7 +661,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 398,
-   "tokens_est": 171,
+   "tokens_est": 170,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -687,7 +687,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 839,
-   "tokens_est": 411,
+   "tokens_est": 407,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -711,7 +711,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 618,
-   "tokens_est": 257,
+   "tokens_est": 268,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -732,7 +732,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 198,
-   "tokens_est": 75,
+   "tokens_est": 72,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -756,7 +756,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 619,
-   "tokens_est": 258,
+   "tokens_est": 269,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -780,7 +780,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 630,
-   "tokens_est": 268,
+   "tokens_est": 279,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -810,7 +810,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1272,
-   "tokens_est": 554,
+   "tokens_est": 546,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -834,7 +834,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 617,
-   "tokens_est": 257,
+   "tokens_est": 268,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -855,7 +855,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 167,
-   "tokens_est": 79,
+   "tokens_est": 77,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -876,7 +876,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 178,
-   "tokens_est": 76,
+   "tokens_est": 80,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -902,7 +902,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 848,
-   "tokens_est": 405,
+   "tokens_est": 401,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -926,7 +926,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 625,
-   "tokens_est": 263,
+   "tokens_est": 274,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -947,7 +947,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 191,
-   "tokens_est": 71,
+   "tokens_est": 72,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -973,7 +973,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 834,
-   "tokens_est": 408,
+   "tokens_est": 404,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -997,7 +997,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 613,
-   "tokens_est": 254,
+   "tokens_est": 265,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1019,7 +1019,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 263,
-   "tokens_est": 141,
+   "tokens_est": 137,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1045,7 +1045,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 831,
-   "tokens_est": 405,
+   "tokens_est": 401,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1069,7 +1069,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 621,
-   "tokens_est": 260,
+   "tokens_est": 271,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1091,7 +1091,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 304,
-   "tokens_est": 141,
+   "tokens_est": 138,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1115,7 +1115,7 @@
     "vault_sync_owner"
    ],
    "chars": 443,
-   "tokens_est": 215,
+   "tokens_est": 219,
    "structured_chars": 955,
    "tokens_measured": null
   },
@@ -1193,7 +1193,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 279,
-   "tokens_est": 123,
+   "tokens_est": 119,
    "structured_chars": 761,
    "tokens_measured": null
   },
@@ -1237,7 +1237,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 559,
-   "tokens_est": 239,
+   "tokens_est": 250,
    "structured_chars": 1182,
    "tokens_measured": null
   },
@@ -1258,7 +1258,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 243,
-   "tokens_est": 94,
+   "tokens_est": 91,
    "structured_chars": 635,
    "tokens_measured": null
   },
@@ -1281,7 +1281,7 @@
     "h2_ph_sla"
    ],
    "chars": 346,
-   "tokens_est": 126,
+   "tokens_est": 125,
    "structured_chars": 630,
    "tokens_measured": null
   },
@@ -1303,7 +1303,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 389,
-   "tokens_est": 190,
+   "tokens_est": 187,
    "structured_chars": 898,
    "tokens_measured": null
   },
@@ -1328,7 +1328,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1563,
-   "tokens_est": 609,
+   "tokens_est": 601,
    "structured_chars": 2442,
    "tokens_measured": null
   },
@@ -1352,7 +1352,7 @@
     "h2_runlog"
    ],
    "chars": 424,
-   "tokens_est": 187,
+   "tokens_est": 188,
    "structured_chars": 923,
    "tokens_measured": null
   },
@@ -1373,7 +1373,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 210,
-   "tokens_est": 98,
+   "tokens_est": 96,
    "structured_chars": 600,
    "tokens_measured": null
   },
@@ -1396,7 +1396,7 @@
     "h2_pref_branch"
    ],
    "chars": 337,
-   "tokens_est": 124,
+   "tokens_est": 128,
    "structured_chars": 632,
    "tokens_measured": null
   },
@@ -1437,7 +1437,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 384,
-   "tokens_est": 185,
+   "tokens_est": 182,
    "structured_chars": 893,
    "tokens_measured": null
   },
@@ -1460,7 +1460,7 @@
     "h2_sl_db"
    ],
    "chars": 339,
-   "tokens_est": 116,
+   "tokens_est": 117,
    "structured_chars": 622,
    "tokens_measured": null
   },
@@ -1522,7 +1522,7 @@
     "infra_nas"
    ],
    "chars": 333,
-   "tokens_est": 172,
+   "tokens_est": 168,
    "structured_chars": 818,
    "tokens_measured": null
   },
@@ -1543,7 +1543,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 228,
-   "tokens_est": 112,
+   "tokens_est": 109,
    "structured_chars": 633,
    "tokens_measured": null
   },
@@ -1566,7 +1566,7 @@
     "h2_runlog"
    ],
    "chars": 380,
-   "tokens_est": 143,
+   "tokens_est": 147,
    "structured_chars": 677,
    "tokens_measured": null
   },
@@ -1590,31 +1590,11 @@
     "pref_code"
    ],
    "chars": 374,
-   "tokens_est": 172,
+   "tokens_est": 169,
    "structured_chars": 859,
    "tokens_measured": null
   }
  ],
- "latency_ms": {
-  "search": {
-   "p50": 19.390833098441362,
-   "p95": 22.6197917945683,
-   "mean": 19.41298735935403,
-   "n": 23
-  },
-  "search_scoped": {
-   "p50": 19.022209104150534,
-   "p95": 22.81220769509673,
-   "mean": 20.018498150064893,
-   "n": 23
-  },
-  "recall": {
-   "p50": 18.87987507507205,
-   "p95": 23.892291821539402,
-   "mean": 18.94276257118453,
-   "n": 23
-  }
- },
  "summary": {
   "search": {
    "core": {
@@ -1725,7 +1705,7 @@
     "chars_mean": 308.30434782608694,
     "chars_max": 2055,
     "ko_chars_mean": 195.75,
-    "tokens_est_mean": 135.2608695652174,
+    "tokens_est_mean": 134.95652173913044,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }
@@ -1839,7 +1819,7 @@
     "chars_mean": 610.1304347826087,
     "chars_max": 1272,
     "ko_chars_mean": 626.8125,
-    "tokens_est_mean": 277.8695652173913,
+    "tokens_est_mean": 279.1304347826087,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }
@@ -1953,7 +1933,7 @@
     "chars_mean": 354.4782608695652,
     "chars_max": 1563,
     "ko_chars_mean": 321.3125,
-    "tokens_est_mean": 147.17391304347825,
+    "tokens_est_mean": 146.7826086956522,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }

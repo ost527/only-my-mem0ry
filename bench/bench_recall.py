@@ -63,6 +63,8 @@ def project_config() -> dict:
     return {**ds.PROJECTS, **(_EXTRA[HOLDOUT].PROJECTS if HOLDOUT else {})}
 
 ID_RE = re.compile(r"\[id: ([0-9a-fA-F-]{36})\]")
+# search_memories marks in its text what did not clear the relevance bar
+WEAK_RE = re.compile(r"\[id: ([0-9a-fA-F-]{36})\] \(weak match")
 
 
 def _isolate(tmp: str, projects: bool, reranker: str) -> None:
@@ -268,6 +270,9 @@ def run(args) -> None:
 
 def _score(srv, mode, q, text, ranked, data, tok, id2key=None) -> dict:
     expect = set(q["expect"])
+    weak = ([it["id"] for it in data.get("items") or [] if it.get("match") == "weak"] if data
+            else WEAK_RE.findall(text))
+    weak = [(id2key or {}).get(i, "?") for i in weak]
     first = next((i for i, k in enumerate(ranked, 1) if k in expect), None)
     all_rank = None
     if q["need_all"]:
@@ -279,9 +284,9 @@ def _score(srv, mode, q, text, ranked, data, tok, id2key=None) -> dict:
         "ko": bool(re.search(r"[가-힣]", q["q"])), "ranked": ranked, "first": first,
         "all_rank": all_rank, "n": len(ranked),
         "invalid_shown": [k for k in ranked if k in set(q["invalid"])],
-        "no_answer_flag": bool(data.get("no_answer")) if data else (len(ranked) == 0),
-        "weak": [(id2key or {}).get(it["id"], "?") for it in (data or {}).get("items") or []
-                 if it.get("match") == "weak"],
+        # declined: nothing shown, or only results marked as weak matches
+        "no_answer_flag": bool(data.get("no_answer")) if data else not set(ranked) - set(weak),
+        "weak": weak,
         "chars": len(text), "tokens_est": _est_tokens(srv, text),
         "structured_chars": len(json.dumps(data, ensure_ascii=False)) if data else None,
         "tokens_measured": len(tok(text, add_special_tokens=False)["input_ids"]) if tok else None,

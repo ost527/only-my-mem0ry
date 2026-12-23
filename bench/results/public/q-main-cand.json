@@ -1,25 +1,25 @@
 {
  "label": "cand",
- "server_dir": "2803a33:server",
+ "server_dir": "server/ tree edf779c398c0",
  "env": {
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "machine": "arm64",
   "cpu": "Apple M1 Max",
   "ram_gb": 64.0,
-  "python": "3.14.4",
+  "python": "3.13.3",
   "packages": {
    "mem0ai": "2.0.4",
    "chromadb": "1.5.9",
-   "sentence-transformers": "5.5.1",
-   "fastmcp": "3.4.2",
-   "torch": "2.12.0",
-   "transformers": "5.10.2",
-   "numpy": "2.4.6"
+   "sentence-transformers": "5.7.0",
+   "fastmcp": "3.4.16",
+   "torch": "2.16.0",
+   "transformers": "5.27.1",
+   "numpy": "2.5.5"
   },
   "embedder": "intfloat/multilingual-e5-small",
   "embedder_device": "mps:0",
-  "other_backend_listening_on_8765": true,
-  "when": "2026-12-21T05:37:46+0900"
+  "other_backend_listening_on_8765": false,
+  "when": "2026-12-24T06:25:08+0900"
  },
  "config": {
   "budget": 1200,
@@ -35,7 +35,7 @@
   "corpus": 318,
   "queries": 72,
   "dataset": "main",
-  "seed_seconds": 9.9
+  "seed_seconds": 8.4
  },
  "rows": [
   {
@@ -58,7 +58,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1871,
-   "tokens_est": 653,
+   "tokens_est": 658,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -80,7 +80,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 417,
-   "tokens_est": 156,
+   "tokens_est": 160,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -101,7 +101,7 @@
     "filler_157",
     "filler_229",
     "filler_150",
-    "filler_013"
+    "filler_174"
    ],
    "first": 1,
    "all_rank": null,
@@ -109,8 +109,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 2828,
-   "tokens_est": 1069,
+   "chars": 2451,
+   "tokens_est": 969,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -131,7 +131,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 636,
-   "tokens_est": 189,
+   "tokens_est": 188,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -146,16 +146,18 @@
     "lb_schedule",
     "lb_broker",
     "lb_new_limit",
-    "filler_021"
+    "filler_021",
+    "filler_141",
+    "filler_165"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 4,
+   "n": 6,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 525,
-   "tokens_est": 266,
+   "chars": 762,
+   "tokens_est": 398,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -177,7 +179,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 343,
-   "tokens_est": 126,
+   "tokens_est": 133,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -201,7 +203,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 552,
-   "tokens_est": 258,
+   "tokens_est": 264,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -223,7 +225,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 333,
-   "tokens_est": 139,
+   "tokens_est": 135,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -237,7 +239,7 @@
    "ranked": [
     "infra_staging",
     "filler_075",
-    "filler_108",
+    "filler_012",
     "filler_098",
     "filler_246",
     "filler_072",
@@ -252,8 +254,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1148,
-   "tokens_est": 611,
+   "chars": 1159,
+   "tokens_est": 603,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -275,7 +277,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 427,
-   "tokens_est": 196,
+   "tokens_est": 189,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -299,7 +301,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1143,
-   "tokens_est": 470,
+   "tokens_est": 478,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -320,7 +322,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 202,
-   "tokens_est": 99,
+   "tokens_est": 97,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -344,7 +346,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 721,
-   "tokens_est": 291,
+   "tokens_est": 285,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -366,7 +368,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 778,
-   "tokens_est": 253,
+   "tokens_est": 254,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -388,7 +390,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 341,
-   "tokens_est": 145,
+   "tokens_est": 141,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -418,7 +420,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1965,
-   "tokens_est": 808,
+   "tokens_est": 815,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -458,16 +460,20 @@
     "pref_reply_dup",
     "bp_tone",
     "ss_lesson",
-    "filler_038"
+    "filler_127",
+    "filler_038",
+    "nr_bench_run2",
+    "filler_203",
+    "ss_ban"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 6,
+   "n": 10,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 875,
-   "tokens_est": 380,
+   "chars": 2009,
+   "tokens_est": 798,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -484,11 +490,11 @@
     "filler_100",
     "filler_151",
     "filler_018",
+    "filler_258",
     "filler_172",
     "filler_257",
-    "filler_114",
-    "hc_db",
-    "filler_120"
+    "filler_126",
+    "filler_114"
    ],
    "first": 1,
    "all_rank": null,
@@ -496,8 +502,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1245,
-   "tokens_est": 573,
+   "chars": 1193,
+   "tokens_est": 577,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -515,16 +521,17 @@
     "ss_ban",
     "lb_new_limit",
     "filler_207",
+    "filler_039",
     "filler_168"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 7,
+   "n": 8,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1417,
-   "tokens_est": 574,
+   "chars": 1586,
+   "tokens_est": 650,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -546,7 +553,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 663,
-   "tokens_est": 241,
+   "tokens_est": 243,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -568,7 +575,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 321,
-   "tokens_est": 149,
+   "tokens_est": 152,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -592,7 +599,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1008,
-   "tokens_est": 371,
+   "tokens_est": 376,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -613,7 +620,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 180,
-   "tokens_est": 68,
+   "tokens_est": 65,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -637,7 +644,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1891,
-   "tokens_est": 647,
+   "tokens_est": 652,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -660,7 +667,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 593,
-   "tokens_est": 257,
+   "tokens_est": 259,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -672,16 +679,19 @@
    "q": "pixel-forge 썸네일 크기랑 포맷",
    "ko": true,
    "ranked": [
-    "pf_resize"
+    "pf_resize",
+    "pf_queue"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 165,
-   "tokens_est": 70,
+   "weak": [
+    "pf_queue"
+   ],
+   "chars": 304,
+   "tokens_est": 131,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -706,7 +716,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1767,
-   "tokens_est": 687,
+   "tokens_est": 681,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -730,7 +740,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1632,
-   "tokens_est": 576,
+   "tokens_est": 584,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -762,7 +772,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2997,
-   "tokens_est": 1114,
+   "tokens_est": 1122,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -775,7 +785,7 @@
    "ko": true,
    "ranked": [
     "nn_embed",
-    "filler_045",
+    "filler_225",
     "filler_144",
     "filler_009",
     "nn_editor",
@@ -791,7 +801,7 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1252,
+   "chars": 1245,
    "tokens_est": 605,
    "structured_chars": null,
    "tokens_measured": null
@@ -809,11 +819,11 @@
     "nr_port",
     "filler_075",
     "filler_111",
+    "filler_159",
     "filler_026",
     "filler_098",
     "filler_033",
-    "filler_234",
-    "filler_108"
+    "filler_234"
    ],
    "first": 1,
    "all_rank": null,
@@ -823,8 +833,8 @@
    ],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1208,
-   "tokens_est": 604,
+   "chars": 1217,
+   "tokens_est": 595,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -848,7 +858,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 718,
-   "tokens_est": 351,
+   "tokens_est": 350,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -881,7 +891,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1181,
-   "tokens_est": 599,
+   "tokens_est": 594,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -925,7 +935,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 271,
-   "tokens_est": 151,
+   "tokens_est": 148,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -948,7 +958,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1482,
-   "tokens_est": 507,
+   "tokens_est": 513,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -972,7 +982,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1155,
-   "tokens_est": 470,
+   "tokens_est": 467,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -995,7 +1005,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1502,
-   "tokens_est": 507,
+   "tokens_est": 513,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1018,7 +1028,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1486,
-   "tokens_est": 510,
+   "tokens_est": 516,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1047,7 +1057,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2704,
-   "tokens_est": 1024,
+   "tokens_est": 1026,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1072,7 +1082,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1201,
-   "tokens_est": 543,
+   "tokens_est": 542,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1091,9 +1101,9 @@
     "filler_189",
     "filler_150",
     "filler_099",
+    "filler_174",
     "filler_047",
-    "filler_185",
-    "filler_206"
+    "filler_185"
    ],
    "first": 1,
    "all_rank": null,
@@ -1101,8 +1111,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 2058,
-   "tokens_est": 915,
+   "chars": 2024,
+   "tokens_est": 935,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1124,7 +1134,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 766,
-   "tokens_est": 258,
+   "tokens_est": 259,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1147,7 +1157,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 547,
-   "tokens_est": 254,
+   "tokens_est": 258,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1174,7 +1184,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2473,
-   "tokens_est": 815,
+   "tokens_est": 809,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1204,7 +1214,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1308,
-   "tokens_est": 552,
+   "tokens_est": 565,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1226,7 +1236,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 806,
-   "tokens_est": 243,
+   "tokens_est": 242,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1251,7 +1261,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1089,
-   "tokens_est": 416,
+   "tokens_est": 411,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1269,10 +1279,10 @@
     "filler_160",
     "filler_019",
     "ss_lesson",
+    "filler_127",
     "filler_259",
     "filler_146",
-    "filler_025",
-    "filler_176"
+    "filler_025"
    ],
    "first": 1,
    "all_rank": null,
@@ -1280,8 +1290,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1745,
-   "tokens_est": 754,
+   "chars": 1733,
+   "tokens_est": 736,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1296,17 +1306,18 @@
     "nr_idle",
     "filler_050",
     "filler_097",
+    "filler_133",
     "filler_116",
     "filler_112"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 5,
+   "n": 6,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1098,
-   "tokens_est": 442,
+   "chars": 1216,
+   "tokens_est": 488,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1335,7 +1346,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2277,
-   "tokens_est": 906,
+   "tokens_est": 923,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1360,7 +1371,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 969,
-   "tokens_est": 354,
+   "tokens_est": 360,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1383,7 +1394,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 953,
-   "tokens_est": 331,
+   "tokens_est": 332,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1409,7 +1420,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1336,
-   "tokens_est": 586,
+   "tokens_est": 580,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1422,16 +1433,19 @@
    "ko": true,
    "ranked": [
     "lb_new_limit",
-    "lb_broker"
+    "lb_broker",
+    "lb_schedule"
    ],
    "first": 1,
    "all_rank": 2,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 286,
-   "tokens_est": 163,
+   "weak": [
+    "lb_schedule"
+   ],
+   "chars": 429,
+   "tokens_est": 217,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1442,15 +1456,23 @@
    "mode": "search",
    "q": "harbor-cms CDN은 어디 걸 쓰지?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "hc_deploy",
+    "hc_admin_url",
+    "hc_cache_new"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "hc_deploy",
+    "hc_admin_url",
+    "hc_cache_new"
+   ],
+   "chars": 580,
+   "tokens_est": 249,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1462,16 +1484,21 @@
    "q": "pixel-forge GPU 예산은 얼마로 잡았지?",
    "ko": true,
    "ranked": [
-    "pf_upscale"
+    "pf_upscale",
+    "ss_selector",
+    "rc_embed_decision"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 186,
-   "tokens_est": 77,
+   "weak": [
+    "ss_selector",
+    "rc_embed_decision"
+   ],
+   "chars": 634,
+   "tokens_est": 252,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1482,15 +1509,23 @@
    "mode": "search",
    "q": "What payment provider does nova-recall use?",
    "ko": false,
-   "ranked": [],
+   "ranked": [
+    "nr_embed_decision",
+    "nr_rename2",
+    "nr_fd_fix"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "nr_embed_decision",
+    "nr_rename2",
+    "nr_fd_fix"
+   ],
+   "chars": 787,
+   "tokens_est": 310,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1503,16 +1538,19 @@
    "ko": true,
    "ranked": [
     "lb_new_limit",
-    "lb_broker"
+    "lb_broker",
+    "lb_schedule"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 274,
-   "tokens_est": 155,
+   "weak": [
+    "lb_schedule"
+   ],
+   "chars": 417,
+   "tokens_est": 209,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1537,7 +1575,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 748,
-   "tokens_est": 430,
+   "tokens_est": 436,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1550,16 +1588,19 @@
    "ko": false,
    "ranked": [
     "ss_proxy",
-    "ss_lesson"
+    "ss_lesson",
+    "ss_selector"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 399,
-   "tokens_est": 139,
+   "weak": [
+    "ss_selector"
+   ],
+   "chars": 548,
+   "tokens_est": 217,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1581,7 +1622,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 416,
-   "tokens_est": 175,
+   "tokens_est": 177,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1592,15 +1633,23 @@
    "mode": "search",
    "q": "recall-cloud SLA 목표가 몇 퍼센트야?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "rc_backup",
+    "rc_port",
+    "pref_reply"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 13,
-   "tokens_est": 6,
+   "weak": [
+    "rc_backup",
+    "rc_port",
+    "pref_reply"
+   ],
+   "chars": 545,
+   "tokens_est": 239,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1613,16 +1662,21 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "pref_code"
+    "filler_230",
+    "filler_087"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
-   "weak": [],
-   "chars": 298,
-   "tokens_est": 136,
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "filler_230",
+    "filler_087"
+   ],
+   "chars": 537,
+   "tokens_est": 235,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1634,16 +1688,21 @@
    "q": "What is the office Wi-Fi password?",
    "ko": false,
    "ranked": [
-    "infra_db_pw"
+    "infra_db_pw",
+    "filler_124",
+    "infra_nas"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 157,
-   "tokens_est": 82,
+   "weak": [
+    "filler_124",
+    "infra_nas"
+   ],
+   "chars": 416,
+   "tokens_est": 212,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1655,16 +1714,25 @@
    "q": "nova-recall staging token rotation schedule",
    "ko": false,
    "ranked": [
-    "infra_staging"
+    "infra_staging",
+    "filler_103",
+    "filler_169",
+    "filler_013",
+    "nr_idle"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 5,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 188,
-   "tokens_est": 73,
+   "weak": [
+    "filler_103",
+    "filler_169",
+    "filler_013",
+    "nr_idle"
+   ],
+   "chars": 1225,
+   "tokens_est": 522,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1684,8 +1752,8 @@
     "filler_232",
     "filler_101",
     "filler_248",
-    "filler_215",
-    "filler_240"
+    "filler_128",
+    "filler_215"
    ],
    "first": null,
    "all_rank": null,
@@ -1693,8 +1761,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1230,
-   "tokens_est": 583,
+   "chars": 1245,
+   "tokens_est": 574,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1718,7 +1786,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 273,
-   "tokens_est": 153,
+   "tokens_est": 150,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1743,7 +1811,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1482,
-   "tokens_est": 508,
+   "tokens_est": 514,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1779,16 +1847,23 @@
    "q": "nova-recall에서 지금 작업 중인 게 뭐야?",
    "ko": true,
    "ranked": [
-    "chroma_main_backup"
+    "chroma_main_backup",
+    "filler_006",
+    "filler_090",
+    "vault_sync_owner"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 4,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 160,
-   "tokens_est": 83,
+   "weak": [
+    "filler_006",
+    "filler_090",
+    "vault_sync_owner"
+   ],
+   "chars": 646,
+   "tokens_est": 302,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1818,7 +1893,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2870,
-   "tokens_est": 1108,
+   "tokens_est": 1118,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1848,7 +1923,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1841,
-   "tokens_est": 803,
+   "tokens_est": 805,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1872,7 +1947,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 973,
-   "tokens_est": 361,
+   "tokens_est": 358,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1943,7 +2018,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 343,
-   "tokens_est": 126,
+   "tokens_est": 133,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1967,7 +2042,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 552,
-   "tokens_est": 258,
+   "tokens_est": 264,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -1991,7 +2066,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 582,
-   "tokens_est": 255,
+   "tokens_est": 240,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2005,7 +2080,7 @@
    "ranked": [
     "infra_staging",
     "filler_075",
-    "filler_108",
+    "filler_012",
     "filler_098",
     "filler_246",
     "filler_072",
@@ -2020,8 +2095,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1148,
-   "tokens_est": 611,
+   "chars": 1159,
+   "tokens_est": 603,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2051,7 +2126,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2139,
-   "tokens_est": 856,
+   "tokens_est": 853,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2075,7 +2150,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 702,
-   "tokens_est": 380,
+   "tokens_est": 387,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2105,7 +2180,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2879,
-   "tokens_est": 1100,
+   "tokens_est": 1110,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2128,7 +2203,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 472,
-   "tokens_est": 200,
+   "tokens_est": 193,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2178,7 +2253,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 603,
-   "tokens_est": 253,
+   "tokens_est": 238,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2208,7 +2283,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1965,
-   "tokens_est": 808,
+   "tokens_est": 815,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2248,16 +2323,20 @@
     "pref_reply_dup",
     "bp_tone",
     "ss_lesson",
-    "filler_038"
+    "filler_127",
+    "filler_038",
+    "nr_bench_run2",
+    "filler_203",
+    "ss_ban"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 6,
+   "n": 10,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 875,
-   "tokens_est": 380,
+   "chars": 2009,
+   "tokens_est": 798,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2274,11 +2353,11 @@
     "filler_100",
     "filler_151",
     "filler_018",
+    "filler_258",
     "filler_172",
     "filler_257",
-    "filler_114",
-    "hc_db",
-    "filler_120"
+    "filler_126",
+    "filler_114"
    ],
    "first": 1,
    "all_rank": null,
@@ -2286,8 +2365,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1245,
-   "tokens_est": 573,
+   "chars": 1193,
+   "tokens_est": 577,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2311,7 +2390,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 987,
-   "tokens_est": 355,
+   "tokens_est": 352,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2341,7 +2420,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2872,
-   "tokens_est": 1110,
+   "tokens_est": 1120,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2417,7 +2496,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 595,
-   "tokens_est": 251,
+   "tokens_est": 236,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2447,7 +2526,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2862,
-   "tokens_est": 1110,
+   "tokens_est": 1104,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2477,7 +2556,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2096,
-   "tokens_est": 887,
+   "tokens_est": 893,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2501,7 +2580,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 580,
-   "tokens_est": 253,
+   "tokens_est": 238,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2531,7 +2610,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2841,
-   "tokens_est": 1115,
+   "tokens_est": 1109,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2561,7 +2640,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2859,
-   "tokens_est": 1099,
+   "tokens_est": 1109,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2608,7 +2687,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 452,
-   "tokens_est": 202,
+   "tokens_est": 195,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2662,7 +2741,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1835,
-   "tokens_est": 798,
+   "tokens_est": 800,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2765,7 +2844,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2885,
-   "tokens_est": 1083,
+   "tokens_est": 1084,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2789,7 +2868,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1155,
-   "tokens_est": 470,
+   "tokens_est": 467,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2819,7 +2898,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2921,
-   "tokens_est": 1067,
+   "tokens_est": 1068,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2849,7 +2928,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2889,
-   "tokens_est": 1086,
+   "tokens_est": 1087,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2879,7 +2958,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2875,
-   "tokens_est": 1109,
+   "tokens_est": 1112,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2903,7 +2982,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 976,
-   "tokens_est": 361,
+   "tokens_est": 358,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2927,7 +3006,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 678,
-   "tokens_est": 383,
+   "tokens_est": 390,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -2983,7 +3062,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2846,
-   "tokens_est": 1116,
+   "tokens_est": 1117,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3010,7 +3089,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2473,
-   "tokens_est": 815,
+   "tokens_est": 809,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3040,7 +3119,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1308,
-   "tokens_est": 552,
+   "tokens_est": 565,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3062,7 +3141,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 806,
-   "tokens_est": 243,
+   "tokens_est": 242,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3087,7 +3166,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1089,
-   "tokens_est": 416,
+   "tokens_est": 411,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3105,10 +3184,10 @@
     "filler_160",
     "filler_019",
     "ss_lesson",
+    "filler_127",
     "filler_259",
     "filler_146",
-    "filler_025",
-    "filler_176"
+    "filler_025"
    ],
    "first": 1,
    "all_rank": null,
@@ -3116,8 +3195,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1745,
-   "tokens_est": 754,
+   "chars": 1733,
+   "tokens_est": 736,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3132,17 +3211,18 @@
     "nr_idle",
     "filler_050",
     "filler_097",
+    "filler_133",
     "filler_116",
     "filler_112"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 5,
+   "n": 6,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1098,
-   "tokens_est": 442,
+   "chars": 1216,
+   "tokens_est": 488,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3202,7 +3282,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2730,
-   "tokens_est": 1037,
+   "tokens_est": 1043,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3252,7 +3332,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 975,
-   "tokens_est": 360,
+   "tokens_est": 357,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3324,8 +3404,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 586,
-   "tokens_est": 256,
+   "chars": 700,
+   "tokens_est": 277,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3355,7 +3435,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2122,
-   "tokens_est": 842,
+   "tokens_est": 838,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3402,7 +3482,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 675,
-   "tokens_est": 381,
+   "tokens_est": 388,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3426,7 +3506,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 987,
-   "tokens_est": 355,
+   "tokens_est": 352,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3448,8 +3528,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 450,
-   "tokens_est": 202,
+   "chars": 516,
+   "tokens_est": 216,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3486,16 +3566,21 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "pref_code"
+    "filler_230",
+    "filler_087"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
-   "weak": [],
-   "chars": 298,
-   "tokens_est": 136,
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "filler_230",
+    "filler_087"
+   ],
+   "chars": 537,
+   "tokens_est": 235,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3507,16 +3592,21 @@
    "q": "What is the office Wi-Fi password?",
    "ko": false,
    "ranked": [
-    "infra_db_pw"
+    "infra_db_pw",
+    "filler_124",
+    "infra_nas"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 157,
-   "tokens_est": 82,
+   "weak": [
+    "filler_124",
+    "infra_nas"
+   ],
+   "chars": 416,
+   "tokens_est": 212,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3545,8 +3635,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1935,
-   "tokens_est": 813,
+   "chars": 2050,
+   "tokens_est": 851,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3566,8 +3656,8 @@
     "filler_232",
     "filler_101",
     "filler_248",
-    "filler_215",
-    "filler_240"
+    "filler_128",
+    "filler_215"
    ],
    "first": null,
    "all_rank": null,
@@ -3575,8 +3665,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1230,
-   "tokens_est": 583,
+   "chars": 1245,
+   "tokens_est": 574,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3599,7 +3689,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 471,
-   "tokens_est": 237,
+   "tokens_est": 234,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3621,7 +3711,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 448,
-   "tokens_est": 203,
+   "tokens_est": 199,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3644,7 +3734,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 589,
-   "tokens_est": 237,
+   "tokens_est": 244,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3673,8 +3763,8 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1920,
-   "tokens_est": 818,
+   "chars": 1986,
+   "tokens_est": 841,
    "structured_chars": null,
    "tokens_measured": null
   },
@@ -3697,8 +3787,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1807,
-   "tokens_est": 646,
-   "structured_chars": 2471,
+   "tokens_est": 648,
+   "structured_chars": 2676,
    "tokens_measured": null
   },
   {
@@ -3719,8 +3809,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 528,
-   "tokens_est": 202,
-   "structured_chars": 1045,
+   "tokens_est": 206,
+   "structured_chars": 1210,
    "tokens_measured": null
   },
   {
@@ -3742,8 +3832,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 918,
-   "tokens_est": 326,
-   "structured_chars": 1541,
+   "tokens_est": 322,
+   "structured_chars": 1706,
    "tokens_measured": null
   },
   {
@@ -3763,8 +3853,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 726,
-   "tokens_est": 225,
-   "structured_chars": 1143,
+   "tokens_est": 224,
+   "structured_chars": 1347,
    "tokens_measured": null
   },
   {
@@ -3775,17 +3865,20 @@
    "q": "ledger-bot 리밸런싱은 몇 시에 돌아?",
    "ko": true,
    "ranked": [
-    "lb_schedule"
+    "lb_schedule",
+    "lb_new_limit"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 238,
-   "tokens_est": 98,
-   "structured_chars": 630,
+   "weak": [
+    "lb_new_limit"
+   ],
+   "chars": 395,
+   "tokens_est": 183,
+   "structured_chars": 984,
    "tokens_measured": null
   },
   {
@@ -3797,19 +3890,21 @@
    "ko": true,
    "ranked": [
     "pref_commit",
-    "pref_code"
+    "pref_code",
+    "filler_232"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [
-    "pref_code"
+    "pref_code",
+    "filler_232"
    ],
-   "chars": 413,
-   "tokens_est": 157,
-   "structured_chars": 898,
+   "chars": 558,
+   "tokens_est": 228,
+   "structured_chars": 1137,
    "tokens_measured": null
   },
   {
@@ -3821,19 +3916,21 @@
    "ko": true,
    "ranked": [
     "infra_vpn",
-    "vault_sync_owner"
+    "vault_sync_owner",
+    "filler_050"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [
-    "vault_sync_owner"
+    "vault_sync_owner",
+    "filler_050"
    ],
-   "chars": 390,
-   "tokens_est": 172,
-   "structured_chars": 875,
+   "chars": 544,
+   "tokens_est": 240,
+   "structured_chars": 1124,
    "tokens_measured": null
   },
   {
@@ -3856,8 +3953,8 @@
     "vault_sync_owner"
    ],
    "chars": 436,
-   "tokens_est": 182,
-   "structured_chars": 936,
+   "tokens_est": 178,
+   "structured_chars": 1050,
    "tokens_measured": null
   },
   {
@@ -3870,7 +3967,7 @@
    "ranked": [
     "infra_staging",
     "filler_075",
-    "filler_108",
+    "filler_012",
     "filler_098",
     "filler_246",
     "filler_072",
@@ -3883,9 +3980,9 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1356,
-   "tokens_est": 731,
-   "structured_chars": 2536,
+   "chars": 1407,
+   "tokens_est": 745,
+   "structured_chars": 2716,
    "tokens_measured": null
   },
   {
@@ -3906,8 +4003,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 547,
-   "tokens_est": 245,
-   "structured_chars": 1075,
+   "tokens_est": 238,
+   "structured_chars": 1223,
    "tokens_measured": null
   },
   {
@@ -3928,8 +4025,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 525,
-   "tokens_est": 280,
-   "structured_chars": 1039,
+   "tokens_est": 281,
+   "structured_chars": 1189,
    "tokens_measured": null
   },
   {
@@ -3949,8 +4046,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 300,
-   "tokens_est": 137,
-   "structured_chars": 707,
+   "tokens_est": 135,
+   "structured_chars": 819,
    "tokens_measured": null
   },
   {
@@ -3970,8 +4067,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 235,
-   "tokens_est": 101,
-   "structured_chars": 626,
+   "tokens_est": 102,
+   "structured_chars": 721,
    "tokens_measured": null
   },
   {
@@ -3992,8 +4089,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 892,
-   "tokens_est": 300,
-   "structured_chars": 1431,
+   "tokens_est": 301,
+   "structured_chars": 1615,
    "tokens_measured": null
   },
   {
@@ -4014,8 +4111,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 431,
-   "tokens_est": 184,
-   "structured_chars": 945,
+   "tokens_est": 180,
+   "structured_chars": 1150,
    "tokens_measured": null
   },
   {
@@ -4041,9 +4138,9 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 2178,
-   "tokens_est": 951,
-   "structured_chars": 3469,
+   "chars": 2180,
+   "tokens_est": 958,
+   "structured_chars": 3455,
    "tokens_measured": null
   },
   {
@@ -4055,17 +4152,20 @@
    "ko": false,
    "ranked": [
     "lb_broker",
-    "lb_new_limit"
+    "lb_new_limit",
+    "lb_schedule"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 378,
-   "tokens_est": 189,
-   "structured_chars": 900,
+   "weak": [
+    "lb_schedule"
+   ],
+   "chars": 534,
+   "tokens_est": 251,
+   "structured_chars": 1151,
    "tokens_measured": null
   },
   {
@@ -4080,17 +4180,18 @@
     "pref_code",
     "pref_reply_dup",
     "bp_tone",
-    "ss_lesson"
+    "ss_lesson",
+    "nr_bench_run2"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 5,
+   "n": 6,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 831,
-   "tokens_est": 376,
-   "structured_chars": 1661,
+   "chars": 1233,
+   "tokens_est": 530,
+   "structured_chars": 2184,
    "tokens_measured": null
   },
   {
@@ -4106,9 +4207,9 @@
     "filler_100",
     "filler_151",
     "filler_018",
+    "filler_258",
     "filler_172",
-    "filler_257",
-    "filler_114"
+    "filler_257"
    ],
    "first": 1,
    "all_rank": null,
@@ -4116,9 +4217,9 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1241,
-   "tokens_est": 585,
-   "structured_chars": 2461,
+   "chars": 1310,
+   "tokens_est": 640,
+   "structured_chars": 2438,
    "tokens_measured": null
   },
   {
@@ -4139,7 +4240,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 717,
-   "tokens_est": 264,
+   "tokens_est": 261,
    "structured_chars": 1231,
    "tokens_measured": null
   },
@@ -4161,8 +4262,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 783,
-   "tokens_est": 290,
-   "structured_chars": 1312,
+   "tokens_est": 292,
+   "structured_chars": 1515,
    "tokens_measured": null
   },
   {
@@ -4183,8 +4284,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 415,
-   "tokens_est": 190,
-   "structured_chars": 930,
+   "tokens_est": 193,
+   "structured_chars": 1082,
    "tokens_measured": null
   },
   {
@@ -4206,8 +4307,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 523,
-   "tokens_est": 253,
-   "structured_chars": 1147,
+   "tokens_est": 259,
+   "structured_chars": 1225,
    "tokens_measured": null
   },
   {
@@ -4226,9 +4327,9 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 257,
-   "tokens_est": 99,
-   "structured_chars": 662,
+   "chars": 256,
+   "tokens_est": 96,
+   "structured_chars": 771,
    "tokens_measured": null
   },
   {
@@ -4251,8 +4352,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2058,
-   "tokens_est": 718,
-   "structured_chars": 2826,
+   "tokens_est": 723,
+   "structured_chars": 3032,
    "tokens_measured": null
   },
   {
@@ -4274,8 +4375,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 738,
-   "tokens_est": 317,
-   "structured_chars": 1384,
+   "tokens_est": 319,
+   "structured_chars": 1462,
    "tokens_measured": null
   },
   {
@@ -4286,17 +4387,20 @@
    "q": "pixel-forge 썸네일 크기랑 포맷",
    "ko": true,
    "ranked": [
-    "pf_resize"
+    "pf_resize",
+    "pf_queue"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 242,
-   "tokens_est": 101,
-   "structured_chars": 647,
+   "weak": [
+    "pf_queue"
+   ],
+   "chars": 394,
+   "tokens_est": 170,
+   "structured_chars": 1022,
    "tokens_measured": null
   },
   {
@@ -4320,8 +4424,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1968,
-   "tokens_est": 772,
-   "structured_chars": 2865,
+   "tokens_est": 766,
+   "structured_chars": 2961,
    "tokens_measured": null
   },
   {
@@ -4343,8 +4447,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1547,
-   "tokens_est": 563,
-   "structured_chars": 2193,
+   "tokens_est": 568,
+   "structured_chars": 2398,
    "tokens_measured": null
   },
   {
@@ -4366,7 +4470,7 @@
    "weak": [],
    "chars": 505,
    "tokens_est": 193,
-   "structured_chars": 1025,
+   "structured_chars": 1225,
    "tokens_measured": null
   },
   {
@@ -4386,8 +4490,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 257,
-   "tokens_est": 108,
-   "structured_chars": 649,
+   "tokens_est": 104,
+   "structured_chars": 853,
    "tokens_measured": null
   },
   {
@@ -4408,8 +4512,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 353,
-   "tokens_est": 164,
-   "structured_chars": 854,
+   "tokens_est": 168,
+   "structured_chars": 1060,
    "tokens_measured": null
   },
   {
@@ -4432,8 +4536,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 864,
-   "tokens_est": 416,
-   "structured_chars": 1613,
+   "tokens_est": 415,
+   "structured_chars": 1821,
    "tokens_measured": null
   },
   {
@@ -4458,8 +4562,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 477,
-   "tokens_est": 250,
-   "structured_chars": 1089,
+   "tokens_est": 253,
+   "structured_chars": 1291,
    "tokens_measured": null
   },
   {
@@ -4481,7 +4585,7 @@
    "weak": [],
    "chars": 861,
    "tokens_est": 294,
-   "structured_chars": 1388,
+   "structured_chars": 1591,
    "tokens_measured": null
   },
   {
@@ -4504,8 +4608,8 @@
     "lb_broker"
    ],
    "chars": 370,
-   "tokens_est": 192,
-   "structured_chars": 876,
+   "tokens_est": 189,
+   "structured_chars": 1028,
    "tokens_measured": null
   },
   {
@@ -4527,8 +4631,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1627,
-   "tokens_est": 567,
-   "structured_chars": 2272,
+   "tokens_est": 573,
+   "structured_chars": 2477,
    "tokens_measured": null
   },
   {
@@ -4551,7 +4655,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1275,
-   "tokens_est": 524,
+   "tokens_est": 521,
    "structured_chars": 2026,
    "tokens_measured": null
   },
@@ -4574,8 +4678,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1647,
-   "tokens_est": 567,
-   "structured_chars": 2292,
+   "tokens_est": 573,
+   "structured_chars": 2495,
    "tokens_measured": null
   },
   {
@@ -4597,8 +4701,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1631,
-   "tokens_est": 570,
-   "structured_chars": 2277,
+   "tokens_est": 576,
+   "structured_chars": 2480,
    "tokens_measured": null
   },
   {
@@ -4622,8 +4726,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 2115,
-   "tokens_est": 804,
-   "structured_chars": 3013,
+   "tokens_est": 799,
+   "structured_chars": 3215,
    "tokens_measured": null
   },
   {
@@ -4646,8 +4750,8 @@
     "infra_nas"
    ],
    "chars": 689,
-   "tokens_est": 262,
-   "structured_chars": 1188,
+   "tokens_est": 264,
+   "structured_chars": 1284,
    "tokens_measured": null
   },
   {
@@ -4668,7 +4772,7 @@
    "weak": [],
    "chars": 377,
    "tokens_est": 215,
-   "structured_chars": 781,
+   "structured_chars": 984,
    "tokens_measured": null
   },
   {
@@ -4689,8 +4793,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 880,
-   "tokens_est": 305,
-   "structured_chars": 1419,
+   "tokens_est": 306,
+   "structured_chars": 1622,
    "tokens_measured": null
   },
   {
@@ -4713,8 +4817,8 @@
     "nr_bm25"
    ],
    "chars": 576,
-   "tokens_est": 243,
-   "structured_chars": 1090,
+   "tokens_est": 244,
+   "structured_chars": 1259,
    "tokens_measured": null
   },
   {
@@ -4738,7 +4842,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1896,
-   "tokens_est": 637,
+   "tokens_est": 634,
    "structured_chars": 2751,
    "tokens_measured": null
   },
@@ -4766,7 +4870,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1523,
-   "tokens_est": 706,
+   "tokens_est": 705,
    "structured_chars": 2826,
    "tokens_measured": null
   },
@@ -4788,7 +4892,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 884,
-   "tokens_est": 276,
+   "tokens_est": 275,
    "structured_chars": 1402,
    "tokens_measured": null
   },
@@ -4811,7 +4915,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 498,
-   "tokens_est": 214,
+   "tokens_est": 216,
    "structured_chars": 1107,
    "tokens_measured": null
   },
@@ -4834,7 +4938,7 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 576,
-   "tokens_est": 259,
+   "tokens_est": 250,
    "structured_chars": 1177,
    "tokens_measured": null
   },
@@ -4849,17 +4953,18 @@
     "nr_idle",
     "filler_050",
     "filler_097",
+    "filler_133",
     "filler_116"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 4,
+   "n": 5,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 644,
-   "tokens_est": 304,
-   "structured_chars": 1432,
+   "chars": 775,
+   "tokens_est": 356,
+   "structured_chars": 1617,
    "tokens_measured": null
   },
   {
@@ -4882,8 +4987,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 730,
-   "tokens_est": 349,
-   "structured_chars": 1474,
+   "tokens_est": 355,
+   "structured_chars": 1687,
    "tokens_measured": null
   },
   {
@@ -4907,8 +5012,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 1155,
-   "tokens_est": 433,
-   "structured_chars": 2020,
+   "tokens_est": 439,
+   "structured_chars": 2221,
    "tokens_measured": null
   },
   {
@@ -4931,8 +5036,8 @@
     "hc_deploy"
    ],
    "chars": 907,
-   "tokens_est": 320,
-   "structured_chars": 1431,
+   "tokens_est": 321,
+   "structured_chars": 1551,
    "tokens_measured": null
   },
   {
@@ -4944,17 +5049,20 @@
    "ko": true,
    "ranked": [
     "ss_lesson",
-    "ss_ban"
+    "ss_ban",
+    "pref_reply_dup"
    ],
    "first": 1,
    "all_rank": 2,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 752,
-   "tokens_est": 257,
-   "structured_chars": 1266,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 893,
+   "tokens_est": 331,
+   "structured_chars": 1654,
    "tokens_measured": null
   },
   {
@@ -4966,17 +5074,20 @@
    "ko": true,
    "ranked": [
     "lb_new_limit",
-    "lb_broker"
+    "lb_broker",
+    "pref_commit"
    ],
    "first": 1,
    "all_rank": 2,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 372,
-   "tokens_est": 200,
-   "structured_chars": 894,
+   "weak": [
+    "pref_commit"
+   ],
+   "chars": 547,
+   "tokens_est": 266,
+   "structured_chars": 1332,
    "tokens_measured": null
   },
   {
@@ -4986,16 +5097,24 @@
    "mode": "recall",
    "q": "harbor-cms CDN은 어디 걸 쓰지?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "hc_deploy",
+    "hc_admin_url",
+    "hc_cache_new"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 177,
-   "tokens_est": 58,
-   "structured_chars": 406,
+   "weak": [
+    "hc_deploy",
+    "hc_admin_url",
+    "hc_cache_new"
+   ],
+   "chars": 693,
+   "tokens_est": 300,
+   "structured_chars": 1192,
    "tokens_measured": null
   },
   {
@@ -5006,19 +5125,23 @@
    "q": "pixel-forge GPU 예산은 얼마로 잡았지?",
    "ko": true,
    "ranked": [
-    "pf_upscale"
+    "pf_upscale",
+    "ss_selector",
+    "rc_embed_decision"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
-    "pf_upscale"
+    "pf_upscale",
+    "ss_selector",
+    "rc_embed_decision"
    ],
-   "chars": 367,
-   "tokens_est": 134,
-   "structured_chars": 665,
+   "chars": 900,
+   "tokens_est": 342,
+   "structured_chars": 1355,
    "tokens_measured": null
   },
   {
@@ -5028,16 +5151,24 @@
    "mode": "recall",
    "q": "What payment provider does nova-recall use?",
    "ko": false,
-   "ranked": [],
+   "ranked": [
+    "nr_embed_decision",
+    "nr_rename2",
+    "nr_fd_fix"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 213,
-   "tokens_est": 63,
-   "structured_chars": 444,
+   "weak": [
+    "nr_embed_decision",
+    "nr_rename2",
+    "nr_fd_fix"
+   ],
+   "chars": 897,
+   "tokens_est": 334,
+   "structured_chars": 1395,
    "tokens_measured": null
   },
   {
@@ -5047,16 +5178,24 @@
    "mode": "recall",
    "q": "ledger-bot 해외주식 수수료율은?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "lb_new_limit",
+    "lb_schedule",
+    "lb_broker"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 159,
-   "tokens_est": 53,
-   "structured_chars": 375,
+   "weak": [
+    "lb_new_limit",
+    "lb_schedule",
+    "lb_broker"
+   ],
+   "chars": 633,
+   "tokens_est": 284,
+   "structured_chars": 1128,
    "tokens_measured": null
   },
   {
@@ -5067,19 +5206,23 @@
    "q": "blog-press 유튜브 업로드 시간은?",
    "ko": true,
    "ranked": [
-    "bp_schedule"
+    "bp_schedule",
+    "filler_049",
+    "filler_157"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
-    "bp_schedule"
+    "bp_schedule",
+    "filler_049",
+    "filler_157"
    ],
-   "chars": 322,
-   "tokens_est": 133,
-   "structured_chars": 607,
+   "chars": 787,
+   "tokens_est": 318,
+   "structured_chars": 1278,
    "tokens_measured": null
   },
   {
@@ -5090,17 +5233,20 @@
    "q": "Which Kubernetes cluster hosts shop-scout?",
    "ko": false,
    "ranked": [
-    "infra_vpn"
+    "infra_vpn",
+    "chroma_main_backup"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 2,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 259,
-   "tokens_est": 100,
-   "structured_chars": 651,
+   "weak": [
+    "chroma_main_backup"
+   ],
+   "chars": 398,
+   "tokens_est": 170,
+   "structured_chars": 886,
    "tokens_measured": null
   },
   {
@@ -5110,16 +5256,24 @@
    "mode": "recall",
    "q": "nova-notes 다크모드 기본값은?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "filler_126",
+    "filler_258",
+    "filler_018"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 158,
-   "tokens_est": 52,
-   "structured_chars": 374,
+   "weak": [
+    "filler_126",
+    "filler_258",
+    "filler_018"
+   ],
+   "chars": 856,
+   "tokens_est": 354,
+   "structured_chars": 1267,
    "tokens_measured": null
   },
   {
@@ -5129,16 +5283,24 @@
    "mode": "recall",
    "q": "recall-cloud SLA 목표가 몇 퍼센트야?",
    "ko": true,
-   "ranked": [],
+   "ranked": [
+    "rc_backup",
+    "rc_embed_decision",
+    "pref_reply"
+   ],
    "first": null,
    "all_rank": null,
-   "n": 0,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
-   "weak": [],
-   "chars": 167,
-   "tokens_est": 53,
-   "structured_chars": 383,
+   "weak": [
+    "rc_backup",
+    "rc_embed_decision",
+    "pref_reply"
+   ],
+   "chars": 646,
+   "tokens_est": 282,
+   "structured_chars": 1121,
    "tokens_measured": null
   },
   {
@@ -5150,19 +5312,22 @@
    "ko": true,
    "ranked": [
     "pref_reply",
-    "pref_code"
+    "filler_230",
+    "filler_087"
    ],
    "first": null,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
-   "no_answer_flag": false,
+   "no_answer_flag": true,
    "weak": [
-    "pref_code"
+    "pref_reply",
+    "filler_230",
+    "filler_087"
    ],
-   "chars": 368,
-   "tokens_est": 167,
-   "structured_chars": 853,
+   "chars": 611,
+   "tokens_est": 272,
+   "structured_chars": 1095,
    "tokens_measured": null
   },
   {
@@ -5173,17 +5338,22 @@
    "q": "What is the office Wi-Fi password?",
    "ko": false,
    "ranked": [
-    "infra_db_pw"
+    "infra_db_pw",
+    "filler_124",
+    "infra_nas"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
-   "weak": [],
-   "chars": 201,
-   "tokens_est": 101,
-   "structured_chars": 591,
+   "weak": [
+    "filler_124",
+    "infra_nas"
+   ],
+   "chars": 486,
+   "tokens_est": 247,
+   "structured_chars": 1066,
    "tokens_measured": null
   },
   {
@@ -5194,19 +5364,25 @@
    "q": "nova-recall staging token rotation schedule",
    "ko": false,
    "ranked": [
-    "infra_staging"
+    "infra_staging",
+    "filler_103",
+    "filler_169",
+    "filler_013"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 4,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
-    "infra_staging"
+    "infra_staging",
+    "filler_103",
+    "filler_169",
+    "filler_013"
    ],
-   "chars": 390,
-   "tokens_est": 137,
-   "structured_chars": 690,
+   "chars": 1264,
+   "tokens_est": 479,
+   "structured_chars": 1793,
    "tokens_measured": null
   },
   {
@@ -5232,9 +5408,9 @@
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [],
-   "chars": 1441,
-   "tokens_est": 678,
-   "structured_chars": 2677,
+   "chars": 1479,
+   "tokens_est": 703,
+   "structured_chars": 2661,
    "tokens_measured": null
   },
   {
@@ -5246,19 +5422,21 @@
    "ko": true,
    "ranked": [
     "lb_old_limit",
-    "lb_broker"
+    "lb_broker",
+    "pref_reply"
    ],
    "first": 1,
    "all_rank": null,
-   "n": 2,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": false,
    "weak": [
-    "lb_broker"
+    "lb_broker",
+    "pref_reply"
    ],
-   "chars": 397,
-   "tokens_est": 203,
-   "structured_chars": 981,
+   "chars": 538,
+   "tokens_est": 278,
+   "structured_chars": 1355,
    "tokens_measured": null
   },
   {
@@ -5279,7 +5457,7 @@
    "weak": [],
    "chars": 372,
    "tokens_est": 157,
-   "structured_chars": 854,
+   "structured_chars": 1056,
    "tokens_measured": null
   },
   {
@@ -5299,8 +5477,8 @@
    "no_answer_flag": false,
    "weak": [],
    "chars": 306,
-   "tokens_est": 126,
-   "structured_chars": 785,
+   "tokens_est": 130,
+   "structured_chars": 896,
    "tokens_measured": null
   },
   {
@@ -5311,42 +5489,26 @@
    "q": "nova-recall에서 지금 작업 중인 게 뭐야?",
    "ko": true,
    "ranked": [
-    "chroma_main_backup"
+    "chroma_main_backup",
+    "filler_006",
+    "filler_090"
    ],
    "first": null,
    "all_rank": null,
-   "n": 1,
+   "n": 3,
    "invalid_shown": [],
    "no_answer_flag": true,
    "weak": [
-    "chroma_main_backup"
+    "chroma_main_backup",
+    "filler_006",
+    "filler_090"
    ],
-   "chars": 362,
-   "tokens_est": 147,
-   "structured_chars": 662,
+   "chars": 710,
+   "tokens_est": 316,
+   "structured_chars": 1207,
    "tokens_measured": null
   }
  ],
- "latency_ms": {
-  "search": {
-   "p50": 18.0844166316092,
-   "p95": 22.410832811146975,
-   "mean": 18.525880754977052,
-   "n": 72
-  },
-  "search_scoped": {
-   "p50": 17.677062191069126,
-   "p95": 20.24279208853841,
-   "mean": 17.83761980995122,
-   "n": 72
-  },
-  "recall": {
-   "p50": 17.29293749667704,
-   "p95": 19.630833063274622,
-   "mean": 17.444406228605658,
-   "n": 72
-  }
- },
  "summary": {
   "search": {
    "core": {
@@ -5446,9 +5608,9 @@
    },
    "no_answer": {
     "n": 12,
-    "shown_any": 0.75,
-    "rejected_rate": 0.25,
-    "mean_shown": 2.1666666666666665,
+    "shown_any": 1.0,
+    "rejected_rate": 0.3333333333333333,
+    "mean_shown": 3.8333333333333335,
     "invalid_rate": 0.0
    },
    "as_of": {
@@ -5457,11 +5619,11 @@
     "invalid_rate": 0.75
    },
    "size": {
-    "chars_p50": 772.0,
-    "chars_mean": 953.3611111111111,
+    "chars_p50": 796.5,
+    "chars_mean": 1038.4583333333333,
     "chars_max": 2997,
-    "ko_chars_mean": 908.8936170212766,
-    "tokens_est_mean": 383.4583333333333,
+    "ko_chars_mean": 963.1702127659574,
+    "tokens_est_mean": 421.3888888888889,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }
@@ -5565,8 +5727,8 @@
    "no_answer": {
     "n": 12,
     "shown_any": 1.0,
-    "rejected_rate": 0.0,
-    "mean_shown": 5.083333333333333,
+    "rejected_rate": 0.08333333333333333,
+    "mean_shown": 5.333333333333333,
     "invalid_rate": 0.0
    },
    "as_of": {
@@ -5575,11 +5737,11 @@
     "invalid_rate": 0.0
    },
    "size": {
-    "chars_p50": 1123.0,
-    "chars_mean": 1345.138888888889,
+    "chars_p50": 1176.0,
+    "chars_mean": 1373.9305555555557,
     "chars_max": 2921,
-    "ko_chars_mean": 1315.2978723404256,
-    "tokens_est_mean": 542.625,
+    "ko_chars_mean": 1326.1702127659576,
+    "tokens_est_mean": 553.0694444444445,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }
@@ -5682,9 +5844,9 @@
    },
    "no_answer": {
     "n": 12,
-    "shown_any": 0.5833333333333334,
-    "rejected_rate": 0.6666666666666666,
-    "mean_shown": 1.25,
+    "shown_any": 1.0,
+    "rejected_rate": 0.75,
+    "mean_shown": 3.4166666666666665,
     "invalid_rate": 0.0
    },
    "as_of": {
@@ -5693,11 +5855,11 @@
     "invalid_rate": 0.0
    },
    "size": {
-    "chars_p50": 526.5,
-    "chars_mean": 746.0833333333334,
-    "chars_max": 2178,
-    "ko_chars_mean": 708.1702127659574,
-    "tokens_est_mean": 300.625,
+    "chars_p50": 713.5,
+    "chars_mean": 852.3472222222222,
+    "chars_max": 2180,
+    "ko_chars_mean": 812.6382978723404,
+    "tokens_est_mean": 347.75,
     "tokens_measured_mean": null,
     "tokens_measured_p95": null
    }

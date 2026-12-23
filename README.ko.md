@@ -52,7 +52,7 @@ MCP로 찾아 한국어 릴리스 체크리스트에 반영했습니다. 한 Mac
 |---|---|
 | 새 클라이언트나 새 세션이 같은 프로젝트 결정을 다시 묻습니다. | 설정한 클라이언트들이 하나의 로컬 백엔드를 공유하므로 다음 클라이언트가 저장된 결정을 찾을 수 있습니다. |
 | 한국어와 영어 메모가 섞여 있거나 프로젝트 이름이 바뀌었습니다. | Recall v2는 두 언어를 함께 검색하고 옛 메모리를 다시 태깅하지 않고 별칭을 따라갑니다. |
-| 검색 결과가 너무 길거나 질문과 느슨하게만 연결되어 있습니다. | `recall_context`는 관련성 기준과 토큰 예산을 적용하고 id, 생략된 항목, `no_answer`, 그리고 항목이 `(weak match)`로 표시됐는지를 함께 알려 줍니다. |
+| 검색 결과가 너무 길거나 질문과 느슨하게만 연결되어 있습니다. | `recall_context`는 관련성 기준과 토큰 예산을 적용하고 id, 생략된 항목, `no_answer`, 그리고 항목이 `(weak match)`로 표시됐는지를 함께 알려 줍니다. 통과한 것이 없으면 저장된 사실을 "없다"고 하는 대신 가장 가까운 메모리를 이 표시와 함께 보여 줍니다. |
 | 정정 후에도 오래된 답과 최신 답이 나란히 보입니다. | supersede/status, 유효 기간, 피드백, 승인 기반 정리가 히스토리를 지우지 않으면서 지금 유효한 정보를 구분해 보여 줍니다. |
 
 ---
@@ -85,40 +85,42 @@ MCP로 찾아 한국어 릴리스 체크리스트에 반영했습니다. 한 Mac
 ## 측정 근거
 
 > 공개 `main`(`b8463e2`), 첫 공개 Recall v2 스냅샷(`a057eab`, “초기 v2”),
-> 수정된 기본값의 릴리스 후보를 같은 기계·같은 합성 저장소에서 비교했습니다.
-> 저장소에는 가상 메모리 2,314개가 있습니다. 지연 시간은 버전별로 두 번씩 교차 실행해 측정한 범위입니다.
+> v0.10.0을 같은 기계·같은 합성 저장소에서 비교했습니다.
+> 저장소에는 가상 메모리 2,314개가 있습니다. 답과 토큰 수는 배포 코드로 쟀습니다.
+> 시간은 그 전의 릴리스 후보로 쟀으므로 “후보”라고 적었고, 버전별로 두 번씩 교차 실행한 범위입니다.
 > 토큰 수는 청구되는 LLM 사용량이 아니라 o200k로 잰 MCP 페이로드 크기입니다.
 > 클라이언트가 텍스트 블록만 전달할지, 텍스트와 `structuredContent`를 함께
 > 전달할지에 따라 모델이 보는 양이 달라집니다. 전체 방법·원자료·주의점은
 > [docs/benchmark.md](docs/benchmark.md)에 있습니다.
 > [v0.10.0 릴리스 노트](docs/releases/v0.10.0.md#한국어)도 참고하세요.
 
-| 측정 | main `b8463e2` | 초기 v2 `a057eab` | 수정된 v2 기본값 |
+| 측정 | main `b8463e2` | 초기 v2 `a057eab` | v0.10.0 |
 |---|---|---|---|
 | `search_memories` hit@1, holdout 3 test(답 있는 11개) | 6/11 (0.55) ‡ | 11/11 (1.00) | 11/11 (1.00) |
 | `recall_context` hit@1, 같은 질문 | n/a | 9/11 (0.82) | 개발 중 첫 평가 10/11 → 틀린 문항을 보고 용어집을 보완한 뒤 같은 시험에서 11/11 † |
-| `recall_context` 약한 일치만 있는 시험 문항(답 없는 6개) | n/a | 5/6 거절; 질문당 0.3개 표시 | 5/6 거절; 질문당 0.2개 표시 |
-| `search_memories` 예열 후 p50 / p95, ms | 289–291 / 344–416 | 112–113 / 190–198 | 52–53 / 93–100 |
-| `recall_context` 예열 후 p50 / p95, ms | n/a | 148–149 / 173–186 | 71–72 / 91–95 |
-| 시작 → 첫 유효 응답, 출시 기본 / HF 오프라인 통제, 초 | 12.5–13.6 / 7.6 | 12.8–13.2 / 8.1 | 8.2–8.3 / 8.2–8.3 |
-| 읽기 클라이언트 4개 + 쓰기 클라이언트 1개, p50 / p95, ms | 1,219–1,260 / 1,322–1,323 | 704–772 / 1,226–1,252 | 306–312 / 613 |
-| 넓은 한국어 `search_memories`, 텍스트 블록 / 반환 페이로드 합계, o200k | 3,287 / 6,582 | 3,937 / 7,882 | 1,544 / 3,097 |
-| 모델에 보이는 도구 정의, o200k | 3,639(도구 16개) | 6,247(도구 27개) | 4,798(도구 27개); `MEM0_TOOLSET=lean`이면 3,466(도구 19개) |
+| `recall_context` 약한 일치만 있는 시험 문항(답 없는 6개) | n/a | 5/6 거절; 질문당 0.3개 표시 | 5/6 거절; 질문당 3.0개를 약한 일치로 표시 |
+| `search_memories` 예열 후 p50 / p95, ms | 289–291 / 344–416 | 112–113 / 190–198 | 후보: 52–53 / 93–100 |
+| `recall_context` 예열 후 p50 / p95, ms | n/a | 148–149 / 173–186 | 후보: 71–72 / 91–95 |
+| 시작 → 첫 유효 응답, 출시 기본 / HF 오프라인 통제, 초 | 12.5–13.6 / 7.6 | 12.8–13.2 / 8.1 | 후보: 8.2–8.3 / 8.2–8.3 |
+| 읽기 클라이언트 4개 + 쓰기 클라이언트 1개, p50 / p95, ms | 1,219–1,260 / 1,322–1,323 | 704–772 / 1,226–1,252 | 후보: 306–312 / 613 |
+| 넓은 한국어 `search_memories`, 텍스트 블록 / 반환 페이로드 합계, o200k | 3,288 / 6,584 | 3,934 / 7,876 | 1,532 / 3,073 |
+| 모델에 보이는 도구 정의, o200k | 3,639(도구 16개) | 6,247(도구 27개) | 4,814(도구 27개); `MEM0_TOOLSET=lean`이면 3,455(도구 19개) |
 
 † `recall_context`의 첫 독립 평가 결과는 10/11(0.91)이었습니다. 시험용 문항(test) 중
-유일하게 놓친 환율 질문을 보고 용어집에 `환율/fx`를 추가했습니다. 릴리스 후보의
+유일하게 놓친 환율 질문을 보고 용어집에 `환율/fx`를 추가했습니다. v0.10.0의
 11/11은 같은 문항으로 다시 평가한 결과라 독립 평가로 볼 수 없습니다.
 
 ‡ `main`은 Chroma 근사 색인을 쓰므로 순위가 서버 시작마다 달라질 수 있습니다.
 이번 두 실행에서는 모두 6/11이었고 같은 데이터로 진행한 이전 비교 실험에서는 7/11(0.64)였습니다.
 
 회귀와 한계: 열린 세션 호환성을 위해 기본값은 텍스트 도구 답을 텍스트와 감싼
-`structuredContent`로 둘 다 반환합니다. HF를 모두 오프라인으로 통제하면 수정된
-후보의 첫 응답은 `main`보다 약 0.6초 늦습니다. 수정 후보의 도구 정의는
-`main`보다 1,159 o200k 토큰 크지만 초기 v2보다는 작고 lean은 `main`보다 작습니다.
-태그 지정 검색은 답 없는 질문에서도 탐색 모드로 남아 있습니다. 평가 자료는 모두
-프로젝트 관리자가 작성한 합성 데이터입니다. 위 데모는 이 성능 측정과 별개인 실제
-`a057eab` 실행입니다.
+`structuredContent`로 둘 다 반환합니다. HF를 모두 오프라인으로 통제하면
+후보의 첫 응답은 `main`보다 약 0.6초 늦습니다. 도구 정의는
+`main`보다 1,175 o200k 토큰 크지만 초기 v2보다는 작고 lean은 `main`보다 작습니다.
+답이 없는 질문에 보이는 기억은 평균 1개 미만에서 약한 일치 3개쯤으로 늘었고, 그만큼
+토큰도 더 듭니다(`recall_context` 텍스트 블록 평균 81 → 374). 태그 지정 검색은
+답 없는 질문에서도 탐색 모드로 남아 있습니다. 평가 자료는 모두 프로젝트 관리자가
+작성한 합성 데이터입니다. 위 데모는 이 성능 측정과 별개인 실제 `a057eab` 실행입니다.
 
 ---
 
@@ -261,7 +263,7 @@ git pull --ff-only
 
 | 툴 | 하는 일 |
 |------|--------------|
-| `recall_context(query, project?, token_budget?, as_of?, layer?, …)` | **권장하는 불러오기 방법.** 관련성 기준을 통과한 메모리만(또는 `no_answer`) 추정 토큰 예산 안에서 반환하고, 긴 메모리는 핵심 문장으로 줄입니다. id, 생략된 항목, structuredContent와 텍스트를 함께 제공하고 필요하면 `(weak match)`로 표시합니다. |
+| `recall_context(query, project?, token_budget?, as_of?, layer?, …)` | **권장하는 불러오기 방법.** 관련성 기준을 통과한 메모리를 추정 토큰 예산 안에서 반환하고, 긴 메모리는 핵심 문장으로 줄입니다. 통과한 것이 없으면 `no_answer`가 true이고 가장 가까운 것을 3개까지 `(weak match)`로 보여 줍니다. 프로젝트 범위, 필터, 유효 기간 때문에 빠진 것은 `left_out`에 개수를 적습니다. id, 생략된 항목, structuredContent와 텍스트를 함께 제공합니다. |
 | `get_memories(ids, user_id?, max_chars?)` | 불러오기/검색이 반환한 id의 원문과 메타데이터를 선택한 사용자 범위에서 조회. |
 | `search_memories(query, tags?, project?, as_of?, layer?, …, full_text?)` | 의미/어휘 검색과 결합 가능한 필터(`mem_type`, `origin`, `min_confidence`, 날짜 범위, status 등). 메모리를 **ID와 함께** 반환(📌 고정, `[type]`, «provenance», `(conf: …)`, `#tags` 표시). 기본 답변은 토큰 예산 안에서 생략되거나 줄어든 본문을 `get_memories(ids)`로 안내하고, `full_text=True`는 예산 이전의 전문 출력입니다. |
 | `add_memory(text, user_id?, tags?, mem_type?, origin?, source?, confidence?, supersedes?, force?, layer?, valid_from?, valid_to?)` | 사실 하나를 그대로 저장. 호출한 에이전트가 중복 대신 조정할 수 있도록 가까운 기존 메모리를 함께 반환. `supersedes`로 대체 관계를 같은 호출에서 기록. |
@@ -281,9 +283,9 @@ git pull --ff-only
 | `set_memory_type(memory_id, mem_type)` | 의미 유형 하나 설정(`fact`, `decision`, `instruction`, `event`, …). |
 | `set_provenance(memory_id, origin?, source?)` | explicit/inferred/imported 출처와 자유 텍스트 source 기록. |
 | `set_confidence(memory_id, confidence?)` | low/medium/high 신뢰도 기록. |
-| `set_validity(memory_id, valid_from?, valid_to?)` | 저장 시점과 분리해 그 사실이 언제 유효한지 설정. |
+| `set_validity(memory_id, valid_from?, valid_to?)` | 저장 시점과 분리해 그 사실이 언제 유효한지 설정. 비워 둔 쪽은 그대로 두고, `none`은 그쪽만 지우며, 둘 다 비우면 모두 지움. |
 | `set_memory_layer(memory_id, layer?)` | semantic / episodic / procedural / working 계층 설정(`core`는 고정해야 들어감). |
-| `supersede_memory(new_id, old_ids, reason?)` | 옛 메모리를 삭제하지 않고 대체됨으로 표시. |
+| `supersede_memory(new_id, old_ids, reason?)` | 옛 메모리를 삭제하지 않고 대체됨으로 표시. 되돌리기도 됨: B가 A를 대체한 뒤 `supersede_memory(A, B)`를 부르면 A가 다시 현재가 됨. |
 | `set_status(memory_id, status)` | active/superseded/retired 상태 설정. |
 
 ### 별칭, 정리, 관계
@@ -337,7 +339,8 @@ git pull --ff-only
    - Task start: call recall_context with the task's key terms and the current project
      (use search_memories for exact filters).
    - Before asking the user anything: recall first — the answer may already be stored;
-     if recall returns no_answer, say it is not stored.
+     if recall returns no_answer, use a weak match only if it states the answer;
+     otherwise say it is not stored.
    - On learning a durable fact (decision, preference, config, path, environment quirk):
      call add_memory immediately, one atomic fact per call.
    - Reconcile, don't duplicate: update_memory to refine/merge; use the
@@ -372,7 +375,12 @@ git pull --ff-only
   pinned, always-on core memory. (Claude Code: import it with `@~/.only-my-mem0ry/CORE_MEMORY.md`.)
   ```
 
-미러 파일은 자동 생성됩니다(고정/해제할 때와 백엔드가 시작할 때 다시 동기화). 손으로
+코어에는 지금 맞는 사실만 들어갑니다. 고정된 메모리가 대체되거나, 은퇴하거나, 만료됐거나,
+아직 시작되지 않았으면 빠지고(글자 수 한도도 차지하지 않음), 그렇게 바꾼 도구가 대신
+고정할 id를 알려 줍니다. 끝나는 날이 있는 항목에는 날짜(`holds until …`)를 함께 적습니다.
+파일은 시간이 지났다고 스스로 바뀌지 않기 때문입니다.
+
+미러 파일은 자동 생성됩니다(코어가 바뀔 때와 백엔드가 시작할 때 다시 동기화). 손으로
 편집하지 마세요. 코어는 `memory://core` 리소스로도 노출되고 `load_context` 상단에도
 표시됩니다.
 
@@ -409,10 +417,16 @@ project_aliases(project="harbor-cms", aliases="dockside-cms")
 ```
 
 이름은 대소문자와 구분자를 따지지 않으며 두 방향 모두에서 찾을 수 있습니다. `harbor-cms` 범위로
-검색하면 `harbor-cms` 또는 `dockside-cms` 태그가 있는 메모리와 태그가 없거나 공유
-태그가 있는 메모리를 고려하고, 다른 프로젝트 태그만 있는 메모리는 제외합니다. 공유
-태그와 도메인 태그 목록은 `shared_tags`로 설정하며, 직접 설정한 값이 없으면 내장
-기본 목록을 사용합니다. 프로젝트 범위는 검색을 좁히는 방법일 뿐 보안 경계는 아니며,
+검색하면 `harbor-cms` 또는 `dockside-cms` 태그가 있는 메모리, 본문이 그 프로젝트를 말하는
+메모리, 태그가 없거나 공유 태그가 있는 메모리를 고려합니다. 공유 태그와 도메인 태그 목록은
+`shared_tags`로 설정하며, 직접 설정한 값이 없으면 내장 기본 목록을 사용합니다.
+
+태그는 `auth`, `database` 같은 영역일 수도 있습니다. 그래서 범위 안에 잘 맞는 것이 없으면
+다른 태그가 붙은 메모리도 맞는 것이 있을 때 `(weak match, outside the scope)`로 표시해
+보여 줍니다. `projects.json`에 등록된 다른 프로젝트의 태그가 붙은 메모리는 본문을 보이지
+않고, 몇 개가 어느 태그로 맞았는지만 알려 줍니다.
+
+프로젝트 범위는 검색을 좁히는 방법일 뿐 보안 경계는 아니며,
 명시적으로 연결된 관계는 연결된 근거까지 확장될 수 있습니다. `user_id`는 저장소 안에서
 데이터를 나누는 확실한 기준이지만, 신뢰하는 로컬 백엔드에 이미 접근할 수 있는 호출자를
 막는 자격증명이나 접근 통제 경계는 아닙니다.
@@ -537,7 +551,10 @@ mem0는 각 메모리의 `created_at`과 `updated_at`을 이미 저장합니다.
 `curate_memories`는 예전부터 있던 에이전트 주도 프롬프트이며, 실제 변경은 에이전트가
 확인한 명시적 메모리 도구 호출(필요한 delete/update 포함)로 일어납니다. v2의
 `propose_consolidation` 경로는 더 엄격합니다. 제안만 만들고, `review_consolidation`도
-명시적 승인이 있을 때만 적용하거나 되돌립니다.
+명시적 승인이 있을 때만 적용하거나 되돌립니다. "중복"이나 "같은 선호"라고 부르는 것은 남길
+메모리가 다른 메모리의 내용을 모두 담고 있을 때뿐입니다. 값이 다르거나 낱말이 빠지거나
+바뀌었으면(`is → was`, `A에서 B로 → B에서 A로`, `API_KEY → API_KEYS`도 포함) 예전 사실과 새
+사실일 수 있으므로, 어느 쪽이 맞는지 묻고 다른 낱말을 보여 줍니다.
 
 ---
 
@@ -712,6 +729,7 @@ launchd 에이전트는 `ProcessType=Standard`로 돕니다. `Background`면 mac
 | `MEM0_CONFIDENCE_BIAS` | `0` | 선택적 신뢰도 가중치. `0`이면 끔 |
 | `MEM0_RECALL_PIPELINE` | `v2` | `legacy`면 검색이 v2 이전 경로 그대로(설정 롤백) |
 | `MEM0_RECALL_BUDGET` | `1200` | `recall_context` 기본 토큰 예산(추정) |
+| `MEM0_WEAK_FILL` | `3` | 강한 일치가 많아야 하나일 때, 가장 가까운 메모리를 이 개수까지 `(weak match)` 표시로 더해 보임. `0`이면 끔 |
 | `MEM0_RERANKER` | (끔) | `bge-m3` = 선택형 로컬 다국어 재순위 모델 |
 | `MEM0_TOOLSET` | `full` | `lean`이면 노출 스키마에서 관리 도구 8개를 숨김 |
 | `MEM0_SEARCH_BUDGET` | `1500` | `search_memories` 답의 기억 본문 토큰 예산(추정); `0`=전문(`full_text=True`와 같음) |
@@ -785,7 +803,7 @@ launchd 에이전트는 `ProcessType=Standard`로 돕니다. `Background`면 mac
 ```bash
 .venv/bin/python -m pip install pytest ruff
 .venv/bin/python -m pytest           # 단위 + 통합 + 실제 MCP e2e 테스트
-.venv/bin/ruff check server tests bench  # 전체 로컬 린트; CI는 server tests 대상
+.venv/bin/ruff check server tests bench launchd  # 전체 로컬 린트; CI는 bench만 뺌
 ```
 
 단위 테스트는 순수 모듈을 검증하며 모델이 필요 없습니다. 통합 테스트는 일회용

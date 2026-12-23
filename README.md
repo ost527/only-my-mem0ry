@@ -53,7 +53,7 @@ separate from the performance measurements below.
 |---|---|
 | A fresh client or session asks for the same project decision. | Configured clients share one local backend, so the next client can retrieve it. |
 | Korean/English notes are mixed, or a project was renamed. | Recall v2 searches both languages and follows aliases without retagging old memories. |
-| Memory results are too long or only loosely related. | `recall_context` applies relevance checks and a token budget, and reports ids, omissions, `no_answer`, and whether an item is labeled `(weak match)`. |
+| Memory results are too long or only loosely related. | `recall_context` applies relevance checks and a token budget, and reports ids, omissions, `no_answer`, and whether an item is labeled `(weak match)`. When nothing passes, the closest memories are shown with that label instead of calling a stored fact "not stored". |
 | Corrections leave stale answers beside current ones. | Supersede/status, validity periods, feedback, and approval-only cleanup keep current facts visible without deleting history. |
 
 ---
@@ -86,42 +86,45 @@ can reach the port as trusted, and do not bind it to a shared interface.
 ## Measured release evidence
 
 > Same-machine synthetic comparison of public `main` (`b8463e2`), the first
-> public Recall v2 snapshot (`a057eab`, “early v2”), and the fixed-default
-> release candidate. The store has 2,314 fictional memories; latency ranges are
-> two interleaved runs. Token counts are measured MCP payload size in o200k,
-> not billed LLM usage: a client decides whether to forward only the text block
-> or text plus `structuredContent`. Full method, raw data and caveats:
-> [docs/benchmark.md](docs/benchmark.md). See also the
+> public Recall v2 snapshot (`a057eab`, “early v2”), and v0.10.0. The store has
+> 2,314 fictional memories. Answers and token counts were measured with the
+> released code. Times were measured earlier, with the release candidate, and are
+> marked “candidate”; their ranges are two interleaved runs. Token counts are
+> measured MCP payload size in o200k, not billed LLM usage: a client decides
+> whether to forward only the text block or text plus `structuredContent`. Full
+> method, raw data and caveats: [docs/benchmark.md](docs/benchmark.md). See also the
 > [v0.10.0 release notes](docs/releases/v0.10.0.md#english).
 
-| Measurement | main `b8463e2` | early v2 `a057eab` | fixed v2 default |
+| Measurement | main `b8463e2` | early v2 `a057eab` | v0.10.0 |
 |---|---|---|---|
 | `search_memories` hit@1, holdout 3 test (11 answerable) | 6/11 (0.55) ‡ | 11/11 (1.00) | 11/11 (1.00) |
 | `recall_context` hit@1, same questions | n/a | 9/11 (0.82) | 10/11 independent; 11/11 on the same test after a glossary fix prompted by the first run’s miss † |
-| `recall_context` weak-only test (6 unanswerable) | n/a | 5/6 declined; 0.3 shown/question | 5/6 declined; 0.2 shown/question |
-| `search_memories` warm p50 / p95, ms | 289–291 / 344–416 | 112–113 / 190–198 | 52–53 / 93–100 |
-| `recall_context` warm p50 / p95, ms | n/a | 148–149 / 173–186 | 71–72 / 91–95 |
-| Start → first valid answer, as shipped / HF offline control, s | 12.5–13.6 / 7.6 | 12.8–13.2 / 8.1 | 8.2–8.3 / 8.2–8.3 |
-| 4 clients + 1 writer, p50 / p95, ms | 1,219–1,260 / 1,322–1,323 | 704–772 / 1,226–1,252 | 306–312 / 613 |
-| Broad Korean `search_memories`, text block / everything sent, o200k | 3,287 / 6,582 | 3,937 / 7,882 | 1,544 / 3,097 |
-| Tool definitions the model sees, o200k | 3,639 (16 tools) | 6,247 (27 tools) | 4,798 (27 tools); 3,466 with `MEM0_TOOLSET=lean` (19) |
+| `recall_context` weak-only test (6 unanswerable) | n/a | 5/6 declined; 0.3 shown/question | 5/6 declined; 3.0 shown/question, marked as weak matches |
+| `search_memories` warm p50 / p95, ms | 289–291 / 344–416 | 112–113 / 190–198 | candidate: 52–53 / 93–100 |
+| `recall_context` warm p50 / p95, ms | n/a | 148–149 / 173–186 | candidate: 71–72 / 91–95 |
+| Start → first valid answer, as shipped / HF offline control, s | 12.5–13.6 / 7.6 | 12.8–13.2 / 8.1 | candidate: 8.2–8.3 / 8.2–8.3 |
+| 4 clients + 1 writer, p50 / p95, ms | 1,219–1,260 / 1,322–1,323 | 704–772 / 1,226–1,252 | candidate: 306–312 / 613 |
+| Broad Korean `search_memories`, text block / everything sent, o200k | 3,288 / 6,584 | 3,934 / 7,876 | 1,532 / 3,073 |
+| Tool definitions the model sees, o200k | 3,639 (16 tools) | 6,247 (27 tools) | 4,814 (27 tools); 3,455 with `MEM0_TOOLSET=lean` (19) |
 
 † In development, `recall_context` scored 10/11 (0.91) on its first independent
 test. We added `환율/fx` to the glossary after seeing the one missed question
-in the test split. The release candidate's 11/11 on those same questions is
-not an independent result.
+in the test split. The 11/11 of v0.10.0 on those same questions is not an
+independent result.
 
 ‡ `main` uses Chroma's approximate index: hit@1 was 6/11 in both runs here and
 7/11 (0.64) in an earlier matrix on the same data.
 
 Regressions and limits: the default still returns text-tool answers both as
 text and wrapped `structuredContent` for open-session compatibility; with HF
-offline for every version the fixed candidate's first answer is about 0.6 s
-behind `main`; fixed tool definitions cost 1,159 o200k tokens more than `main`
-(though less than early v2, and lean is below `main`); tagged search remains a
-browse mode for weak-only questions; and all corpora are maintainer-written
-synthetic data. The demo above is a real earlier `a057eab` run, separate from
-this performance measurement.
+offline for every version the candidate's first answer is about 0.6 s behind
+`main`; tool definitions cost 1,175 o200k tokens more than `main` (though less
+than early v2, and lean is below `main`); a question without an answer now shows
+about three weak matches instead of fewer than one, which costs more tokens (374
+instead of 81 for a `recall_context` text block, on average); tagged search
+remains a browse mode for weak-only questions; and all corpora are
+maintainer-written synthetic data. The demo above is a real earlier `a057eab` run,
+separate from this performance measurement.
 
 ---
 
@@ -271,7 +274,7 @@ forms; `…` means additional optional filters or controls documented in the sch
 
 | Tool | What it does |
 |------|--------------|
-| `recall_context(query, project?, token_budget?, as_of?, layer?, …)` | **Preferred retrieval path.** Returns only memories that pass the relevance checks (or `no_answer`), within an estimated token budget, with long memories cut to key sentences. Includes ids, omissions, structuredContent and text, plus the `(weak match)` label when present. |
+| `recall_context(query, project?, token_budget?, as_of?, layer?, …)` | **Preferred retrieval path.** Returns the memories that pass the relevance checks, within an estimated token budget, with long memories cut to key sentences. When none passes, `no_answer` is true and up to three of the closest are shown as `(weak match)`. What the project scope, a filter or its validity leaves out is counted in `left_out`. Includes ids, omissions, structuredContent and text. |
 | `get_memories(ids, user_id?, max_chars?)` | Fetch full text and metadata for ids returned by retrieval/search, within the selected user's memories. |
 | `search_memories(query, tags?, project?, as_of?, layer?, …, full_text?)` | Semantic/lexical search with composable filters (`mem_type`, `origin`, `min_confidence`, date windows, status, and more). Returns memories **with IDs** (📌 pinned, `[type]`, «provenance», `(conf: …)`, `#tags` shown). The default answer is budgeted and points omitted or shortened text to `get_memories(ids)`; `full_text=True` restores the pre-budget full output. |
 | `add_memory(text, user_id?, tags?, mem_type?, origin?, source?, confidence?, supersedes?, force?, layer?, valid_from?, valid_to?)` | Store one fact verbatim. Returns nearby existing memories so the calling agent can reconcile instead of duplicating. `supersedes` records a replacement in the same call. |
@@ -291,9 +294,9 @@ forms; `…` means additional optional filters or controls documented in the sch
 | `set_memory_type(memory_id, mem_type)` | Set one semantic type (`fact`, `decision`, `instruction`, `event`, …). |
 | `set_provenance(memory_id, origin?, source?)` | Record explicit/inferred/imported origin and a free-text source. |
 | `set_confidence(memory_id, confidence?)` | Record low/medium/high confidence. |
-| `set_validity(memory_id, valid_from?, valid_to?)` | Set when the fact is valid, independent of when it was stored. |
+| `set_validity(memory_id, valid_from?, valid_to?)` | Set when the fact is valid, independent of when it was stored. A side left empty keeps its value, `none` clears it, both empty clears both. |
 | `set_memory_layer(memory_id, layer?)` | Set semantic / episodic / procedural / working layer (`core` is reached by pinning). |
-| `supersede_memory(new_id, old_ids, reason?)` | Mark older memories as replaced without deleting them. |
+| `supersede_memory(new_id, old_ids, reason?)` | Mark older memories as replaced without deleting them. Going back works too: `supersede_memory(A, B)` after B had replaced A makes A current again. |
 | `set_status(memory_id, status)` | Mark active/superseded/retired lifecycle state. |
 
 ### Aliases, cleanup, and relations
@@ -349,7 +352,8 @@ behavior:
    - Task start: call recall_context with the task's key terms and the current project
      (use search_memories for exact filters).
    - Before asking the user anything: recall first — the answer may already be stored;
-     if recall returns no_answer, say it is not stored.
+     if recall returns no_answer, use a weak match only if it states the answer;
+     otherwise say it is not stored.
    - On learning a durable fact (decision, preference, config, path, environment quirk):
      call add_memory immediately, one atomic fact per call.
    - Reconcile, don't duplicate: update_memory to refine/merge; use the
@@ -384,7 +388,12 @@ search ranking.
   pinned core memory. (Claude Code: import it with `@~/.only-my-mem0ry/CORE_MEMORY.md`.)
   ```
 
-The mirror file is auto-generated (re-synced on every pin/unpin and at backend
+Core holds what is true now: a pinned memory that is superseded, retired, expired or
+not valid yet is left out (and takes no budget), and the tool that changed it names
+the id to pin instead. An entry whose validity ends says so (`holds until …`), because
+the file does not change by itself.
+
+The mirror file is auto-generated (re-synced when core changes and at backend
 startup) — never edit it by hand. Core is also exposed as the `memory://core`
 resource and shown at the top of `load_context`.
 
@@ -419,9 +428,14 @@ project_aliases(project="harbor-cms", aliases="dockside-cms")
 
 Names are matched without regard to case or separators and resolve in both directions. A search
 or retrieval scoped to `harbor-cms` then considers memories tagged `harbor-cms` or
-`dockside-cms`, plus untagged/shared-tag memories, while memories tagged only for
-another project stay out. `shared_tags` configures that shared/domain-tag list; unless
-you configure it, a built-in default list applies. A project scope narrows
+`dockside-cms`, those whose text names the project, and untagged/shared-tag memories.
+`shared_tags` configures that shared/domain-tag list; unless you configure it, a
+built-in default list applies.
+
+A tag can just as well be an area (`auth`, `database`). So when nothing in the scope
+matches well, matching memories with other tags are shown too, marked `(weak match,
+outside the scope)`. Memories tagged for another project in `projects.json` are not
+shown: the answer only says how many match and under which tag. A project scope narrows
 retrieval; it is not a security boundary, and explicit relations can still expand to
 linked evidence. `user_id` is the hard data partition inside the store, but it is not
 a credential or access-control boundary against a caller that can already reach the
@@ -548,7 +562,11 @@ facts stay.
 `curate_memories` is the older agent-driven prompt; any change still happens through
 explicit memory tool calls (including delete/update where the agent confirms them).
 The v2 `propose_consolidation` path is stricter: it creates proposals only, and
-`review_consolidation` applies or reverts them only on explicit approval.
+`review_consolidation` applies or reverts them only on explicit approval. It calls
+memories a duplicate or one repeated preference only when the one it keeps says
+everything the others say. If a value differs, or a word is missing, replaced or moved
+("is" → "was", "from A to B" → "from B to A", `API_KEY` → `API_KEYS`), the two may be an
+old and a new fact, so the proposal asks which one holds and shows the words that differ.
 
 ---
 
@@ -731,6 +749,7 @@ launchd file limit): it is written to the launchd agent and kept by later runs. 
 | `MEM0_CONFIDENCE_BIAS` | `0` | opt-in confidence tie-break weight; `0` = off |
 | `MEM0_RECALL_PIPELINE` | `v2` | `legacy` = exact pre-v2 search path (configuration rollback) |
 | `MEM0_RECALL_BUDGET` | `1200` | default `recall_context` token budget (estimate) |
+| `MEM0_WEAK_FILL` | `3` | when an answer has at most one strong match, the closest memories are added up to this many, marked `(weak match)`; `0` turns this off |
 | `MEM0_RERANKER` | (off) | `bge-m3` = optional local multilingual reranker |
 | `MEM0_TOOLSET` | `full` | `lean` hides eight management tools from the exposed schema |
 | `MEM0_SEARCH_BUDGET` | `1500` | estimated token budget for memory text in a `search_memories` answer; `0` = full text (also `full_text=True`) |
@@ -811,7 +830,7 @@ of `requirements.txt`):
 ```bash
 .venv/bin/python -m pip install pytest ruff
 .venv/bin/python -m pytest           # unit + integration + real-MCP e2e tests
-.venv/bin/ruff check server tests bench  # full local lint; CI covers server tests
+.venv/bin/ruff check server tests bench launchd  # full local lint; CI leaves out bench
 ```
 
 The unit tests cover the pure modules and need no model; the integration tests
