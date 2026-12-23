@@ -149,6 +149,9 @@ sentence-transformers)을 설치하며, 필요할 때만 시작되는 백엔드�
 MEM0_MCP_PORT=8800 MEM0_IDLE_TIMEOUT=900 ./install.sh
 ```
 
+포트나 유휴 시간이 기본값이 아니면 출력되는 스니펫에 `env` 블록이 들어갑니다. 프록시도
+같은 값을 써야 하므로 그대로 두세요.
+
 ### 3. MCP 클라이언트 연결
 
 command 기반 stdio MCP 서버를 지원하는 클라이언트의 설정에 추가하세요. 예를 들어
@@ -199,8 +202,10 @@ git pull --ff-only
 ./install.sh
 ```
 
-`install.sh`는 의존성과 launchd 정의를 새로 고치면서 기존 plist를 타임스탬프가
-붙은 백업으로 보존합니다. 정확성만 보면
+`install.sh`는 의존성과 launchd 정의를 새로 고치면서 기존 설정을 이어받습니다. 값마다
+이번에 준 환경변수, 설치된 plist(직접 넣은 변수 포함), 기본값 순으로 고릅니다. 고른 값과
+출처, 타임스탬프가 붙은 백업의 위치를 화면에 보여 주고, 설치된 plist를 읽지 못하면 아무것도
+바꾸지 않고 멈춥니다. 정확성만 보면
 `launchctl kickstart gui/$(id -u)/com.only-my-mem0ry.server`로 백엔드를 시작하면
 충분하며, 이미 열린 호환 클라이언트 세션이 도구 목록을 다시 받을 필요는 없습니다.
 새 프록시 코드와 성능 개선을 쓰려면 편한 때에 클라이언트를 재시작하세요.
@@ -217,7 +222,8 @@ git pull --ff-only
   스키마를 유지합니다. `MEM0_WRAP_TEXT_RESULTS=0`을 명시적으로 켰다면 해제하세요. 다시
   켤 때는 교체 중 열린 클라이언트 세션이 없을 때만 하세요.
 - **코드:** 백엔드를 멈추고 이전 소스 버전을 체크아웃한 뒤 `./install.sh`를 다시
-  실행합니다. 옛 코드는 v2 사이드카 키/파일을 무시하므로 보통 데이터 복원은 필요 없습니다.
+  실행합니다. 0.10.0보다 앞선 버전의 설치 스크립트는 기본값을 쓰므로 포트나 임베더 등을 다시
+  넘기거나 `.bak` plist를 되돌려 놓으세요. 옛 코드는 v2 사이드카 키/파일을 무시하므로 보통 데이터 복원은 필요 없습니다.
   실제 문제가 생겼을 때만 백업을 사용하세요.
 
 자세한 운영 적용/롤백 런북은
@@ -666,16 +672,19 @@ MEM0_EMBEDDER_MODEL=intfloat/multilingual-e5-small MEM0_EMBEDDER_DIMS=384 \
 모든 프록시는 **같은** 백엔드에 연결하므로, 여러 클라이언트를 동시에 열어도 Chroma에
 쓰는 프로세스는 하나입니다.
 
+launchd 에이전트는 `ProcessType=Standard`로 돕니다. `Background`면 macOS가 느린 코어에
+묶어 둡니다. 한 측정에서 시작이 8.5초 대신 35~55초(프록시는 40초만 기다림), 검색 한 번이 약
+40ms 대신 160~420ms 걸렸습니다. 대신 시작과 검색 순간에는 다른 앱과 CPU를 나눠 씁니다.
+
 ---
 
 ## 설정
 
-**백엔드** (`server/mem0_mcp_server.py`). `install.sh`는 `MEM0_MCP_PORT`,
-`MEM0_IDLE_TIMEOUT`, `MEM0_EMBEDDER_MODEL`, `MEM0_EMBEDDER_DIMS`, `MEM0_MAX_FILES`를 전달하면 launchd
-에이전트에 반영합니다(예: `MEM0_EMBEDDER_MODEL=… MEM0_EMBEDDER_DIMS=… ./install.sh`).
-아래의 **그 외** 변수를 설정하려면 `launchd/com.only-my-mem0ry.server.plist.template`을
-편집한 뒤 `install.sh`를 재실행하거나(또는 생성된
-`~/Library/LaunchAgents/com.only-my-mem0ry.server.plist`을 직접 편집), 다시 로드하세요:
+**백엔드** (`server/mem0_mcp_server.py`). 아래 변수는 무엇이든 `install.sh`에 넘기면 됩니다
+(예: `MEM0_EMBEDDER_MODEL=… MEM0_EMBEDDER_DIMS=… ./install.sh`, launchd 파일 수 제한은
+`MEM0_MAX_FILES`). launchd 에이전트에 기록되고 다음 실행에도 이어집니다.
+`~/Library/LaunchAgents/com.only-my-mem0ry.server.plist`를 직접 고치고 다시 로드해도 됩니다.
+셸에 `export`해 둔 `MEM0_…` 변수도 넘긴 것으로 치므로 출력되는 값을 확인하세요:
 
 | 변수 | 기본값 | 설명 |
 |-----|---------|-------|

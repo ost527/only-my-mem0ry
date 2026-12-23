@@ -427,9 +427,9 @@ EVAL_VERBOSE=1 .venv/bin/python server/eval_recall.py
    ```bash
    git -C ~/only-my-mem0ry checkout --detach <이 브랜치 커밋 sha>
    ```
-   launchd plist는 바꿀 필요가 없습니다. 기존 NumberOfFiles 8192 설정도 유지됩니다. 앞으로
-   `install.sh`를 다시 돌려도 템플릿이 8192(`MEM0_MAX_FILES`)를 넣고, 기존 plist는
-   `.bak.<ts>`로 남깁니다.
+   plist의 `ProcessType`이 `Background`면 시작과 검색이 몇 배 느립니다. `install.sh`를 다시
+   돌리면 `Standard`로 바뀌고, 포트, 임베더, 직접 넣은 환경변수, NumberOfFiles 등 나머지 설정은
+   그대로 이어집니다(기존 plist는 `.bak.<ts>`로 남음).
 3. **별칭 등록**(선택, 비파괴 새 파일):
    `project_aliases(project="only-my-mem0ry", aliases="mem0-mcp, local-mem0-mcp")`
 4. **시작과 확인**: `launchctl kickstart gui/$(id -u)/com.only-my-mem0ry.server` 후 아무 클라이언트에서

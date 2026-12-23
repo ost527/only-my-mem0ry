@@ -116,6 +116,16 @@ same-machine measurements, not a guarantee.
 - `install.sh`/launchd template now set `NumberOfFiles` soft/hard limits
   (`MEM0_MAX_FILES`, default 8192) and back up an existing plist before
   rewriting it.
+- **`install.sh` keeps your settings when run again**: an environment variable
+  passed now, else the installed plist (variables added by hand included), else
+  the default; it used to reset the port, idle time, embedder and store path to
+  the defaults. It prints each value with its origin and the backup path, stops
+  before any change when the installed plist cannot be read, and adds an `env`
+  block to the printed client entry when the proxy needs one.
+- The launchd agent runs as `ProcessType=Standard` instead of `Background`. In
+  one measurement `Background` took 35-55 s instead of 8.5 s to start, more than
+  the 40 s the proxy waits, and 160-420 ms instead of about 40 ms per search.
+  While it starts or searches it now competes with other apps for the CPU.
 - Tests run on one session-wide throwaway store (`tests/conftest.py`) with
   `MEM0_DIR` isolated too.
 

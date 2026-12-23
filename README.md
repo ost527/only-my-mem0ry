@@ -152,6 +152,9 @@ port or idle timeout at install time if needed:
 MEM0_MCP_PORT=8800 MEM0_IDLE_TIMEOUT=900 ./install.sh
 ```
 
+With a port or idle timeout other than the default, the printed snippet has an `env`
+block: keep it, because the proxy needs the same values.
+
 ### 3. Connect your MCP client
 
 Add the server to a client that supports command-based stdio MCP servers — for
@@ -204,8 +207,11 @@ git pull --ff-only
 ./install.sh
 ```
 
-`install.sh` refreshes dependencies and the launchd definition while preserving a
-timestamped backup of an existing plist. Starting the backend with
+`install.sh` refreshes dependencies and the launchd definition and keeps your settings:
+each one comes from an environment variable you pass now, else from the installed plist
+(variables you added by hand included), else from the default. It prints every value with
+its origin and the path of the timestamped backup, and stops without changing anything
+when the installed plist cannot be read. Starting the backend with
 `launchctl kickstart gui/$(id -u)/com.only-my-mem0ry.server` is enough for
 correctness; an already open compatible client session does not have to re-list
 tools. Restart the client when convenient so it uses the new proxy code and its
@@ -225,7 +231,8 @@ Stores created before the 0.2.0 embedder change need the migration choice in
   into `MEM0_WRAP_TEXT_RESULTS=0`, unset it — and only re-enable it while no
   client session is open across the switch.
 - **Code:** stop the backend, check out the prior source version, and re-run
-  `./install.sh`. Older code ignores the v2 sidecar keys/files, so data restoration
+  `./install.sh`. The installer of a version before 0.10.0 writes the defaults, so pass your
+  port, embedder etc. again or put the `.bak` plist back. Older code ignores the v2 sidecar keys/files, so data restoration
   is normally unnecessary; use the backup only if something actually went wrong.
 
 The detailed operational apply/rollback runbook is
@@ -683,16 +690,20 @@ All three are 384-dim, so `MEM0_EMBEDDER_DIMS` stays `384`. If your store is
 Every proxy connects to the **same** backend, so exactly one process writes to
 Chroma even when several clients are open at once.
 
+The launchd agent runs as `ProcessType=Standard`. As `Background`, macOS keeps it on slow
+cores: in one measurement it took 35–55 s instead of 8.5 s to start (the proxy waits 40 s) and
+160–420 ms instead of about 40 ms per search. In exchange it competes with other apps for the
+CPU while it starts or searches.
+
 ---
 
 ## Configuration
 
-**Backend** (`server/mem0_mcp_server.py`). `install.sh` forwards `MEM0_MCP_PORT`,
-`MEM0_IDLE_TIMEOUT`, `MEM0_EMBEDDER_MODEL`, `MEM0_EMBEDDER_DIMS`, and `MEM0_MAX_FILES` into the launchd
-agent when you pass them (e.g. `MEM0_EMBEDDER_MODEL=… MEM0_EMBEDDER_DIMS=… ./install.sh`).
-To set any **other** variable below, edit
-`launchd/com.only-my-mem0ry.server.plist.template` and re-run `install.sh` (or edit the
-generated `~/Library/LaunchAgents/com.only-my-mem0ry.server.plist` directly), then reload it:
+**Backend** (`server/mem0_mcp_server.py`). Pass any variable below to `install.sh`
+(e.g. `MEM0_EMBEDDER_MODEL=… MEM0_EMBEDDER_DIMS=… ./install.sh`; `MEM0_MAX_FILES` sets the
+launchd file limit): it is written to the launchd agent and kept by later runs. Or edit
+`~/Library/LaunchAgents/com.only-my-mem0ry.server.plist` and reload it. An `export` of a
+`MEM0_…` variable in your shell counts as passed, so look at the values it prints:
 
 | Var | Default | Notes |
 |-----|---------|-------|

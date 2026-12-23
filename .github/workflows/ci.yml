@@ -30,7 +30,7 @@ jobs:
           python -m pip install pytest ruff
 
       - name: Lint (ruff)
-        run: ruff check server tests
+        run: ruff check server tests launchd
 
       - name: Test (pytest)
         run: pytest
