@@ -672,6 +672,8 @@ All three are 384-dim, so `MEM0_EMBEDDER_DIMS` stays `384`. If your store is
    child process.
 2. The proxy runs `launchctl kickstart` if the shared backend is not already
    running, then forwards tool calls and sends a periodic keepalive.
+   If the backend dies during a call, the call ends with an error that asks you to check
+   whether it was saved; the proxy never repeats it on its own. A slow backend is waited for.
 3. When you close the client, the proxy exits. Once no client is keeping the
    backend alive, the backend exits after `MEM0_IDLE_TIMEOUT` seconds and frees
    its RAM. It waits for in-flight memory operations first, so a write is not

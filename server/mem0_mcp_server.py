@@ -83,7 +83,7 @@ from fastmcp.server.middleware import Middleware  # noqa: E402
 from fastmcp.tools import ToolResult  # noqa: E402
 from mem0 import Memory  # noqa: E402
 
-from mem0_instructions import INSTRUCTIONS  # noqa: E402
+from mem0_instructions import instructions_for  # noqa: E402
 from mem0_store import (  # noqa: E402
     expand as _expand,
     atomic_write,
@@ -246,7 +246,7 @@ async def _lifespan(server):
     finally:
         if task:
             task.cancel()
-        _flush_access_now()           # usage stats are never lost on shutdown
+        _flush_access_now(5.0)        # usage stats are not lost on a normal shutdown
         c = _corpus_cache.get(DEFAULT_USER)
         if c is not None and _index_cache_dirty:
             _save_index_cache(c)      # memories added since start skip tokenizing next time
@@ -327,7 +327,21 @@ def _ensure_cosine_for_new_store() -> None:
 
 _ensure_cosine_for_new_store()
 
-mcp = FastMCP("only-my-mem0ry", lifespan=_lifespan, instructions=INSTRUCTIONS)
+# MEM0_TOOLSET=lean hides the management tools (see _LEAN_HIDDEN below).
+_TOOLSET = "lean" if os.environ.get("MEM0_TOOLSET", "full").strip().lower() == "lean" else "full"
+
+
+def _full_only(words: str):
+    """Leaves `words` (a pointer to a tool that lean hides) out of the lean description."""
+    def edit(fn):
+        assert words in fn.__doc__
+        if _TOOLSET == "lean":
+            fn.__doc__ = fn.__doc__.replace(words, "")
+        return fn
+    return edit
+
+
+mcp = FastMCP("only-my-mem0ry", lifespan=_lifespan, instructions=instructions_for(_TOOLSET))
 mcp.add_middleware(_ActivityMiddleware())
 
 # Per-process boot id: lets the per-client proxy reuse one MCP session and notice a
@@ -340,7 +354,29 @@ _BOOT_ID = os.urandom(8).hex()
 @mcp.custom_route("/health", methods=["GET"])
 async def _health(request):
     from starlette.responses import JSONResponse
-    return JSONResponse({"ok": True, "boot": _BOOT_ID})
+    return JSONResponse({"ok": True, "boot": _BOOT_ID, "pid": os.getpid(), "toolset": _TOOLSET})
+
+
+class _NoArgumentValues(logging.Filter):
+    """FastMCP logs a call with bad arguments together with the arguments themselves
+    ('input'), i.e. the memory text of an add_memory that missed a parameter. Keep what
+    was wrong (error type, parameter name), drop the values."""
+
+    def filter(self, record):
+        if str(record.msg).startswith("Invalid arguments for tool"):
+            name, detail = (list(record.args or ()) + ["?", ""])[:2]
+            errors = [f"{'.'.join(map(str, e.get('loc') or ()))}: {e.get('type')}"
+                      for e in detail if isinstance(e, dict)] if isinstance(detail, list) else []
+            record.args = (name, "; ".join(errors) or "(details not logged)")
+        return True
+
+
+def _install_log_filter() -> None:
+    import fastmcp.server.server as _fs
+    getattr(_fs, "logger", logger).addFilter(_NoArgumentValues())
+
+
+_install_log_filter()
 
 # Plain-text tools: FastMCP wraps each `-> str` result as structuredContent
 # {"result": <the same text>} under a declared outputSchema. That stays the DEFAULT:
@@ -2264,6 +2300,7 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
 
 
 @_text_tool()
+@_full_only(" (see set_validity)")
 def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                origin: str = "", source: str = "", confidence: str = "",
                supersedes: str = "", force: bool = False, layer: str = "",
@@ -2295,6 +2332,9 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
     vf, vt = normalize_when(valid_from), normalize_when(valid_to)
     if vf is None or vt is None or check_validity(vf or "", vt or ""):
         extra_warnings.append(f"⚠️ Ignored invalid validity ({valid_from!r} → {valid_to!r}); "
+                              "send it as YYYY-MM-DD, from before to."
+                              if _TOOLSET == "lean" else
+                              f"⚠️ Ignored invalid validity ({valid_from!r} → {valid_to!r}); "
                               "set it later with set_validity.")
         vf = vt = ""
     norm_type = normalize_type(mem_type)
@@ -3155,6 +3195,7 @@ def _tool_result(text: str, data: dict) -> ToolResult:
 
 @mcp.tool(output_schema=schemas.RECALL_SCHEMA)
 @_tells_degraded
+@_full_only(" (project_aliases)")
 def recall_context(query: str, project: str = "", token_budget: int = 0, user_id: str = "",
                    tags: str = "", mem_type: str = "", layer: str = "", as_of: str = "",
                    include_superseded: bool = False, max_items: int = 0,
@@ -3332,7 +3373,10 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
     if res["replaced"]:
         msg += f"; withdrew opposite feedback {res['replaced']}"
     if pid:
-        msg += f"; pending proposal {pid} -- approve with review_consolidation"
+        msg += f"; pending proposal {pid} -- " + (
+            "approve with review_consolidation" if _TOOLSET == "full" else
+            "to approve it, run the server with the full tool set (MEM0_TOOLSET=lean hides "
+            "review_consolidation)")
     return _tool_result(f"🗳️ {msg} (id {res['id']})",
                         {"ok": True, "action": "recorded" if res["created"] else "unchanged",
                          "feedback_id": res["id"], "memory_id": memory_id, "signal": sig,
@@ -4084,7 +4128,7 @@ def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: s
 _LEAN_HIDDEN = ("set_validity", "set_memory_layer", "project_aliases", "add_relation",
                 "remove_relation", "explore_relations", "propose_consolidation",
                 "review_consolidation")
-if os.environ.get("MEM0_TOOLSET", "full").strip().lower() == "lean":
+if _TOOLSET == "lean":
     for _name in _LEAN_HIDDEN:
         mcp.remove_tool(_name)
 
@@ -4236,6 +4280,11 @@ def curate_memories() -> str:
         "always-on slot. Stay within the budget.",
         "8. Low usage alone is NOT a reason to delete: keep facts that are still true and durable.",
     ]
+    if _TOOLSET == "full":
+        lines.append("9. For a reviewable, revertible pass, call propose_consolidation and "
+                     "approve/reject its proposals with review_consolidation (supersede-based, "
+                     "nothing deleted).")
+    lines.append("Finish with a short summary of what changed.")
     return "\n".join(lines)
 
 
@@ -4355,21 +4404,37 @@ if __name__ == "__main__":
     transport = os.environ.get("MEM0_MCP_TRANSPORT", "stdio")
 
     def _on_term(signum, frame):
-        # uvicorn captures SIGTERM, drains requests, then RE-RAISES it after its own
-        # shutdown -- which would kill the process before any lifespan/atexit code.
-        # This original handler runs at that point (main thread): persist what only
-        # lives in memory (usage stats, new index entries), then exit normally.
-        _flush_access_now(5.0)
-        c = _corpus_cache.get(DEFAULT_USER)
-        if c is not None and _index_cache_dirty:
-            _save_index_cache(c)
-        raise SystemExit(0)
+        # Persist what only lives in memory (usage stats, new index entries), then go. The
+        # waits are bounded: a tool holding the lock must not keep the process alive.
+        #  http:  uvicorn captures SIGTERM, drains requests, then RE-RAISES it after its own
+        #         shutdown; this handler runs at that point, so a normal exit is enough.
+        #  stdio: nothing drains, and a normal exit would wait for the thread that is
+        #         blocked reading stdin until the client closes it. Die by the signal.
+        got = _store_lock.acquire(timeout=5.0 if transport == "http" else 1.0)
+        if got:
+            try:
+                _flush_access_locked()
+                c = _corpus_cache.get(DEFAULT_USER)
+                if c is not None and _index_cache_dirty:
+                    _save_index_cache(c)
+            except Exception as e:
+                logger.warning("state not saved on SIGTERM: %s", e)
+            finally:
+                _store_lock.release()
+        if transport == "http":
+            raise SystemExit(0)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.raise_signal(signal.SIGTERM)
     signal.signal(signal.SIGTERM, _on_term)
     if transport == "http":
         _idle_enabled = True   # enable idle auto-shutdown for the shared backend
+        host = os.environ.get("MEM0_MCP_HOST", "127.0.0.1")
+        from starlette.middleware import Middleware as AsgiMiddleware
+        from mem0_http_guard import LoopbackOnly, is_loopback
         mcp.run(
             transport="http",
-            host=os.environ.get("MEM0_MCP_HOST", "127.0.0.1"),
+            host=host,
+            middleware=[AsgiMiddleware(LoopbackOnly)] if is_loopback(host) else [],
             port=int(os.environ.get("MEM0_MCP_PORT", "8765")),
             show_banner=False,
         )

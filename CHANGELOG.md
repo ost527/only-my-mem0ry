@@ -153,6 +153,16 @@ same-machine measurements, not a guarantee.
 - An interrupted `migrate_cosine.py`/`migrate_reembed.py` run is reported with the
   command that puts the backup back, instead of serving the partial store; the
   Markdown export and the viewer mark superseded and retired memories.
+- The stdio server ends on SIGTERM (it waited for the client to close stdin), also
+  while a tool is running, after saving the usage stats.
+- A proxied call whose backend died or was replaced ends with an error that asks
+  you to check whether it was saved, instead of waiting forever. It is never sent
+  again automatically, and a slow or paused backend is still waited for.
+- The HTTP backend checks `Host` and `Origin` itself when it listens on loopback:
+  whether FastMCP does so by default differs between the 3.4 releases.
+- A call with invalid arguments no longer writes their values to the log.
+- With `MEM0_TOOLSET=lean`, the instructions, tool descriptions and answers no
+  longer name tools that are hidden.
 - Relation walk is bounded (bridges per entity, rarest entities per bridge,
   frontier size, specific entities only): on entity-rich notes the unbounded
   walk reached ~every memory and cost 0.2-0.8 s per recall at ~2k memories;

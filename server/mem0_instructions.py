@@ -31,3 +31,20 @@ approve/reject its proposals (review_consolidation); nothing changes unapproved.
 say so with memory_feedback -- reading a memory is not feedback.
 - Never store secrets (passwords, API keys, tokens).
 """
+
+
+# MEM0_TOOLSET=lean hides project_aliases, propose_consolidation and
+# review_consolidation: an agent must not be told to call tools it does not have.
+_LEAN = (
+    (" old project names come along via project_aliases.",
+     " old project names come along."),
+    ("- Periodically, or when memory feels noisy, run propose_consolidation and "
+     "approve/reject its proposals (review_consolidation); nothing changes unapproved.\n", ""),
+)
+
+
+def instructions_for(toolset: str) -> str:
+    text = INSTRUCTIONS
+    for full, lean in _LEAN if toolset == "lean" else ():
+        text = text.replace(full, lean)
+    return text

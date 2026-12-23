@@ -9,6 +9,8 @@ kills it on close. The proxy:
   * forwards all MCP calls to that single backend (one Chroma writer, safe for
     multiple concurrent clients),
   * keeps the backend warm with a periodic ping while this client is connected.
+  * ends a call with an error when the backend that was running it is gone (a slow
+    backend is waited for); the call is never sent again on its own.
 When the last client closes, no proxy remains to ping, so the backend
 idle-exits (MEM0_IDLE_TIMEOUT) and frees its RAM. The next client launch starts
 it again. No manual menu-bar toggle required.
@@ -35,13 +37,14 @@ import time
 import socket
 import asyncio
 import subprocess
+from contextvars import ContextVar
 
 # FastMCP's start banner checks PyPI for updates on every proxy start; not wanted.
 os.environ.setdefault("FASTMCP_CHECK_FOR_UPDATES", "off")
 
 # Same dir as this script (sys.path[0]); the proxy must declare the instructions
 # itself because a FastMCP proxy answers initialize without mirroring the backend's.
-from mem0_instructions import INSTRUCTIONS
+from mem0_instructions import instructions_for
 
 HOST = os.environ.get("MEM0_MCP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MEM0_MCP_PORT", "8765"))
@@ -52,6 +55,11 @@ KEEPALIVE = float(os.environ.get("MEM0_PROXY_KEEPALIVE", str(max(5.0, min(IDLE_T
 READY_TIMEOUT = float(os.environ.get("MEM0_BACKEND_READY_TIMEOUT", "40"))
 REUSE = os.environ.get("MEM0_PROXY_REUSE_SESSION", "1").strip().lower() not in ("0", "false", "no")
 HEALTH_URL = f"http://{HOST}:{PORT}/health"
+LOOPBACK = HOST in ("localhost", "::1") or HOST.startswith("127.")
+WATCH_EVERY = 1.0        # seconds between looks at the backend while a call is running
+LOST = ("The memory backend stopped or was restarted while this call was running, so its "
+        "result is lost. If the call was a write, it may or may not have been saved: check "
+        "with search_memories or get_memories before sending it again.")
 
 
 def _log(msg: str) -> None:
@@ -92,16 +100,25 @@ async def _wait_ready(timeout: float) -> bool:
 
 async def _keepalive() -> None:
     from fastmcp import Client
+
+    async def touch():
+        async with Client(URL) as c:
+            # tools/list goes through server middleware -> refreshes the
+            # backend's idle timer (a bare MCP ping may bypass middleware).
+            await c.list_tools()
+
     while True:
         await asyncio.sleep(KEEPALIVE)
         try:
-            async with Client(URL) as c:
-                # tools/list goes through server middleware -> refreshes the
-                # backend's idle timer (a bare MCP ping may bypass middleware).
-                await c.list_tools()
+            # bounded: a ping cut off by a dying backend must not end the keepalive
+            await asyncio.wait_for(touch(), timeout=30)
         except Exception as e:
-            _log(f"keepalive failed ({e}); re-kickstarting backend")
+            _log(f"keepalive failed ({e or type(e).__name__}); re-kickstarting backend")
             _kickstart()
+
+
+# {"at": the /health identity of the backend that runs the current call}
+_CALL: ContextVar = ContextVar("mem0_proxy_call", default=None)
 
 
 class _Upstream:
@@ -119,15 +136,52 @@ class _Upstream:
         self.client, self.boot, self.http = None, None, None
         self.lock = asyncio.Lock()
 
-    async def _boot_id(self):
+    async def identity(self) -> dict:
+        """The backend's /health answer; {} when it has none (older version, timeout),
+        {"refused": True} when nothing listens on the port."""
         import httpx
         if self.http is None:
             self.http = httpx.AsyncClient(timeout=2.0)
         try:
             r = await self.http.get(HEALTH_URL)
-            return (r.json() or {}).get("boot") if r.status_code == 200 else None
+            h = r.json() if r.status_code == 200 else None
+            return h if isinstance(h, dict) and h.get("boot") else {}
+        except httpx.ConnectError:
+            return {"refused": True}
         except Exception:
-            return None
+            return {}
+
+    async def _boot_id(self) -> "str | None":
+        h = await self.identity()
+        call = _CALL.get()
+        if call is not None and h.get("boot"):
+            call["at"] = h
+        return h.get("boot")
+
+    async def wait_until_lost(self, call: dict) -> None:
+        """Returns once the backend running `call` is certainly gone: another boot id
+        answers, or the port is closed AND its process no longer exists. Slow, stopped
+        or still draining backends are none of these, so their calls keep waiting."""
+        refused = 0
+        while True:
+            await asyncio.sleep(WATCH_EVERY)
+            now, at = await self.identity(), call["at"]
+            if now.get("boot"):
+                refused = 0
+                if at is None:
+                    call["at"] = now
+                elif now["boot"] != at["boot"]:
+                    return
+                continue
+            refused = refused + 1 if now.get("refused") else 0
+            if refused < 2 or not LOOPBACK or not isinstance((at or {}).get("pid"), int):
+                continue
+            try:
+                os.kill(at["pid"], 0)
+            except ProcessLookupError:
+                return
+            except OSError:
+                pass
 
     async def _drop(self):
         c, self.client, self.boot = self.client, None, None
@@ -138,9 +192,9 @@ class _Upstream:
                 pass
 
     async def __call__(self):
+        boot = await self._boot_id()
         if not REUSE:
             return self._client_cls(URL)
-        boot = await self._boot_id()
         async with self.lock:
             if boot is None:
                 await self._drop()
@@ -150,7 +204,8 @@ class _Upstream:
             if self.client is None:
                 c = self._client_cls(URL)
                 await c.__aenter__()                   # held open; calls nest on it
-                self.client, self.boot = c, boot
+                # identified again: the backend may have been replaced meanwhile
+                self.client, self.boot = c, await self._boot_id() or boot
             return self.client
 
 
@@ -174,6 +229,8 @@ def _skip_upstream_validation() -> None:
 
 
 async def main() -> None:
+    import anyio
+    from fastmcp.exceptions import ToolError
     from fastmcp.server.middleware import Middleware
     from fastmcp.server.providers.proxy import FastMCPProxy
     _skip_upstream_validation()
@@ -188,7 +245,28 @@ async def main() -> None:
                 _log("backend down; kickstarting before forwarding")
                 _kickstart()
                 await _wait_ready(READY_TIMEOUT)
-            return await call_next(context)
+            call = {"at": None}
+            token = _CALL.set(call)
+
+            async def watch(scope):
+                await upstream.wait_until_lost(call)
+                await asyncio.sleep(WATCH_EVERY)      # an answer already on its way
+                call["lost"] = True
+                _log("backend gone during a call; ending the call with an error")
+                scope.cancel()
+
+            with anyio.CancelScope() as scope:
+                watcher = asyncio.create_task(watch(scope))
+                try:
+                    return await call_next(context)
+                except Exception as e:
+                    if call.get("lost"):
+                        raise ToolError(LOST) from e
+                    raise
+                finally:
+                    watcher.cancel()
+                    _CALL.reset(token)
+            raise ToolError(LOST)
 
     if not _listening():
         _log(f"backend not up; kickstarting {LABEL}")
@@ -196,9 +274,12 @@ async def main() -> None:
     if not await _wait_ready(READY_TIMEOUT):
         _log(f"WARNING: backend {URL} not ready after {READY_TIMEOUT}s; serving anyway")
 
+    # what the backend serves decides what the instructions may mention
     upstream = _Upstream()
+    toolset = (await upstream.identity()).get("toolset") or \
+        os.environ.get("MEM0_TOOLSET", "full").strip().lower()
     proxy = FastMCPProxy(client_factory=upstream, name="only-my-mem0ry",
-                         instructions=INSTRUCTIONS)
+                         instructions=instructions_for(toolset))
     proxy.add_middleware(_EnsureBackend())
     ka = asyncio.create_task(_keepalive())
     try:

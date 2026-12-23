@@ -656,6 +656,8 @@ MEM0_EMBEDDER_MODEL=intfloat/multilingual-e5-small MEM0_EMBEDDER_DIMS=384 \
 1. IDE나 CLI를 열면 클라이언트가 `server/mem0_proxy.py`(stdio)를 자식 프로세스로 실행합니다.
 2. 프록시는 공유 백엔드가 떠 있지 않으면 `launchctl kickstart`로 시작하고, 이후 도구
    호출을 전달하면서 주기적으로 연결 유지 신호(keepalive)를 보냅니다.
+   호출 중에 백엔드가 죽으면 저장됐는지 확인하라는 오류로 그 호출을 끝내며, 프록시가 스스로
+   다시 보내지는 않습니다. 느리기만 한 백엔드는 기다립니다.
 3. 클라이언트를 닫으면 프록시도 종료됩니다. 백엔드를 사용 중인 클라이언트가 없으면
    백엔드는 `MEM0_IDLE_TIMEOUT` 초가 지난 뒤 종료하고 RAM을 반환합니다. 진행 중인 메모리
    작업이 끝날 때까지 기다리므로 쓰기를 중간에 끊지 않도록 설계했습니다.

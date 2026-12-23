@@ -8,7 +8,7 @@
 #    silently change ranking/storage, so this one is locked.
 #  - The rest use compatible ranges capped below the next major, so fresh installs
 #    stay easy across platforms and Python versions. Tested with chromadb 1.5.9,
-#    sentence-transformers 5.5.1, fastmcp 3.4.2.
+#    sentence-transformers 5.5.1, fastmcp 3.4.0 and 3.4.16.
 # When bumping any dependency, re-run the test suite (tests/) and
 # server/eval_recall.py first.
 mem0ai==2.0.4
