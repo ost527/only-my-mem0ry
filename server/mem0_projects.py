@@ -28,7 +28,7 @@ import logging
 from mem0_store import (
     atomic_write, make_private_dir, read_json_state, StateUnreadable, StateWriteError,
 )
-from mem0_text import norm_key
+from mem0_text import norm_key, word_pieces
 
 logger = logging.getLogger("mem0-mcp.projects")
 
@@ -172,3 +172,26 @@ def scope_class(tags, scope_keys: set, shared_keys: set) -> str:
     if not keys or keys <= shared_keys:
         return "shared"
     return "out"
+
+
+def names_project(text: str, scope_keys: set, known_keys=()) -> bool:
+    """Does the text say one of these project names (norm keys), as whole words? "Nova
+    Recall의", nova_recall and nova-recall/server.py name nova-recall; "atlassian" does
+    not name atlas. Where a longer configured name (`known_keys`) stands, that one is
+    meant: "recall-cloud" does not name recall."""
+    keys = {*scope_keys, *known_keys}
+    longest = max(map(len, keys), default=0)
+    words = word_pieces(text)
+    i = 0
+    while i < len(words):
+        said, j, joined = None, i, ""
+        while j < len(words) and len(joined) < longest:
+            for form in words[j]:                   # with and without its particle
+                if joined + form in keys:
+                    said = (joined + form, j)
+            joined += words[j][0]
+            j += 1
+        if said and said[0] in scope_keys:
+            return True
+        i = said[1] + 1 if said else i + 1
+    return False

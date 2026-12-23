@@ -110,3 +110,27 @@ class TestUserGlossary:
         p.write_text("{nope", encoding="utf-8")
         assert load_user_glossary(str(p)) == []
         assert load_user_glossary("") == []
+
+
+class TestWhose:
+    """The owner of the notes says whose, not what: any note may name the user."""
+
+    def test_the_owner_word_counts_only_next_to_another_one(self):
+        for q, owner in (("user bicycle", "user"), ("the user's bike", "user"),
+                         ("사용자의 자전거", "사용자"), ("유저 생일이 언제야?", "유저")):
+            a = analyze_query(q)
+            assert [c.surface for c in a["concepts"] if c.whose] == [owner], q
+            assert a["cut"] and "user" not in a["content_text"] and "사용자" not in a["content_text"]
+
+    def test_a_question_about_the_user_keeps_it_as_content(self):
+        for q in ("사용자 정보", "user info", "what do we know about the user?", "사용자"):
+            a = analyze_query(q)
+            assert a["concepts"] and not any(c.whose for c in a["concepts"]) and not a["cut"], q
+        for q in ("users table name", "user-service port"):       # a product's users, a name
+            assert not any(c.whose for c in analyze_query(q)["concepts"]), q
+
+    def test_contractions_leave_no_word_behind(self):
+        surfaces = {c.surface for q in ("what's my dog's name?", "why don't we use gzip?",
+                                        "what’s the default branch?") for c in
+                    analyze_query(q)["concepts"]}
+        assert surfaces == {"dog", "name", "gzip", "default", "branch"}

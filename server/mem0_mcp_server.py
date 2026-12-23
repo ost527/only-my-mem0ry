@@ -106,6 +106,7 @@ from mem0_store import (  # noqa: E402
     apply_labels,
     content_hash,
     render_core_file,
+    core_until,
     core_used,
     normalize_tags,
     normalize_type,
@@ -128,16 +129,17 @@ from mem0_retrieval import (  # noqa: E402
 )
 from mem0_text import (  # noqa: E402
     doc_tokens, doc_words, analyze_query, norm_key, glossary_index, load_user_glossary,
-    concept_keys, translit_map,
+    concept_keys, translit_map, is_korean,
 )
 import mem0_recall as recall  # noqa: E402
 from mem0_budget import estimate_tokens, ESTIMATOR, extract_evidence  # noqa: E402
 from mem0_lifecycle import (  # noqa: E402
     MEMORY_LAYERS, SETTABLE_LAYERS, normalize_layer, effective_layer, normalize_when,
-    check_validity, query_window, interval, overlaps, iso as _iso_dt, parse_when,
+    check_validity, query_window, interval, overlaps, in_gap, links_of, not_current, state_mark,
+    replacers_of, cannot_replace, bring_back, local_day, local_iso, iso as _iso_dt, parse_when,
 )
 from mem0_projects import (  # noqa: E402
-    Projects, clean_projects, scope_class, DEFAULT_SHARED_TAGS,
+    Projects, clean_projects, scope_class, names_project, DEFAULT_SHARED_TAGS,
 )
 from mem0_aux import (  # noqa: E402
     open_aux, FEEDBACK_SIGNALS, DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN,
@@ -147,7 +149,8 @@ from mem0_rerank import Reranker  # noqa: E402
 from mem0_consolidate import (  # noqa: E402
     text_hash as _thash, analyze as _consolidation_analyze, proposal_id as _proposal_id,
     expired_working as _expired_working, duplicates as _duplicates, disagreeing as _disagreeing,
-    named_values as _named_values, loses_value as _loses_value,
+    named_values as _named_values, loses_value as _loses_value, difference as _difference,
+    may_replace as _may_replace, both_preferences as _both_preferences,
     stands_in as _stands_in, HOLD_TOGETHER as _HOLD_TOGETHER,
 )
 import mem0_schemas as schemas  # noqa: E402
@@ -485,6 +488,7 @@ def _dense_search(query: str, uid: str, limit: int):
         items.append({
             "id": getattr(r, "id", None),
             "memory": payload.get("data", ""),
+            "created_at": payload.get("created_at", ""),
             "score": getattr(r, "score", None),
         })
     items.sort(key=lambda x: x["score"] if x["score"] is not None else float("inf"))
@@ -948,18 +952,12 @@ def _fmt_confidence(confmap: dict, mid) -> str:
     return f" (conf: {c})" if c else ""
 
 
-def _fmt_status(statusmap: dict, supmap: dict, mid) -> str:
-    """Leading marker for a non-active memory, or '' for the normal case. Only
-    shown when the caller opted into seeing stale memories, so it reads as a
-    warning rather than noise."""
-    st = status_of(statusmap, mid)
-    if st == "active":
-        return ""
-    if st == "retired":
-        return " 🛑RETIRED"
-    by = [n for n, e in (supmap or {}).items()
-          if mid in ((e or {}).get("replaces") if isinstance(e, dict) else (e or []))]
-    return f" ⚠️SUPERSEDED{(' by ' + by[0]) if by else ''}"
+def _mark(meta: dict, mid, created="", links=None) -> str:
+    """Leading marker for a memory that does not hold now (superseded, retired, expired,
+    not valid yet), '' for the normal case: a stale text shown without one reads as
+    current truth."""
+    mark = state_mark(mid, meta, {mid: created}, links)
+    return f" {mark}" if mark else ""
 
 
 def _labels(tags=None, mtype="", origin="", source="", conf="", layer="", vf="", vt="",
@@ -1127,15 +1125,18 @@ def _memory_text(memory_id: str):
 
 
 def _core_items(meta: dict) -> list:
-    """Resolve pinned ids to [{id, memory}], dropping (and persisting away) ids
-    whose memory was deleted out-of-band."""
-    items, stale = [], []
+    """The pinned memories that hold now: [{id, memory, until?}] (`until`: when one with a
+    set end stops holding). Ids whose memory was deleted out-of-band are dropped (and
+    persisted away); one that no longer holds, or not yet, keeps its pin but is left out
+    (_core_note tells)."""
+    items, stale, links = [], [], links_of(meta)
     for mid in meta.get("pinned", []):
-        text = _memory_text(mid)
+        text, created = _memory_text_and_created(mid)
         if text is None:
             stale.append(mid)
-        else:
-            items.append({"id": mid, "memory": text})
+        elif not not_current(mid, meta, {mid: created}, links=links):
+            end = parse_when((meta["validity"].get(mid) or {}).get("to"))
+            items.append({"id": mid, "memory": text, **({"until": _clock(end)} if end else {})})
     if stale:
         meta["pinned"] = [i for i in meta["pinned"] if i not in stale]
         try:
@@ -1143,6 +1144,94 @@ def _core_items(meta: dict) -> list:
         except (StateUnreadable, StateWriteError) as e:       # tidying up; not worth failing
             logger.warning("dropped pins not saved: %s", e)
     return items
+
+
+def _clock(when: tuple) -> str:
+    """A parsed date/time (parse_when) as local 'YYYY-MM-DD[ HH:MM]'."""
+    dt, date_only = when
+    dt = dt if date_only else dt.astimezone()
+    return dt.strftime("%Y-%m-%d" if (dt.hour, dt.minute) == (0, 0) else "%Y-%m-%d %H:%M")
+
+
+def _aside(fn):
+    """For notes in the answer of a change that is saved already: when one cannot be written,
+    the answer goes without it instead of calling the change failed."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as e:
+            logger.warning("%s left out: %s", fn.__name__.strip("_"), e)
+            return ""
+    return run
+
+
+@_aside
+def _core_note(meta: dict, ids=None) -> str:
+    """A line for every pinned memory (of `ids`) that core memory leaves out because it does
+    not hold now, with the id to pin instead."""
+    lines, links = [], links_of(meta)
+    for mid in meta.get("pinned", []):
+        text, created = _memory_text_and_created(mid) if ids is None or mid in ids else (None, None)
+        mark = state_mark(mid, meta, {mid: created}, links) if text is not None else ""
+        if not mark:
+            continue
+        new = next((x for x in replacers_of(mid, meta, links) if not not_current(
+            x, meta, _created_of([x]), links=links)), None)
+        lines.append(f"📌 '{mid}' is pinned but {mark}, so core memory leaves it out: "
+                     + (f"pin_memory('{new}') instead and " if new and new not in meta["pinned"]
+                        else "") + f"unpin_memory('{mid}').")
+    return "\n".join(lines)
+
+
+def _created_of(ids) -> dict:
+    return {mid: _memory_text_and_created(mid)[1] for mid in ids}
+
+
+@_aside
+def _hidden_note(meta: dict, mid: str) -> str:
+    """For the answer of a tool that set a date or layer: does the memory hold now? If not,
+    it has just left normal recall ('' or one sentence to append)."""
+    created = _created_of([mid])
+    mark = _mark(meta, mid, created[mid])
+    if not mark:
+        return ""
+    start, end, _ = interval(mid, meta, created)
+    never = start is not None and end is not None and end <= start
+    return (f" Not in normal recall now:{mark}; " + (
+        "it ends before it begins, so as_of does not find it either." if never else
+        "as_of=<date> or include_superseded=True finds it."))
+
+
+@_aside
+def _ends_note(meta: dict, new_id: str, olds) -> str:
+    """'' or a warning that what replaced `olds` has an end itself."""
+    end = interval(new_id, meta, _created_of([new_id]))[1] if olds else None
+    return "" if end is None else (
+        f"ℹ️ '{new_id}' itself holds only until {local_day(_iso_dt(end))}: after that none of them is "
+        f"in normal recall. If the older fact holds again then: set_status('{olds[0]}', 'active').")
+
+
+@_aside
+def _after_change(meta: dict, ids) -> str:
+    """For the answer of a tool that changed whether memories hold ('' or lines to append):
+    pinned ones are taken out of, or back into, core memory; and when one that had
+    replaced others does not hold any more, neither fact is left in normal recall."""
+    notes = []
+    if set(ids) & set(meta["pinned"]):
+        used = core_used(_core_items(meta))
+        notes = [_refresh_core(meta), _core_note(meta, ids),
+                 f"⚠️ Core memory is over its budget ({used}/{CORE_BUDGET} chars): unpin or shorten "
+                 "an entry." if used > CORE_BUDGET else ""]
+    links = links_of(meta)
+    for mid in ids:
+        olds = [o for o, new in links[0].items() if mid in new
+                and status_of(meta["status"], o) == "superseded"]
+        if olds and not_current(mid, meta, _created_of([mid]), links=links):
+            notes.append(f"⚠️ It had replaced {', '.join(olds)}, still superseded: none of them is in "
+                         f"normal recall now. If the older fact holds again: set_status('{olds[0]}', "
+                         "'active').")
+    return "".join("\n" + n for n in notes if n)
 
 
 def _sync_core_file(items: list) -> str:
@@ -1437,6 +1526,53 @@ def _normtext(c: "_Corpus", i: int) -> str:
     return nt[i]
 
 
+def _naming(c: "_Corpus", scope_keys: set, alias_map: dict) -> set:
+    """The memories (by index) that say the name of a project of this scope
+    (names_project), looked up once per corpus and scope."""
+    key = frozenset(scope_keys)
+    known = c.__dict__.setdefault("named", {}).setdefault(key, {"upto": 0, "said": set()})
+    for i in range(known["upto"], len(c.ids)):
+        nt = _normtext(c, i)
+        if any(k in nt for k in key) and names_project(c.texts[i], key, alias_map):
+            known["said"].add(i)
+    known["upto"] = len(c.ids)
+    return known["said"]
+
+
+def _scope_test(c: "_Corpus", meta: dict, scope_keys: set, shared: set, alias_map: dict):
+    """scope_class() that also reads the text, as a function of the index of a memory: one
+    that names the project belongs to it whatever its tags are ('in'; 'shared' when it is
+    filed under another configured project). A tag can be an area (auth, database) just as
+    well as a project."""
+    tkeys, naming = _tag_keys(meta), _naming(c, scope_keys, alias_map)
+    by_tags = {}                                # a store has few different sets of tags
+
+    def scope_of(i: int) -> str:
+        keys = tkeys.get(c.ids[i], frozenset())
+        cls = by_tags.get(keys)
+        if cls is None:
+            cls = by_tags[keys] = scope_class(keys, scope_keys, shared)
+        if cls == "in" or i not in naming:
+            return cls
+        return "shared" if cls == "out" and any(k in alias_map for k in keys) else "in"
+    return scope_of
+
+
+def _left_out(c: "_Corpus", meta: dict, left: dict, shared: set) -> dict:
+    """Summary of the memories in `left` (index -> what keeps it out of the answer):
+    {count, reasons, tags}, the tags only of what the project scope keeps out."""
+    reasons, counts = {}, {}
+    for i, why in left.items():
+        reasons[why] = reasons.get(why, 0) + 1
+        for t in (meta["tags"].get(c.ids[i]) or []) if why == "scope" else ():
+            counts[t] = counts.get(t, 0) + 1
+    tags = {t: n for t, n in counts.items() if norm_key(t) not in shared}
+    out = {"count": len(left), "reasons": reasons} if left else {}
+    if tags:
+        out["tags"] = dict(sorted(tags.items(), key=lambda kv: -kv[1])[:8])
+    return out
+
+
 def _tag_keys(meta: dict) -> dict:
     """{memory id: frozenset of normalized tag keys}, cached per sidecar version
     for the shared read copy."""
@@ -1451,7 +1587,7 @@ def _tag_keys(meta: dict) -> dict:
 
 
 def _visibility(c: "_Corpus", meta: dict) -> list:
-    """Per memory (status, interval start, interval end, created start) for the
+    """Per memory (status, interval start, interval end, created start, gaps) for the
     current sidecar version -- the date-parsing part of the visibility test,
     cached instead of redone for every memory on every query."""
     shared = meta is _meta_state["meta"]
@@ -1459,20 +1595,21 @@ def _visibility(c: "_Corpus", meta: dict) -> list:
     cached = c.__dict__.get("vis")
     if shared and cached and cached[0] == key:
         return cached[1]
-    smap = meta.get("status", {})
+    smap, links = meta.get("status", {}), links_of(meta)
     rows = []
     for mid in c.ids:
-        start, end, _ = interval(mid, meta, c.created)
+        start, end, _ = interval(mid, meta, c.created, links)
         born = parse_when(c.created.get(mid))
-        rows.append((status_of(smap, mid), start, end, born[0] if born else None))
+        rows.append((status_of(smap, mid), start, end, born[0] if born else None,
+                     links[1].get(mid)))
     if shared:
         c.vis = (key, rows)
     return rows
 
 
 def _visible_row(row, view: dict) -> bool:
-    """_visible() on a precomputed row (same rules)."""
-    st, start, end, born = row
+    """Is a memory (its _visibility row) visible in this view?"""
+    st, start, end, born, gaps = row
     mode = view["mode"]
     if mode == "status":
         return st in view["statuses"]
@@ -1480,9 +1617,20 @@ def _visible_row(row, view: dict) -> bool:
         return True
     if mode == "as_of" and view.get("all"):
         return born is None or born < view["window"][1]
-    if mode == "current" and st != "active":
-        return False
-    return overlaps(start, end, view["window"])
+    if mode == "current":
+        # (a clock that was set back must not hide what was stored just before)
+        return st == "active" and overlaps(None if start == born else start, end, view["window"])
+    return overlaps(start, end, view["window"]) and not in_gap(gaps, view["window"])
+
+
+def _hidden_by(row, view: dict) -> str:
+    """What hides a memory that _visible_row() leaves out, in a word for the answer."""
+    st, start = row[:2]
+    if view["mode"] != "current":
+        return view["mode"]
+    if st != "active":
+        return st
+    return "not_started" if start is not None and start >= view["window"][1] else "expired"
 
 
 class _Corpus:
@@ -1580,7 +1728,7 @@ def _dense_scores(c: "_Corpus", qa: dict, query: str) -> list:
     import numpy as np
     if c.emb is None or not c.ids:
         return []
-    main = qa["content_text"] if qa["scope_hits"] and qa["content_text"] else query
+    main = qa["content_text"] if qa["cut"] and qa["content_text"] else query
     variants = [main]
     if qa["translated"] and qa["translated"] != main:
         variants.append(qa["translated"])
@@ -1606,22 +1754,6 @@ def _view(as_of: str = "", include_superseded: bool = False, status: str = "") -
     now = datetime.datetime.now().astimezone()
     return {"mode": "current", "window": (now, now + datetime.timedelta(microseconds=1)),
             "label": "current"}
-
-
-def _visible(mid: str, meta: dict, created: dict, view: dict) -> bool:
-    st = status_of(meta.get("status", {}), mid)
-    mode = view["mode"]
-    if mode == "status":
-        return st in view["statuses"]
-    if mode == "all":
-        return True
-    if mode == "as_of" and view.get("all"):
-        start = parse_when(created.get(mid))
-        return start is None or start[0] < view["window"][1]
-    if mode == "current" and st != "active":
-        return False
-    start, end, _ = interval(mid, meta, created)
-    return overlaps(start, end, view["window"])
 
 
 def _query_keys(text: str) -> set:
@@ -1711,16 +1843,20 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
 
     tags     strict tag filter (search_memories semantics), each tag expanded
              with its configured aliases
-    project  recall scope: memories tagged for the project or an alias, plus
-             untagged / shared-tag ones; memories tagged for something else are
+    project  recall scope: memories tagged for the project or an alias or naming it,
+             plus untagged / shared-tag ones; memories tagged for something else are
              out (an explicit relation from in-scope evidence can still reach them)
     gate     'strict', 'tiered' (recall_context: strict -> ranked, lenient-only ->
-             low), 'lenient' (search_memories), 'none'
+             weak), 'lenient' (search_memories), 'none'
+
+    `ranked` cleared the gate. `weak` (to be shown after it, marked as such) is what
+    comes closest when nothing or only one memory did; `left_out` counts what would
+    have cleared it but for the scope, a filter or its validity.
     """
     meta = meta if meta is not None else _meta_view()
     c = _corpus(uid)
-    out = {"ranked": [], "low": [], "candidates": 0, "rejected": 0, "scope": {}, "corpus": c,
-           "analysis": None, "stale_evidence": 0}
+    out = {"ranked": [], "weak": [], "candidates": 0, "rejected": 0, "strong": 0, "scope": {},
+           "corpus": c, "analysis": None, "stale_evidence": 0, "left_out": {}}
     if not c.ids:
         return out
     tagmap, typemap = meta.get("tags", {}), meta.get("types", {})
@@ -1771,42 +1907,51 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
 
     visible_any, cand, cls_of = set(), [], {}
     vis = _visibility(c, meta)
-    for i, mid in enumerate(c.ids):
-        if not _visible_row(vis[i], view):
-            continue
+    filtered = bool(want_type or origin or min_conf or want_layer or temporal or tag_keys)
+    scope_of = _scope_test(c, meta, scope_keys, shared, alias_map) if scope_keys else None
+
+    def filtered_by(mid: str) -> str:
+        """The filter of this call that leaves a visible memory out, '' for none."""
         if want_type and typemap.get(mid) != want_type:
-            continue
+            return "mem_type"
         if origin and (provmap.get(mid) or {}).get("origin") != origin:
-            continue
+            return "origin"
         if min_conf and CONFIDENCE_RANK.get(confmap.get(mid), 0) < min_rank:
-            continue
+            return "min_confidence"
         if want_layer and effective_layer(mid, meta) != want_layer:
-            continue
+            return "layer"
         if temporal:
             cdate = date_of(c.created.get(mid))
-            chdate = date_of(c.updated.get(mid) or c.created.get(mid))
             if since and cdate < since:
-                continue
+                return "since"
             if until and (not cdate or cdate > until):
-                continue
-            if changed_since and chdate < changed_since:
-                continue
-        mtags = tagmap.get(mid) or []
+                return "until"
+            if changed_since and date_of(c.updated.get(mid) or c.created.get(mid)) < changed_since:
+                return "changed_since"
         if tag_keys and not (tkeys.get(mid, frozenset()) & tag_keys):
+            return "tags"
+        return ""
+
+    left, outside = {}, False     # index -> condition that leaves the memory out
+    for i, mid in enumerate(c.ids):
+        reason = (_hidden_by(vis[i], view) if not _visible_row(vis[i], view)
+                  else filtered_by(mid) if filtered else "")
+        if reason:
+            left[i] = reason
             continue
         visible_any.add(i)
-        if scope_keys:
-            cls = scope_class(mtags, scope_keys, shared)
-            if cls == "shared" and any(k in _normtext(c, i) for k in scope_keys if len(k) >= 4):
-                cls = "in"
-            cls_of[i] = cls
-            if cls == "out":
+        if scope_of:
+            cls_of[i] = scope_of(i)
+            if cls_of[i] == "out":
+                left[i], outside = "scope", True
                 continue
         cand.append(i)
 
     dense = _dense_scores(c, qa, query)
     stats = recall.robust_stats(dense) if dense else (0.0, 1.0)
-    lex, cov, hits = c.index.score(qa["concepts"], allowed=visible_any)
+    # (matches outside the scope are always counted, others that are left out only when
+    # nothing else matches well: see below)
+    lex, cov, hits = c.index.score(qa["concepts"], None if outside or not left else set(cand))
     event_q = qa["event"]
     priors = {}
     for i in cand:
@@ -1860,41 +2005,43 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
                     d["score"] += g[0]
                     d["graph"], d["via"] = g
             scored.sort(key=lambda d: (-d["score"], d["idx"]))
-    ranked, rejected, low = [], 0, []
+    ranked, near, strong = [], [], 0
     small = len(c.ids) < recall.MIN_GATE_DOCS     # too few memories for crowd statistics
     cset_all = set(cand)
+
+    def clears(d: dict) -> bool:
+        """The strict bar, on the evidence of the memory itself."""
+        if small:
+            return d["cov"] >= recall.COV_GATE or bool(dense) and (
+                dense[d["idx"]] >= recall.RAW_COS_GATE)
+        return recall.is_relevant(d)
+
     for d in scored:
+        strict = clears(d)
         if not qa["concepts"] or gate == "none" or (small and gate == "lenient"):
             ok = True
         elif small:
-            ok = (d["cov"] >= recall.COV_GATE or dense[d["idx"]] >= recall.RAW_COS_GATE
-                  if dense else d["cov"] >= recall.COV_GATE)
+            ok = strict
         else:
             # under a project HINT (unscoped query naming a project), a memory tagged
             # for another project must clear the strict bar even in lenient mode
             strict_here = gate in ("strict", "tiered") or (
                 hint_keys and d["prior"] <= recall.P_OTHER_PROJECT + 1e-9)
-            ok = recall.is_relevant(d, lenient=not strict_here)
+            ok = strict if strict_here else recall.is_relevant(d, lenient=True)
             if not ok and d.get("graph"):
                 # multi-hop evidence still needs a term in common with the question
-                ok = d["cov"] > 0 and d["gate"] + d["graph"] >= recall.F_GATE * 0.8
-        if not ok:
-            rejected += 1
-            # a WEAK match must still share a content term with the question: a
-            # dense-only near-miss is what made weak-only answers noisy
-            if (gate == "tiered" and len(low) < 4 and d["idx"] in cset_all
-                    and d["prior"] > recall.P_OTHER_PROJECT + 1e-9 and d["cov"] > 0
-                    and recall.is_relevant(d, lenient=True)):
-                d.update(id=c.ids[d["idx"]], text=c.texts[d["idx"]], why=["weak match"],
-                         duplicates=[])
-                low.append(d)
-            continue
+                ok = strict = d["cov"] > 0 and d["gate"] + d["graph"] >= recall.F_GATE * 0.8
         i = d["idx"]
+        if not ok:
+            near.append(d)
+            continue
+        strong += strict
         why = []
         if d["z"] >= 2.0:
             why.append(f"semantic z={d['z']:.1f}")
-        if hits.get(i):
-            why.append("terms: " + ",".join(hits[i][:4]))
+        terms = hits(i)
+        if terms:
+            why.append("terms: " + ",".join(terms[:4]))
         if fb.get(i):
             why.append(f"prior {fb[i]:+.2f}")
         d.update(id=c.ids[i], text=c.texts[i], why=why)
@@ -1923,8 +2070,92 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
             copies.remove(newest)
             d.update(id=c.ids[newest], text=c.texts[newest])
         d["duplicates"] = [c.ids[j] for j in copies]
-    out.update(ranked=kept, candidates=len(cand), rejected=rejected, low=low)
+    out.update(ranked=kept, candidates=len(cand), rejected=len(near), strong=strong)
+
+    # Matches that a condition of this call leaves out: "not stored" would be wrong.
+    missed, areas = [], []
+    if left and (outside or not strong):
+        if not outside:
+            lex, cov, _ = c.index.score(qa["concepts"], left)
+        seen = {d["idx"] for d in ranked}                  # reached by an explicit relation
+        floor = min(recall.RAW_COS_GATE, stats[0] + (recall.Z_DENSE_ONLY - 0.5) * stats[1])
+        maybe = [i for i in left if i not in seen and (left[i] == "scope" or not strong) and (
+            cov.get(i) or bool(dense) and dense[i] >= floor)]
+        for d in recall.fuse(maybe, dense, lex, cov, {}, stats, relevant_only=not small):
+            d["clears"] = clears(d) or recall.is_relevant(d)
+            if d["clears"]:
+                missed.append(d)
+            # a tag that is no configured project may be an area of this one (auth, database)
+            if left[d["idx"]] == "scope" and recall.is_relevant(d, lenient=True) and not (
+                    tkeys.get(c.ids[d["idx"]], frozenset()) - shared) & set(alias_map):
+                d["outside"] = True
+                areas.append(d)
+
+    partial = bool(kept) and max(d["cov"] for d in kept) < recall.COV_HALF
+    if not strong or len(kept) < 2 or partial:
+        # Nothing or a single memory cleared the bar, or none that says half of what was
+        # asked: add what comes closest.
+        chosen = {}                             # text -> results shown with it
+        for d in kept:
+            chosen.setdefault(recall.said(d["text"]), []).append(d)
+
+        def distinct(cands: list, n: int) -> list:
+            """The first n of `cands` that say something not shown yet (of copies the newest
+            one, as above; looked for at the top only)."""
+            got = []
+            for k, d in enumerate(cands):
+                if len(got) >= n and k >= 40:
+                    break
+                mid, text = c.ids[d["idx"]], c.texts[d["idx"]]
+                same = chosen.setdefault(recall.said(text), [])
+                twin = next((t for t in same if about(t["idx"]) == about(d["idx"])), None)
+                if twin is not None:
+                    if mid == twin["id"] or mid in twin["duplicates"]:
+                        continue                # met before, in an earlier list
+                    twin["duplicates"].append(mid)
+                    if any(twin is g for g in got) and (
+                            c.created.get(mid, "") > c.created.get(twin["id"], "")):
+                        twin["duplicates"][-1] = twin["id"]
+                        twin.update(id=mid, text=text)
+                elif len(got) < n:
+                    d.update(id=mid, text=text, why=["weak match"], duplicates=[])
+                    same.append(d)
+                    got.append(d)
+            return got
+
+        near = [d for d in near if d["idx"] in cset_all]
+        near = [d for d in near if d["prior"] > recall.P_OTHER_PROJECT + 1e-9] or near
+        # first the ones that share a word with the question and miss the bar by little
+        weak = distinct([d for d in near if d["cov"] > 0 and recall.is_relevant(d, lenient=True)],
+                        2 - len(kept)) if gate == "tiered" else []
+        if not strong:
+            weak += distinct([d for d in areas if d["clears"]], recall.WEAK_FILL)
+        if len(kept) < 2:
+            if kept or weak:                      # only ones that stand out
+                rest = [d for d in near if (d["z"] >= recall.Z_FILL or small and d["cov"] > 0)
+                        and not any(d is w for w in weak)]
+            else:                                 # nothing so far: the closest ones
+                rest = sorted(near + areas, key=lambda d: -d["score"])
+            weak += distinct(recall.in_turns(rest, lambda d: is_korean(c.texts[d["idx"]])),
+                             recall.WEAK_FILL - len(kept) - len(weak))
+        shown_in = {is_korean(d["text"]) for d in kept + weak}
+        if partial and recall.WEAK_FILL and len(shown_in) == 1:
+            # They may all be about the subject and miss the point, because the answer is in
+            # the other language, which the embedder rates lower: add the best one of those.
+            weak += distinct([d for d in near if is_korean(c.texts[d["idx"]]) not in shown_in and (
+                small or d["z"] >= 0 or d["cov"] > 0)], 1)
+        out["weak"] = weak
+        shown = {mid for d in weak for mid in (d["id"], *d["duplicates"])}
+        missed = [d for d in missed if c.ids[d["idx"]] not in shown]
+    out["left_out"] = _left_out(c, meta, {d["idx"]: left[d["idx"]] for d in missed}, shared)
     return out
+
+
+def _search_rows(res: dict) -> list:
+    """What search_memories lists of a _rank_v2 result: [{id, memory, weak: mark}]."""
+    rows = [{"id": d["id"], "memory": d["text"]} for d in res["ranked"][:SEARCH_TOPK]]
+    return rows + [{"id": d["id"], "memory": d["text"], "weak": _weak_mark(d.get("outside"))}
+                   for d in res["weak"][:max(0, SEARCH_TOPK - len(rows))]]
 
 
 def _apply_rerank(res: dict, query: str, mode: str) -> dict:
@@ -1975,9 +2206,12 @@ def _item_meta(mid: str, meta: dict, c: "_Corpus", view: dict) -> dict:
     layer_ = effective_layer(mid, meta)
     if layer_ != "semantic":
         out["layer"] = layer_
+    created_map = c.created if c else {}
     st = status_of(meta.get("status", {}), mid)
     if st != "active":
         out["status"] = st
+    elif view.get("mode") != "current" and not_current(mid, meta, created_map):
+        out["validity"] = not_current(mid, meta, created_map)      # expired | not_started
     tags = (meta.get("tags") or {}).get(mid)
     if tags:
         out["tags"] = list(tags)
@@ -1986,11 +2220,17 @@ def _item_meta(mid: str, meta: dict, c: "_Corpus", view: dict) -> dict:
         out["created"] = date_of(created)
     v = (meta.get("validity") or {}).get(mid) or {}
     if v.get("from") or v.get("to") or view.get("mode") == "as_of":
-        start, end, _ = interval(mid, meta, c.created if c else {})
-        if v.get("from") or view.get("mode") == "as_of":
-            out["valid_from"] = v.get("from") or (date_of(_iso_dt(start)) if start else "")
+        start, end, _ = interval(mid, meta, created_map)
+
+        def bound(given, when):        # a plain date as it was set, a time of day in local time
+            p = parse_when(given)
+            return given if p and p[1] and p[0] == when else local_iso(when)
+        if v.get("from"):
+            out["valid_from"] = bound(v["from"], start)
+        elif view.get("mode") == "as_of":
+            out["valid_from"] = local_day(_iso_dt(start))
         if end is not None:
-            out["valid_to"] = v.get("to") or _iso_dt(end)
+            out["valid_to"] = bound(v.get("to"), end)
     p = (meta.get("provenance") or {}).get(mid) or {}
     if p.get("origin"):
         out["origin"] = p["origin"]
@@ -2004,6 +2244,14 @@ def _item_meta(mid: str, meta: dict, c: "_Corpus", view: dict) -> dict:
     return out
 
 
+def _weak_mark(outside=False) -> str:
+    return "(weak match, outside the scope)" if outside else "(weak match)"
+
+
+_WEAK_ONLY = ("closest WEAK matches below -- verify before relying on them, else say it is "
+              "not stored")
+
+
 def _render_item(it: dict) -> str:
     bits = []
     if it.get("pinned"):
@@ -2015,13 +2263,16 @@ def _render_item(it: dict) -> str:
         bits.append(f"[{kind}]")
     if it.get("status"):
         bits.append(f"⚠️{it['status'].upper()}")
+    if it.get("validity"):
+        bits.append("⌛EXPIRED" if it["validity"] == "expired" else "⏳NOT VALID YET")
     when = it.get("created", "")
     if it.get("valid_from") or it.get("valid_to"):
-        when = f"valid {it.get('valid_from') or '…'}→{str(it.get('valid_to') or '…')[:10]}"
+        when = (f"valid {local_day(it.get('valid_from')) or '…'}→"
+                f"{local_day(it.get('valid_to')) or '…'}")
     if when:
         bits.append(f"({when})")
     if it.get("match") == "weak":
-        bits.insert(0, "(weak match)")
+        bits.insert(0, _weak_mark(it.get("outside_scope")))
     head = f"{it['rank']}. [id: {it['id']}]" + (" " + " ".join(bits) if bits else "")
     tail = ""
     if it.get("truncated"):
@@ -2031,6 +2282,29 @@ def _render_item(it: dict) -> str:
     if it.get("via"):
         tail += f"  ↳ {it['via']}"
     return f"{head} {it['text']}{tail}"
+
+
+_LEFT_OUT_OLD = {"superseded": "superseded", "retired": "retired", "expired": "expired",
+                 "not_started": "not valid yet"}
+
+
+def _left_out_note(left: dict, old: str = "include_superseded=True shows them") -> str:
+    """One line for an answer without a strong match: how many memories do match but are
+    left out by this call, and how to see them ('' when there are none)."""
+    if not left:
+        return ""
+    bits = []
+    for why, n in left["reasons"].items():
+        if why == "scope":
+            tags = ", ".join(f"{t} {k}" for t, k in (left.get("tags") or {}).items())
+            bits.append(f"{n} outside this project scope (tags: {tags}; use project=<name>)")
+        elif why not in _LEFT_OUT_OLD:
+            bits.append(f"{n} by {why}")
+    past = [f"{n} {_LEFT_OUT_OLD[why]}" for why, n in left["reasons"].items()
+            if why in _LEFT_OUT_OLD]
+    if past:
+        bits.append(f"{', '.join(past)} ({old})")
+    return f"⚠️ Matching but left out: {'; '.join(bits)}. Do not call it \"not stored\"."
 
 
 def _render_recall_text(data: dict, text_ids: int | None = None) -> str:
@@ -2048,20 +2322,21 @@ def _render_recall_text(data: dict, text_ids: int | None = None) -> str:
     if sc.get("view") and sc["view"] != "current":
         scope_bits.append(sc["view"])
     scope = (" [" + "; ".join(scope_bits) + "]") if scope_bits else ""
-    b = data["budget"]
-    if data["no_answer"] and not data["items"]:
+    b, om = data["budget"], data["omitted"]
+    left_out = _left_out_note(data.get("left_out")) if data["no_answer"] else ""
+    if data["no_answer"] and not data["items"] and not om["count"]:
         return (f"🧠 No relevant memory for '{data['query']}'{scope} "
                 f"({data.get('candidates', 0)} checked, none cleared the relevance bar). "
-                f"Say it is not stored rather than guessing.")
+                + (left_out or "Say it is not stored rather than guessing."))
     if data["no_answer"]:
-        lines = [f"🧠 No strong match for '{data['query']}'{scope}; closest WEAK matches "
-                 f"below -- verify before relying on them, else say it is not stored. "
+        lines = [f"🧠 No strong match for '{data['query']}'{scope}; {_WEAK_ONLY}. "
                  f"~{b['used_estimate']}/{b['token_budget']} tokens (estimate)"]
     else:
         lines = [f"🧠 Recall '{data['query']}'{scope} — {len(data['items'])} shown, "
                  f"~{b['used_estimate']}/{b['token_budget']} tokens (estimate)"]
     lines += [_render_item(it) for it in data["items"]]
-    om = data["omitted"]
+    if left_out:
+        lines.append(left_out)
     if om["count"]:
         reasons = ", ".join(f"{k} {v}" for k, v in sorted(om["reasons"].items()))
         n_ids = text_ids if text_ids is not None else data.get("_text_ids", _OMIT_TEXT_IDS)
@@ -2075,7 +2350,7 @@ def _render_recall_text(data: dict, text_ids: int | None = None) -> str:
 
 
 _BUDGET_MARGIN = 0.9      # pack to 90%: the client's tokenizer differs from the estimate
-_LOW_TIER_MIN = 2         # below this many strong matches, show weak ones too
+_WEAK_ITEM_TOKENS = 90    # a weak match is a hint: its key sentences are enough
 _MIN_ITEM_TOKENS = 40     # below this much budget left no further item can fit
 _est_text = functools.lru_cache(maxsize=4096)(estimate_tokens)
 _OMIT_TEXT_IDS = 6        # omitted ids listed in the TEXT (structured lists up to 10)
@@ -2175,8 +2450,13 @@ def _pack(data: dict, cands: list, budget: int, max_items: int, terms: set,
     head = _render_recall_text({**data, "no_answer": False,
                                 "budget": {**data["budget"], "used_estimate": budget}})
     used = cost(head, {k: v for k, v in data.items() if k != "items"}) + 25
+    def fill_in(cand) -> bool:
+        return cand["meta"].get("match") == "weak" and not data["no_answer"]
+
     if used + 40 > limit:
         for cand in cands:
+            if fill_in(cand):
+                break
             if data["omitted"]["count"] < 3:
                 omit(cand, "budget")
             else:
@@ -2186,7 +2466,10 @@ def _pack(data: dict, cands: list, budget: int, max_items: int, terms: set,
         return data
     cap = max(60, int(limit * 0.5))
     for cand in cands:
-        item_cap = min(cap, 90) if cand["meta"].get("match") == "weak" else cap
+        if fill_in(cand) and (len(data["items"]) >= max_items
+                              or limit - used < _MIN_ITEM_TOKENS):
+            break                               # no room next to the strong ones: not missed
+        item_cap = min(cap, _WEAK_ITEM_TOKENS) if cand["meta"].get("match") == "weak" else cap
         if len(data["items"]) >= max_items:
             omit(cand, "max_items")
             continue
@@ -2253,7 +2536,7 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
         res = _rank_v2(query, uid, view=view, meta=meta, tags=tags, project=project,
                        mem_type=norm_t, layer=layer, gate="tiered", relations=expand_relations)
         c = res["corpus"]
-        for d in res["ranked"] + res["low"]:
+        for d in res["ranked"] + res["weak"]:
             d["meta"] = _item_meta(d["id"], meta, c, view)
     res = _apply_rerank(res, query, rerank)
     qa = res.get("analysis") or {"concepts": []}
@@ -2273,15 +2556,17 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
     rr = res.get("reranker") or {}
     if rerank != "off" and (rr.get("applied") or _reranker.enabled):
         data["reranker"] = {k: v for k, v in rr.items() if v not in (None, "")}
-    # fewer than two strong matches: append up to two WEAK matches (lenient gate),
-    # labelled and kept short, rather than risk a false "no answer"
-    tail = res["low"][:max(0, min(2, _LOW_TIER_MIN - len(res["ranked"])))]
+    if res["left_out"]:
+        data["left_out"] = res["left_out"]
+    # the closest memories, labelled and kept short, rather than a false "no answer"
     for d in res["ranked"]:
         d["meta"]["match"] = "strong"
-    for d in tail:
+    for d in res["weak"]:
         d["meta"]["match"] = "weak"
-    if res["ranked"] or tail:
-        _pack(data, res["ranked"] + tail, budget, max_items, terms, explain,
+        if d.get("outside"):
+            d["meta"]["outside_scope"] = True
+    if res["ranked"] or res["weak"]:
+        _pack(data, res["ranked"] + res["weak"], budget, max_items, terms, explain,
               "both" if budget_scope == "both" else "text")
         if any(it["truncated"] for it in data["items"]) or data["omitted"]["count"]:
             ids = [it["id"] for it in data["items"] if it["truncated"]] + data["omitted"]["ids"]
@@ -2307,7 +2592,7 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
         {k: v for k, v in data.items() if k != "_text_ids"})
     if record_access and data["items"]:
         with _store_lock:                 # usage stats only; never a ranking signal
-            _record_access([it["id"] for it in data["items"]])
+            _record_access([it["id"] for it in data["items"] if it.get("match") != "weak"])
     return data
 
 
@@ -2389,14 +2674,25 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
             # genuinely new. Nothing is stored on refusal.
             if (_DUP_GATE and not sup_ids and not force
                     and top_sim is not None and top_sim >= _DUP_GATE_THRESHOLD):
-                dup = related[0]
-                did = dup.get("id", "N/A")
+                dup, shown = related[0], _meta_view()
+                did, links = dup.get("id", "N/A"), links_of(shown)
+                born = {r.get("id"): r.get("created_at") or "" for r in related}
+                state = not_current(did, shown, born, links=links)
+                by = links[0].get(did, [""])[0]
+                if state in ("expired", "not_started"):
+                    side = "valid_to" if state == "expired" else "valid_from"
+                    again = f"set_validity(\"{did}\", {side}=\"none\")" if _TOOLSET != "lean" else ""
+                elif state == "superseded" and by:
+                    again = f"supersede_memory(\"{did}\", \"{by}\")"
+                else:
+                    again = f"set_status(\"{did}\", \"active\")" if state else ""
                 lines = [
                     f"⛔ Not stored — this is a near-duplicate of an existing memory "
                     f"(cosine {top_sim:.2f} ≥ {_DUP_GATE_THRESHOLD}).",
-                    f"   [id: {did}] {dup.get('memory', '(empty)')}",
+                    f"   [id: {did}]{_mark(shown, did, born[did], links)} {dup.get('memory', '(empty)')}",
                     "",
                     "Pick one and call again:",
+                    *([f"  • That fact holds AGAIN    → {again}"] if again else []),
                     f"  • It REPLACES that memory  → add_memory(text=…, supersedes=\"{did}\")",
                     f"  • It only REFINES it       → update_memory(\"{did}\", merged_text)",
                     "  • It is genuinely NEW      → add_memory(text=…, force=True)",
@@ -2406,7 +2702,8 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                     lines.append("")
                     lines.append("Other near-duplicates (supersedes takes several ids):")
                     for r in others:
-                        lines.append(f"  • [sim {(_sim(r) or 0):.2f}] [id: {r.get('id','N/A')}] "
+                        lines.append(f"  • [sim {(_sim(r) or 0):.2f}] [id: {r.get('id','N/A')}]"
+                                     f"{_mark(shown, r.get('id'), born[r.get('id')], links)} "
                                      f"{r.get('memory', '(empty)')}")
                 return "\n".join(lines)
 
@@ -2416,6 +2713,17 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                     return (f"❌ Nothing stored: no memory with id(s) "
                             f"{', '.join(missing)} to supersede. Re-check the ids "
                             f"(search_memories returns them).")
+                gone = not_current("new", {"validity": {"new": {"from": vf, "to": vt}}}, {})
+                if gone:          # hiding the old fact would leave nothing in its place
+                    old = ", ".join(sup_ids)
+                    return ("❌ Nothing stored: the new memory " + (
+                        f"stopped being valid on {local_day(vt)}, so it cannot replace {old} now. "
+                        "Store it without supersedes." if gone == "expired" else
+                        f"is not valid before {local_day(vf)}; until then {old} still holds. Store "
+                        "it without supersedes and call " + (
+                            f"supersede_memory(new id, '{sup_ids[0]}') on that day."
+                            if _TOOLSET == "lean" else
+                            f"set_validity('{sup_ids[0]}', valid_to='{vf}').")))
 
             norm = normalize_tags(tags)
             labels = _labels(norm, norm_type, norm_origin, source, norm_conf, norm_layer,
@@ -2436,6 +2744,13 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                     raise _meta_state["error"]
                 new_id = _put_memory(uid, text)
                 _store_added(uid, [new_id])
+            if superseded:
+                extra_warnings += [_after_change(meta, [new_id, *superseded]).strip(),
+                                   _ends_note(meta, new_id, superseded)]
+            shown = _meta_view()                  # to mark what no longer holds below
+            links = links_of(shown)
+            for r in related:
+                r["mark"] = _mark(shown, r.get("id"), r.get("created_at") or "", links)
 
         typestr = f" [{norm_type}]" if norm_type else ""
         if norm_origin and source:
@@ -2456,13 +2771,14 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
             out.append(f"⚠️→✅ Superseded {len(superseded)} older memory(ies): "
                        f"{', '.join(superseded)}. They are hidden from normal recall "
                        f"but still stored (include_superseded=True to see them).")
-        already = [o for o in sup_ids if o not in superseded]
+        already = [o + (f" (by {links[0][o][0]})" if links[0].get(o) else "")
+                   for o in sup_ids if o not in superseded]
         if already:
             out.append(f"ℹ️ Already superseded, left as-is: {', '.join(already)}")
         if top_sim is not None and top_sim >= _DUP_THRESHOLD and not sup_ids:
             # only reachable with force=True or the gate disabled
             dup = related[0]
-            out.append(f"\n⚠️ LIKELY DUPLICATE of [id: {dup.get('id', 'N/A')}] "
+            out.append(f"\n⚠️ LIKELY DUPLICATE of [id: {dup.get('id', 'N/A')}]{dup['mark']} "
                        f"(cosine {top_sim:.2f}): {dup.get('memory', '(empty)')}")
             out.append("→ Stored anyway because you passed force=True. If it actually "
                        "replaces that memory, run supersede_memory(new_id, that id).")
@@ -2472,7 +2788,8 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
             for r in related:
                 sim = _sim(r)
                 simstr = f"{sim:.2f}" if sim is not None else "?"
-                out.append(f"  • [sim {simstr}] [id: {r.get('id', 'N/A')}] {r.get('memory', '(empty)')}")
+                out.append(f"  • [sim {simstr}] [id: {r.get('id', 'N/A')}]{r['mark']} "
+                           f"{r.get('memory', '(empty)')}")
             out.append("→ update_memory(id, merged_text) to refine/merge, or "
                        "supersede_memory(new_id, id) if this new fact replaced it.")
         return "\n".join(out)
@@ -2611,8 +2928,11 @@ def add_memories(items_json: str, user_id: str = "") -> str:
     if dups:
         lines.append(f"\n⚠️ {len(dups)} look like near-duplicates of existing memories "
                      f"(cosine ≥ {_DUP_THRESHOLD}); review and reconcile:")
+        with _store_lock:
+            meta, born = _meta_view(), _created_of({r["dup"] for r in dups})
+            marks = {mid: _mark(meta, mid, ts or "") for mid, ts in born.items()}
         for r in dups:
-            lines.append(f"  • [id: {r['id']}] ≈ [id: {r['dup']}]: {r['text']}")
+            lines.append(f"  • [id: {r['id']}] ≈ [id: {r['dup']}]{marks[r['dup']]}: {r['text']}")
     return "\n".join(lines)
 
 
@@ -2711,7 +3031,6 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
             meta = _meta_view()
             tagmap = meta.get("tags", {})
             statusmap = meta.get("status", {})
-            supmap = meta.get("supersedes", {})
             # Skip the status pass entirely while nothing has been marked -- the
             # whole existing store reads as active, so filtering would be a no-op
             # that only costs a bigger search pool.
@@ -2731,8 +3050,7 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
                                mem_type=want_type, origin=want_origin, min_conf=want_conf,
                                since=since_d, until=until_d, changed_since=changed_d,
                                layer=layer, gate="none" if browsing else "lenient")
-                results = [{"id": d["id"], "memory": d["text"]}
-                           for d in res["ranked"][:SEARCH_TOPK]]
+                results = _search_rows(res)
             elif need_filter:
                 # Pull a larger pool so the post-filter still fills SEARCH_TOPK.
                 pool = _semantic_search(query, uid, max(SEARCH_TOPK * 10, 100))
@@ -2764,7 +3082,7 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
                         break
             else:
                 results = _semantic_search(query, uid, SEARCH_TOPK)
-            _record_access([r.get("id") for r in results])
+            _record_access([r.get("id") for r in results if not r.get("weak")])
             pinned = set(meta["pinned"])
         scope_bits = []
         if want_type:
@@ -2792,9 +3110,12 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
         elif include_superseded:
             scope_bits.append("incl. superseded")
         scope = (" [" + "; ".join(scope_bits) + "]") if scope_bits else ""
+        left_out = _left_out_note(res["left_out"]) if res and not res["strong"] else ""
         if not results:
-            return f"🔍 No results.{scope}"
+            return f"🔍 No results.{scope}" + (f"\n{left_out}" if left_out else "")
         out = f"🔍 Results for '{query}'{scope}:\n\n"
+        if results[0].get("weak"):
+            out = f"🔍 No strong match for '{query}'{scope}; {_WEAK_ONLY}:\n\n"
         # Default answer budget (MEM0_SEARCH_BUDGET tokens, estimated, for the memory
         # texts): long memories are cut to their most relevant sentences and marked
         # with the full length + how to fetch them; results past the budget are listed
@@ -2803,11 +3124,14 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
         terms = ({a for cpt in res["analysis"]["concepts"] for a in cpt.alts}
                  if res and res.get("analysis") else set(doc_tokens(query)))
         used, cap, omitted = estimate_tokens(out), max(_SEARCH_ITEM_MIN, int(budget * 0.4)), []
+        born, links = res["corpus"].created if res else {}, links_of(meta)
         for i, r in enumerate(results, 1):
             mid = r.get("id")
+            mark = "" if res and v2_view["mode"] == "current" else _mark(
+                meta, mid, born.get(mid) or r.get("created_at") or "", links)
             pin = " 📌" if mid in pinned else ""
-            head = (f"{i}. [id: {mid or 'N/A'}]{pin}"
-                    f"{_fmt_status(statusmap, supmap, mid)}{_fmt_type(typemap, mid)} ")
+            weak = f" {r['weak']}" if r.get("weak") else ""
+            head = f"{i}. [id: {mid or 'N/A'}]{weak}{pin}{mark}{_fmt_type(typemap, mid)} "
             text = r.get("memory", "(empty)")
             tail = (f"{_fmt_provenance(provmap, mid)}{_fmt_confidence(confmap, mid)}"
                     f"{_fmt_tags(tagmap, mid)}\n")
@@ -2818,7 +3142,7 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
                     omitted.append(mid or "N/A")
                     continue
                 cost = estimate_tokens(line)
-                allow = min(remaining, cap)
+                allow = min(remaining, cap, _WEAK_ITEM_TOKENS if weak else cap)
                 if cost > allow:
                     room = max(20, allow - estimate_tokens(head + tail) - 16)
                     snippet, cut = extract_evidence(text, terms, room, doc_tokens)
@@ -2828,6 +3152,8 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
                     cost = estimate_tokens(line)
                 used += cost
             out += line
+        if left_out:
+            out += f"{left_out}\n"
         if omitted:
             out += (f"… {len(omitted)} more result(s) past the {budget}-token budget: "
                     f"{', '.join(omitted)} -> get_memories(ids) or full_text=True\n")
@@ -2855,8 +3181,7 @@ def list_memories(user_id: str = "", since: str = "", until: str = "") -> str:
             typemap = meta.get("types", {})
             provmap = meta.get("provenance", {})
             confmap = meta.get("confidence", {})
-            statusmap = meta.get("status", {})
-            supmap = meta.get("supersedes", {})
+            links = links_of(meta)
         if since_d or until_d:
             kept = []
             for r in results:
@@ -2884,7 +3209,7 @@ def list_memories(user_id: str = "", since: str = "", until: str = "") -> str:
             # list_memories shows EVERYTHING (it is an inventory, not recall), so a
             # stale entry must carry its badge or it reads as current truth here.
             out += (f"{i}. [ID: {mid or 'N/A'}]{pin}"
-                    f"{_fmt_status(statusmap, supmap, mid)}{_fmt_type(typemap, mid)} "
+                    f"{_mark(meta, mid, r.get('created_at') or '', links)}{_fmt_type(typemap, mid)} "
                     f"{r.get('memory', '(empty)')}"
                     f"{_fmt_provenance(provmap, mid)}{_fmt_confidence(confmap, mid)}"
                     f"{_fmt_tags(tagmap, mid)}\n")
@@ -2925,12 +3250,13 @@ def memory_history(memory_id: str) -> str:
         with _store_lock:
             meta = _meta_for_reading()          # finishes a change that was cut off first
             hist = list(meta["history"].get(memory_id) or [])
-            current = _memory_text(memory_id)
+            current, created = _memory_text_and_created(memory_id)
+            mark = _mark(meta, memory_id, created or "")
         if not hist and current is None:
             return f"❌ No memory or history for id '{memory_id}'."
         lines = [f"🕓 History for '{memory_id}' ({len(hist)} archived version(s)):"]
         if current is not None:
-            lines.append(f"  • CURRENT: {current}")
+            lines.append(f"  • CURRENT:{mark} {current}")
         else:
             lines.append("  • CURRENT: (deleted — restore re-adds it as a NEW id)")
         for n, ent in enumerate(reversed(hist), 1):    # n=1 == most recent prior
@@ -3109,17 +3435,26 @@ def supersede_memory(new_id: str, old_ids: str, reason: str = "") -> str:
             if new_id in olds:
                 return "❌ A memory cannot supersede itself."
             meta = _load_meta()
+            created = _created_of({new_id, *olds, *replacers_of(new_id, meta)})
+            why = cannot_replace(new_id, olds, meta, created, dates=_TOOLSET != "lean")
+            if why:
+                return f"❌ Nothing changed: {why}. (Superseding now would hide every one of them.)"
+            back = bring_back(new_id, meta, created)      # a decision that went back
             changed = record_supersede(meta, new_id, olds, reason.strip())
+            if not changed and not back:
+                return f"⚠️  Nothing to do: {', '.join(olds)} already superseded."
             _save_meta(meta)
-        if not changed:
-            return f"⚠️  Nothing to do: {', '.join(olds)} already superseded."
+            note = (_after_change(meta, [new_id, *olds])
+                    + "\n" + _ends_note(meta, new_id, changed)).rstrip()
         skipped = [o for o in olds if o not in changed]
         msg = (f"⚠️→✅ Marked {len(changed)} memory(ies) superseded by '{new_id}': "
                f"{', '.join(changed)}. They stay stored and are still reachable "
                f"with search_memories(include_superseded=True).")
+        if back:
+            msg += f" '{new_id}' is current again (it had been replaced by {', '.join(back)})."
         if skipped:
             msg += f" (already superseded: {', '.join(skipped)})"
-        return msg
+        return msg + note
     except Exception as e:
         return f"❌ Supersede failed: {e}"
 
@@ -3140,15 +3475,24 @@ def set_status(memory_id: str, status: str = "") -> str:
                 return f"❌ No memory with id '{memory_id}'."
             meta = _load_meta()
             if norm and norm != "active":
-                meta["status"][memory_id] = norm
-                meta["status_ts"][memory_id] = _now_iso()
+                if meta["status"].get(memory_id) != norm:
+                    meta["status"][memory_id] = norm
+                    meta["status_ts"][memory_id] = _now_iso()
+                msg = f"🏷️  Set status of '{memory_id}' to {norm}."
             else:
-                meta["status"].pop(memory_id, None)
-                meta["status_ts"].pop(memory_id, None)
+                created = _created_of({memory_id, *replacers_of(memory_id, meta)})
+                by = [x for x in bring_back(memory_id, meta, created)
+                      if not not_current(x, meta, created)]
+                hidden = _mark(meta, memory_id, created[memory_id])
+                msg = (f"🏷️  '{memory_id}' is active again (visible in normal recall)." if not hidden
+                       else f"🏷️  '{memory_id}' is active, but not in normal recall:{hidden} "
+                            + ("(set_validity changes that)." if _TOOLSET != "lean" else
+                               "(if it holds now, store it again with add_memory)."))
+                if by:
+                    msg += (f" {', '.join(by)}, which had replaced it, is current too: "
+                            f"supersede_memory('{memory_id}', '{by[0]}') if that no longer holds.")
             _save_meta(meta)
-        if norm and norm != "active":
-            return f"🏷️  Set status of '{memory_id}' to {norm}."
-        return f"🏷️  '{memory_id}' is active again (visible in normal recall)."
+            return msg + _after_change(meta, [memory_id])
     except Exception as e:
         return f"❌ Set status failed: {e}"
 
@@ -3165,7 +3509,8 @@ def pin_memory(memory_id: str) -> str:
                 return f"❌ No memory with id '{memory_id}'."
             meta = _load_meta()
             if memory_id in meta["pinned"]:
-                return f"📌 Already pinned: [id: {memory_id}] {text}"
+                note = _core_note(meta, [memory_id])
+                return f"📌 Already pinned: [id: {memory_id}] {text}" + (f"\n{note}" if note else "")
             items = _core_items(meta)
             used = core_used(items)
             if used + len(text) > CORE_BUDGET:
@@ -3178,8 +3523,10 @@ def pin_memory(memory_id: str) -> str:
                         f"Unpin or shorten one of:\n{listing}")
             meta["pinned"].append(memory_id)
             _save_meta(meta)
-            items.append({"id": memory_id, "memory": text})
-            note = _sync_core_file(items)
+            note = _refresh_core(meta)
+            left_out = _core_note(meta, [memory_id])
+            if left_out:                      # pinned, but it does not hold now
+                return left_out + (f"\n{note}" if note else "")
         return (f"📌 Pinned to core ({used + len(text)}/{CORE_BUDGET} chars used): {text}\n"
                 f"Core file: {CORE_FILE} — reference it from an always-on rules file "
                 f"(AGENTS.md / CLAUDE.md / .cursorrules) so it loads every session."
@@ -3199,7 +3546,8 @@ def unpin_memory(memory_id: str) -> str:
             meta["pinned"] = [i for i in meta["pinned"] if i != memory_id]
             _save_meta(meta)
             note = _refresh_core(meta)
-        return (f"✅ Unpinned '{memory_id}' (still stored and searchable)."
+            hidden = _hidden_note(meta, memory_id)
+        return (f"✅ Unpinned '{memory_id}' (still stored and searchable).{hidden}"
                 + (f"\n{note}" if note else ""))
     except Exception as e:
         return f"❌ Unpin failed: {e}"
@@ -3267,7 +3615,7 @@ def get_memories(ids: str, user_id: str = "", max_chars: int = 0) -> ToolResult:
     with _store_lock:
         meta = _meta_view()
         c = _corpus(uid)
-        view = {"mode": "all", "label": "all"}
+        view, links = {"mode": "all", "label": "all"}, links_of(meta)
         for mid in want:
             i = c.pos.get(mid)
             if i is None:
@@ -3277,10 +3625,8 @@ def get_memories(ids: str, user_id: str = "", max_chars: int = 0) -> ToolResult:
             cut = bool(max_chars and max_chars > 0 and len(text) > max_chars)
             it = {"id": mid, "rank": len(items) + 1, "text": text[:max_chars] if cut else text,
                   "truncated": cut, "chars": len(text), **_item_meta(mid, meta, c, view)}
-            by = [n for n, e in (meta.get("supersedes") or {}).items()
-                  if mid in ((e or {}).get("replaces") if isinstance(e, dict) else (e or []))]
-            if by:
-                it["via"] = "superseded by " + ",".join(by)
+            if it.get("status") == "superseded" and links[0].get(mid):
+                it["via"] = "superseded by " + ",".join(links[0][mid])
             items.append(it)
     lines = [f"📄 {len(items)} memor{'y' if len(items) == 1 else 'ies'}"
              + (f" · missing: {', '.join(missing)}" if missing else "")]
@@ -3404,29 +3750,40 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
 @_text_tool()
 def set_validity(memory_id: str, valid_from: str = "", valid_to: str = "") -> str:
     """Set when a fact is TRUE (separate from when it was stored): [valid_from,
-    valid_to) as YYYY-MM-DD (local midnight) or ISO; valid_to is exclusive. Both
-    empty clears (valid from creation until superseded/retired). Expired or future
-    memories leave normal recall but are found with as_of=<date>."""
+    valid_to) as YYYY-MM-DD (local midnight) or ISO; valid_to is exclusive. A side
+    left empty keeps its value, 'none' clears it; both empty clears both (valid from
+    creation until superseded/retired). Expired or future memories leave normal
+    recall but are found with as_of=<date>."""
     try:
-        vf, vt = normalize_when(valid_from), normalize_when(valid_to)
-        for label, raw, val in (("valid_from", valid_from, vf), ("valid_to", valid_to, vt)):
-            if val is None:
-                return f"❌ Invalid {label} '{raw}'. Use YYYY-MM-DD or an ISO datetime."
-        bad = check_validity(vf, vt)
-        if bad:
-            return f"❌ {bad}."
+        given = {}
+        for label, key, raw in (("valid_from", "from", valid_from), ("valid_to", "to", valid_to)):
+            if str(raw or "").strip().lower() in ("none", "clear"):
+                given[key] = ""
+            elif normalize_when(raw) is None:
+                return (f"❌ Invalid {label} '{raw}'. Use YYYY-MM-DD, an ISO datetime, or 'none' to "
+                        "clear it.")
+            elif normalize_when(raw):
+                given[key] = normalize_when(raw)
         with _store_lock:
             if _memory_text(memory_id) is None:
                 return f"❌ No memory with id '{memory_id}'."
             meta = _load_meta()
-            if vf or vt:
-                meta["validity"][memory_id] = {k: v for k, v in (("from", vf), ("to", vt)) if v}
+            now = {**(meta["validity"].get(memory_id) or {}), **given} if given else {}
+            now = {k: now[k] for k in ("from", "to") if now.get(k)}
+            bad = check_validity(now.get("from", ""), now.get("to", ""))
+            if bad:
+                kept = [f"valid_{k}" for k in ("from", "to") if k not in given]
+                return f"❌ {bad}." + (f" ({kept[0]} was set before; pass {kept[0]}='none' to clear "
+                                       "it.)" if kept else "")
+            if now:
+                meta["validity"][memory_id] = now
             else:
                 meta["validity"].pop(memory_id, None)
             _save_meta(meta)
-        if vf or vt:
-            return f"⏳ Validity of '{memory_id}': [{vf or 'created'} → {vt or 'open'})."
-        return f"⏳ Cleared the validity of '{memory_id}' (valid from creation, open-ended)."
+            msg = (f"⏳ Validity of '{memory_id}': [{now.get('from') or 'created'} → "
+                   f"{now.get('to') or 'open'})." if now else
+                   f"⏳ Cleared the validity of '{memory_id}' (valid from creation, open-ended).")
+            return msg + _hidden_note(meta, memory_id) + _after_change(meta, [memory_id])
     except Exception as e:
         return f"❌ Set validity failed: {e}"
 
@@ -3453,7 +3810,8 @@ def set_memory_layer(memory_id: str, layer: str = "") -> str:
                 meta["layers"].pop(memory_id, None)
             _save_meta(meta)
             eff = effective_layer(memory_id, meta)
-        return f"🧩 Layer of '{memory_id}' is now {eff}" + ("" if norm else " (derived)") + "."
+            hidden = _hidden_note(meta, memory_id)
+        return f"🧩 Layer of '{memory_id}' is now {eff}" + ("" if norm else " (derived)") + "." + hidden
     except Exception as e:
         return f"❌ Set layer failed: {e}"
 
@@ -3596,7 +3954,7 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
     aux, err = _aux_or_error()
     if err:
         return _tool_result(f"❌ {err}", {"proposals": [], "message": err})
-    created, stale = 0, 0
+    created, stale, skipped = 0, 0, []
     with _store_lock:
         if analyze:
             meta = _meta_view()
@@ -3634,6 +3992,9 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
                 if len(dup_pairs) != len(keep_dup):
                     # Remember only groups that would still qualify on every other check.
                     blocked_by_validity = {p["id"] for p in _duplicates(docs, keep_dup)}
+            if len(c.ids) > _DUP_MAX_DOCS:         # _similar_pairs did not look
+                skipped = [k for k in ("merge_duplicates", "resolve_conflict", "merge_preferences")
+                           if not want or k in want]
             found = _consolidation_analyze(docs, dup_pairs, band, configured, _PREF_SIM, want,
                                            apart)
             live = {p["id"] for p in found}
@@ -3645,7 +4006,7 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
             for p in aux.list_proposals(uid, ("pending",), limit=-1):
                 if p["kind"] in ("correction", "retire_flagged") or p["id"] in live:
                     continue
-                if want and p["kind"] not in want:
+                if (want and p["kind"] not in want) or p["kind"] in skipped:
                     continue
                 reason = DUPLICATE_VALIDITY_MISMATCH if p["id"] in blocked_by_validity else (
                     WITHDRAWN if p["kind"] in _HOLD_TOGETHER else None)
@@ -3660,29 +4021,37 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
              + (f", {stale} went stale)" if analyze else "")
              + (f"; the oldest {len(props)} are listed, raise limit= for the rest"
                 if total > len(props) else "")]
+    if skipped:
+        lines.append(f"ℹ️ {_too_many_note(len(c.ids))}")
     for p in props:
         lines.append(f"  • {p['id']} [{p['kind']}] {p['summary']}")
     if props:
         lines.append("→ review_consolidation(proposal_id, 'approve' | 'reject'); "
                      "approved changes are logged and can be reverted.")
     return _tool_result("\n".join(lines), {"proposals": props, "created": created,
-                                           "pending": total, "stale": stale,
-                                           "message": lines[0]})
+                                           "pending": total, "stale": stale, "message": lines[0],
+                                           **({"not_analyzed": skipped} if skipped else {})})
 
 
-def _merge_loses_value(p: dict, texts: dict, uid: str) -> bool:
-    """True when the memory a merge keeps leaves out a number or weekday that one it
-    replaces names. Preferences less alike than duplicates may have changed instead: there
-    the newest one still wins, as in the analysis."""
-    keep = p["action"]["keep"]
-    kept = _named_values(texts[keep])
-    lost = [mid for mid in p["action"]["supersede"]
-            if _loses_value(kept, _named_values(texts[mid]))]
-    if lost and p["kind"] == "merge_preferences":
-        c = _corpus(uid)
-        lost = [mid for mid in lost if not is_conflict_pair(texts[keep], texts[mid])
-                and float(c.emb[c.pos[keep]] @ c.emb[c.pos[mid]]) >= _DUP_THRESHOLD]
-    return bool(lost)
+def _too_many_note(n: int) -> str:
+    return (f"{n} memories are more than MEM0_DUP_MAX_DOCS={_DUP_MAX_DOCS}: near-duplicates, "
+            "contradictions and repeated preferences were not looked for.")
+
+
+def _merge_costs(p: dict, texts: dict, meta: dict, uid: str) -> str:
+    """What approving this merge would hide ('' for nothing): the words in which the memory to
+    keep differs from one that it may not replace by the rules of the analysis. Proposals
+    made before these rules are read by them as well."""
+    c = _corpus(uid)
+    docs = {mid: {"id": mid, "text": texts[mid], "pinned": mid in meta["pinned"],
+                  "type": meta["types"].get(mid) or "",
+                  "created": c.created.get(mid) or "", "updated": c.updated.get(mid) or ""}
+            for mid in p["member_ids"]}
+    keep = docs[p["action"]["keep"]]
+    return "; ".join(
+        f"{mid[:8]}: {_difference(texts[mid], keep['text']) or 'worded differently'}"
+        for mid in p["action"]["supersede"]
+        if not _may_replace(keep, docs[mid], loose=_both_preferences(keep, docs[mid])))
 
 
 def _snapshot(meta: dict, ids: list) -> dict:
@@ -3831,8 +4200,7 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
         done = (" The merged text was already written (prior text in memory_history)."
                 if op == "supersede" and merged_text.strip() else "")
         raise ValueError(f"not applied: {e}.{done}") from e
-    keep = act.get("keep")
-    return changes, (_refresh_core(meta) if keep in meta["pinned"] and merged_text.strip() else "")
+    return changes, _after_change(meta, ids).strip()
 
 
 def _restore_snapshot(meta: dict, snap: dict) -> list:
@@ -3950,14 +4318,16 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                                                "or yes/no), so a merge would hide one; run "
                                                "propose_consolidation again for a "
                                                "resolve_conflict proposal; nothing was changed")
-            # a merge proposal made before a value that only one of them names kept both
-            if p["kind"] in ("merge_duplicates", "merge_preferences") and \
-                    _merge_loses_value(p, current, uid):
+            # a merge proposal made before the kept memory had to say all the others say
+            costs = _merge_costs(p, current, meta, uid) if p["kind"] in (
+                "merge_duplicates", "merge_preferences") else ""
+            if costs:
                 aux.set_proposal(proposal_id, status="stale",
                                  decision_note=WITHDRAWN if p["kind"] in _HOLD_TOGETHER else None)
-                return res(False, "stale", "the memory to keep leaves out a number or day that "
-                                           "another one names, so a merge would lose it; "
-                                           "nothing was changed")
+                return res(False, "stale", "the memory to keep does not say all that the others "
+                                           f"say (replaced → kept, {costs}), so this may hide a "
+                                           "fact that still holds; run propose_consolidation "
+                                           "again; nothing was changed")
             if p["kind"] in _HOLD_TOGETHER:
                 now, keep = datetime.datetime.now().astimezone(), p["action"]["keep"]
                 holds = {mid: _holds(mid, meta, created, now) for mid in p["member_ids"]}
@@ -4122,20 +4492,26 @@ def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: s
         start_key = norm_key(alias_map.get(norm_key(entity), entity))
         scope_keys = _projects.scope_keys(project) if project else set()
         shared = _projects.shared_keys()
-        visible = set()
-        for i, mid in enumerate(c.ids):
-            if not _visible(mid, meta, c.created, view):
-                continue
-            if scope_keys and scope_class((meta.get("tags") or {}).get(mid), scope_keys,
-                                          shared) == "out":
-                continue
-            visible.add(i)
+        visible, left = set(), {}                  # left: index -> what keeps it out
+        scope_of = _scope_test(c, meta, scope_keys, shared, alias_map) if scope_keys else None
+        for i, row in enumerate(_visibility(c, meta)):
+            if not _visible_row(row, view):
+                left[i] = _hidden_by(row, view)
+            elif scope_of and scope_of(i) == "out":
+                left[i] = "scope"
+            else:
+                visible.add(i)
         explicit, _stale = _explicit_edges(uid, c, visible, view)
         aux = _get_aux()
-        rel_ids = {}
+        rel_ids, about_it, outdated = {}, set(c.ent_mems.get(start_key, ())), 0
         if aux:
             for r in aux.relations(uid):
                 rel_ids[(r["src_norm"], r["predicate"], r["dst_norm"])] = r["id"]
+                if start_key in (r["src_norm"], r["dst_norm"]):
+                    known = [(c.pos[mid], h) for mid, h in r["evidence"] if mid in c.pos]
+                    about_it |= {i for i, _h in known}
+                    outdated += bool(known) and all(h and h != c.hashes[i] for i, h in known)
+        left_out = _left_out(c, meta, {i: left[i] for i in about_it if i in left}, shared)
         edges, frontier, seen, mem_ids = [], {start_key}, {start_key}, []
         for hop in range(1, depth + 1):
             nxt = set()
@@ -4183,8 +4559,15 @@ def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: s
     for e in edges:
         lines.append(f"  {'  ' * (e['hop'] - 1)}{e['from']} -{e['relation']}-> {e['to']}  "
                      f"[{', '.join(x[:8] for x in e['evidence'])}]")
+    if left_out and not edges:
+        lines.append(_left_out_note(left_out, "as_of=<date> looks at another day"))
+    if outdated:
+        lines.append(f"⚠️ {outdated} recorded relation(s) of {entity} not followed: the memory they "
+                     "were read from has changed since (add_relation records them again)")
     data = {"entity": entity, "resolved": [c.ent_names.get(start_key, start_key)],
             "edges": edges, "memories": mems, "message": lines[0]}
+    if left_out:
+        data["left_out"] = left_out
     if more_edges or more_mems or partial:
         data["omitted"] = {"edges": more_edges, "memories": more_mems, "deeper_hops": partial}
         lines.append(f"… not shown (limit={cap}): {more_edges} edge(s), {more_mems} evidence "
@@ -4214,44 +4597,56 @@ if _TOOLSET == "lean":
 def load_context(query: str = "") -> str:
     """Pull relevant long-term memories into the conversation as context. Invoke at
     the START of a task -- optionally with a topic/query -- so the agent recalls what
-    it already knows instead of asking you to re-explain. With no query, all stored
-    memories are listed."""
+    it already knows instead of asking you to re-explain. With no query, the core and
+    the newest memories are listed."""
     uid = DEFAULT_USER
     if query.strip() and _PIPELINE != "legacy":
         with _store_lock:
-            core = _core_items(_meta_for_reading())
+            meta = _meta_for_reading()
+            core = _core_items(meta)
+            lines = _core_lines(core, _core_note(meta))
         data = _recall_context_impl(query, token_budget=LOAD_CONTEXT_BUDGET, user_id=uid)
         core_ids = {it["id"] for it in core}
-        lines = []
-        if core:
-            lines += ["Core memory (always-on):", ""]
-            lines += [f"- [id: {it['id']}] 📌 {it['memory']}" for it in core]
-            lines += [""]
-        data["items"] = [it for it in data["items"] if it["id"] not in core_ids]
-        lines.append(_render_recall_text(data))
-        lines += ["", "Treat these as established context. If any is now wrong/outdated, "
+        if not data["no_answer"]:       # (a weak match stays listed: that is the one to check)
+            data["items"] = [it for it in data["items"] if it["id"] not in core_ids]
+        lines.append(_render_recall_text(data) if data["no_answer"] or data["items"]
+                     or data["omitted"]["count"] else
+                     f"🧠 What matches '{query}' is in the core memory above.")
+        lines += ["", ("Treat these as established context, except weak matches. " if
+                       data["no_answer"] else "Treat these as established context. ")
+                      + "If any is now wrong/outdated, "
                       "reconcile with update_memory/supersede_memory; save new durable facts "
                       "with add_memory; fetch truncated ones with get_memories."]
         return "\n".join(lines)
     with _store_lock:
-        core = _core_items(_meta_for_reading())
+        meta = _meta_for_reading()
+        core = _core_items(meta)
+        lines = _core_lines(core, _core_note(meta))
         if query.strip():
             results = _semantic_search(query, uid, SEARCH_TOPK)
-            _record_access([r.get("id") for r in results])
             head = f"Relevant memories for '{query}' (most relevant first):"
         else:
-            results = _get_all(uid)[:SEARCH_TOPK]
+            results = sorted(_get_all(uid), reverse=True, key=lambda r: (
+                r.get("updated_at") or r.get("created_at") or "", r.get("id")))
             head = "Stored memories:"
-    core_ids = {it["id"] for it in core}
-    results = [r for r in results if r.get("id") not in core_ids]
-    if not core and not results:
+        links = links_of(meta)                  # context is what holds now
+        total, core_ids = len(results), {it["id"] for it in core}
+        results = [r for r in results if not not_current(
+            r.get("id"), meta, {r.get("id"): r.get("created_at") or ""}, links=links)]
+        past = total - len(results)
+        results = [r for r in results if r.get("id") not in core_ids]
+        if not query.strip() and len(results) > SEARCH_TOPK:
+            head = (f"The {SEARCH_TOPK} newest of {len(results)} stored memories (the others: "
+                    "recall_context(query) or list_memories):")
+        results = results[:SEARCH_TOPK]
+        if query.strip():
+            _record_access([r.get("id") for r in results])
+    if not total:
         return ("No stored memories yet. As you work, call add_memory to save durable "
                 "facts (decisions, configs, paths, preferences) for next time.")
-    lines = []
-    if core:
-        lines += ["Core memory (always-on):", ""]
-        lines += [f"- [id: {it['id']}] 📌 {it['memory']}" for it in core]
-        lines += [""]
+    if past and not core and not results:
+        lines += [f"Nothing here holds now: {past} memories are superseded, retired, expired or not "
+                  "valid yet (list_memories shows them)."]
     if results:
         lines += [head, ""]
         lines += [f"- [id: {r.get('id', 'N/A')}] {r.get('memory', '(empty)')}" for r in results]
@@ -4284,16 +4679,24 @@ def curate_memories() -> str:
             except (StateUnreadable, StateWriteError) as e:
                 logger.warning("stale usage stats not removed: %s", e)
         core_ids = {it["id"] for it in _core_items(meta)}
+        core_note = _core_note(meta)
         clusters = _duplicate_clusters(uid, _DUP_THRESHOLD, _DUP_MAX_DOCS)
         conflicts = _conflict_candidates(uid, _CONFLICT_LOW, _DUP_THRESHOLD, _DUP_MAX_DOCS)
+        links = links_of(meta)
+        marks = {r.get("id"): _mark(meta, r.get("id"), r.get("created_at") or "", links)
+                 for r in results}
+    # what was replaced or has ended is settled already: no duplicate, no conflict
+    clusters = [cl for cl in ([it for it in cl if not marks.get(it["id"])] for cl in clusters)
+                if len(cl) > 1]
+    conflicts = [x for x in conflicts if not marks.get(x["a"]["id"]) and not marks.get(x["b"]["id"])]
     if not results:
         return "Nothing to curate: no memories stored."
     lines = [
         f"Memory curation pass — {len(results)} memories, {len(core_ids)} pinned "
         f"to core (budget {CORE_BUDGET} chars).",
         "",
-        "Inventory (📌 = pinned to core; [type] = semantic category; "
-        "used = times retrieved, last = last retrieval):",
+        "Inventory (📌 = pinned to core; ⚠️/🛑/⌛/⏳ = does not hold now, kept as history; "
+        "[type] = semantic category; used = times retrieved, last = last retrieval):",
         "",
     ]
     typemap = meta.get("types", {})
@@ -4302,12 +4705,17 @@ def curate_memories() -> str:
     for r in results:
         mid = r.get("id")
         st = meta["access"].get(mid) or {}
-        created = (r.get("created_at") or "?")[:10]
+        created = date_of(r.get("created_at")) or "?"
         pin = " 📌" if mid in core_ids else ""
-        lines.append(f"- [id: {mid}]{pin}{_fmt_type(typemap, mid)}{_fmt_provenance(provmap, mid)}"
+        lines.append(f"- [id: {mid}]{pin}{marks[mid]}{_fmt_type(typemap, mid)}"
+                     f"{_fmt_provenance(provmap, mid)}"
                      f"{_fmt_confidence(confmap, mid)} "
                      f"(created {created}, used {st.get('count', 0)}x, "
                      f"last {st.get('last') or 'never'}) {r.get('memory', '(empty)')}")
+    if core_note:
+        lines += ["", core_note]
+    if len(results) > _DUP_MAX_DOCS:
+        lines += ["", "ℹ️ " + _too_many_note(len(results))]
     if clusters:
         lines += [
             "",
@@ -4359,6 +4767,16 @@ def curate_memories() -> str:
     return "\n".join(lines)
 
 
+def _core_lines(core: list, note: str) -> list:
+    """The core section of load_context."""
+    lines = []
+    if core:
+        lines += ["Core memory (always-on):", ""]
+        lines += [f"- [id: {it['id']}{core_until(it)}] 📌 {it['memory']}" for it in core]
+        lines += [""]
+    return lines + ([note, ""] if note else [])
+
+
 def _answer_context(question: str, uid: str = "") -> str:
     """Build a grounded-answer prompt: retrieve the most relevant memories for
     `question` and frame them so the CALLING LLM answers FROM them (with [id]
@@ -4366,28 +4784,39 @@ def _answer_context(question: str, uid: str = "") -> str:
     server-side LLM call (the client is the brain). Kept as a plain function so it
     is unit-testable independently of the MCP prompt wrapper."""
     uid = uid or DEFAULT_USER
+    weak, left_out = False, ""
     if _PIPELINE != "legacy":
         data = _recall_context_impl(question, user_id=uid, token_budget=LOAD_CONTEXT_BUDGET)
-        results = [{"id": it["id"], "memory": it["text"] + (" …(truncated)" if it["truncated"]
-                                                             else "")} for it in data["items"]]
+        weak = data["no_answer"]
+        left_out = _left_out_note(data.get("left_out")) if weak else ""
+        found = ["- " + _render_item(it).split(". ", 1)[1] for it in data["items"]]
     else:
         with _store_lock:
-            results = _semantic_search(question, uid, SEARCH_TOPK)
+            results, meta = _semantic_search(question, uid, SEARCH_TOPK), _meta_view()
             _record_access([r.get("id") for r in results])
-    if not results:
+            found = [f"- [id: {r.get('id', 'N/A')}]"
+                     f"{_mark(meta, r.get('id'), r.get('created_at') or '')} "
+                     f"{r.get('memory', '(empty)')}" for r in results]
+    unsaved = ("tell the user nothing is saved on this yet — do NOT guess — and offer "
+               "to add_memory the answer once it is known.")
+    if left_out:
+        unsaved = (f"do NOT guess and do not say that nothing is saved.\n{left_out} Tell the user "
+                   "that, or look them up (recall_context).")
+    if not found:
         return (f"No stored memory is relevant to: {question!r}\n\n"
-                "Tell the user nothing is saved on this yet — do NOT guess — and offer "
-                "to add_memory the answer once it is known.")
+                + unsaved[0].upper() + unsaved[1:])
     lines = [
         "Answer the question using ONLY the memories below. Do not use outside "
         "knowledge. Cite the [id] of every memory you rely on.",
         "",
         f"Question: {question}",
         "",
-        "Relevant memories (most relevant first):",
+        "Relevant memories (most relevant first):" if not weak else
+        "No strong match (no_answer). These WEAK matches are only the closest memories: use one "
+        "only if it states the answer itself; otherwise " + unsaved,
         "",
     ]
-    lines += [f"- [id: {r.get('id', 'N/A')}] {r.get('memory', '(empty)')}" for r in results]
+    lines += found
     lines += [
         "",
         "Rules: be concise and cite [id]s; if the memories are insufficient or "
@@ -4414,10 +4843,12 @@ def memory_all() -> str:
     """All stored memories for the default user, as readable text (with IDs)."""
     uid = DEFAULT_USER
     with _store_lock:
-        results = _get_all(uid)
-    if not results:
-        return "No memories stored."
-    return "\n".join(f"[id: {r.get('id', 'N/A')}] {r.get('memory', '(empty)')}" for r in results)
+        results, meta = _get_all(uid), _meta_view()
+        links = links_of(meta)
+        lines = [f"[id: {r.get('id', 'N/A')}]"
+                 f"{_mark(meta, r.get('id'), r.get('created_at') or '', links)} "
+                 f"{r.get('memory', '(empty)')}" for r in results]
+    return "\n".join(lines) or "No memories stored."
 
 
 @mcp.resource("memory://core")
@@ -4425,10 +4856,12 @@ def memory_all() -> str:
 def memory_core() -> str:
     """Core (always-on) memories: the pinned set, also mirrored to the core file."""
     with _store_lock:
-        items = _core_items(_meta_for_reading())
+        meta = _meta_for_reading()
+        items, note = _core_items(meta), _core_note(meta)
+    lines = [f"[id: {it['id']}{core_until(it)}] {it['memory']}" for it in items]
     if not items:
-        return "Core memory is empty. Pin identity-level durable facts with pin_memory(id)."
-    return "\n".join(f"[id: {it['id']}] {it['memory']}" for it in items)
+        lines = ["Core memory is empty. Pin identity-level durable facts with pin_memory(id)."]
+    return "\n".join(lines + ([note] if note else []))
 
 
 @mcp.resource("memory://search/{query}")
@@ -4439,13 +4872,21 @@ def memory_search(query: str) -> str:
     with _store_lock:
         if _PIPELINE != "legacy":
             res = _rank_v2(query, uid, view=_view(), gate="lenient")
-            results = [{"id": d["id"], "memory": d["text"]} for d in res["ranked"][:SEARCH_TOPK]]
+            results = _search_rows(res)
+            left_out = "" if res["strong"] else _left_out_note(res["left_out"])
         else:
-            results = _semantic_search(query, uid, SEARCH_TOPK)
-        _record_access([r.get("id") for r in results])
+            results, left_out, meta = _semantic_search(query, uid, SEARCH_TOPK), "", _meta_view()
+            for r in results:                          # this path does not look at the status
+                r["mark"] = _mark(meta, r.get("id"), r.get("created_at") or "")
+        _record_access([r.get("id") for r in results if not r.get("weak")])
+    lines = [f"[id: {r.get('id', 'N/A')}]{r.get('mark', '')} "
+             + (f"{r['weak']} " if r.get("weak") else "")
+             + r.get("memory", "(empty)") for r in results]
     if not results:
-        return f"No results for '{query}'."
-    return "\n".join(f"[id: {r.get('id', 'N/A')}] {r.get('memory', '(empty)')}" for r in results)
+        lines = [f"No results for '{query}'."]
+    elif results[0].get("weak"):
+        lines.insert(0, f"No strong match for '{query}'; {_WEAK_ONLY}:")
+    return "\n".join(lines + ([left_out] if left_out else []))
 
 
 if __name__ == "__main__":

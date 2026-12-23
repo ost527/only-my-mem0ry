@@ -57,6 +57,13 @@ Z_DENSE_ONLY = _env_float("MEM0_Z_DENSE_ONLY", 3.5)
 # e5 embedder), and the lenient one does not reject at all.
 MIN_GATE_DOCS = int(_env_float("MEM0_MIN_GATE_DOCS", 20))
 RAW_COS_GATE = _env_float("MEM0_RAW_COS_GATE", 0.86)
+# When (almost) nothing clears the bar, the closest memories are shown all the same,
+# marked weak: the bar is wrong now and then, and "not stored" is the worst answer to
+# give about a stored fact. This many are shown in all; next to a match that did clear
+# it, only ones that stand out (z).
+WEAK_FILL = int(_env_float("MEM0_WEAK_FILL", 3))
+Z_FILL = _env_float("MEM0_Z_FILL", 2.0)
+COV_HALF = 0.5                 # a match that covers less may name the subject and miss the point
 
 BM25_K1 = 1.5
 BM25_B = 0.75
@@ -70,6 +77,7 @@ class LexicalIndex:
         self.N = 0
         self.dl = []
         self._total = 0
+        self._norms = []
         self.postings = {}
         for toks in docs_tokens:
             self.add(toks)
@@ -103,14 +111,26 @@ class LexicalIndex:
     def max_idf(self) -> float:
         return math.log(1 + (self.N + 0.5) / 0.5) if self.N else 0.0
 
+    def _length_norms(self) -> list:
+        """What the length of each document adds to the BM25 denominator, kept until the
+        next document is added."""
+        if len(self._norms) != self.N:
+            avg = self.avgdl
+            self._norms = [BM25_K1 * (1 - BM25_B + BM25_B * n / avg) if avg else BM25_K1
+                           for n in self.dl]
+        return self._norms
+
     def score(self, concepts: list, allowed=None) -> tuple:
         """Concept-level BM25 + coverage.
 
         Returns (lex, cov, hits): dicts doc_index -> lexical score, -> coverage in
-        [0, 1], -> list of matched concept surfaces. Only docs with at least one
-        match appear. `allowed` (a set of doc indices) restricts the scan."""
-        lex, hits, matched_mass = {}, {}, {}
-        total_mass = 0.0
+        [0, 1] (only docs with at least one match appear), and a function doc_index ->
+        list of matched concept surfaces. `allowed` (a set of doc indices) restricts the
+        scan. A concept that only says whose (Concept.whose) is coverage next to another
+        one, not alone."""
+        lex, matched_mass, found, norms = {}, {}, [], self._length_norms()
+        total_mass, beside = 0.0, set()         # beside: matched by more than "whose"
+        some_whose = any(getattr(c, "whose", False) for c in concepts)
         for c in concepts:
             best_idf = 0.0
             per_doc = {}
@@ -118,15 +138,14 @@ class LexicalIndex:
                 plist = self.postings.get(alt)
                 if not plist:
                     continue
-                idf = self.idf(alt)
-                best_idf = max(best_idf, idf * aw)
-                for i, tf in plist:
-                    if allowed is not None and i not in allowed:
-                        continue
-                    dl = self.dl[i]
-                    denom = tf + BM25_K1 * (1 - BM25_B + BM25_B * dl / self.avgdl) if self.avgdl \
-                        else tf + BM25_K1
-                    s = aw * idf * tf * (BM25_K1 + 1) / denom
+                w = aw * self.idf(alt)
+                best_idf = max(best_idf, w)
+                scores = {i: w * tf * (BM25_K1 + 1) / (tf + norms[i]) for i, tf in plist
+                          if allowed is None or i in allowed}
+                if not per_doc:
+                    per_doc = scores
+                    continue
+                for i, s in scores.items():
                     if s > per_doc.get(i, 0.0):
                         per_doc[i] = s
             # a concept present nowhere weighs like the rarest possible term
@@ -136,9 +155,12 @@ class LexicalIndex:
             for i, s in per_doc.items():
                 lex[i] = lex.get(i, 0.0) + c.weight * s
                 matched_mass[i] = matched_mass.get(i, 0.0) + mass
-                hits.setdefault(i, []).append(c.surface)
-        cov = {i: (m / total_mass if total_mass > 0 else 0.0) for i, m in matched_mass.items()}
-        return lex, cov, hits
+            found.append((c.surface, per_doc))
+            if some_whose and not getattr(c, "whose", False):
+                beside.update(per_doc)
+        cov = {i: (m / total_mass if total_mass > 0 and (not some_whose or i in beside) else 0.0)
+               for i, m in matched_mass.items()}
+        return lex, cov, lambda i: [name for name, docs in found if i in docs]
 
 
 def robust_stats(values: list) -> tuple:
@@ -154,10 +176,12 @@ def robust_stats(values: list) -> tuple:
     return med, max(1.4826 * mad, 0.01)
 
 
-def fuse(cands: list, dense: list, lex: dict, cov: dict, priors: dict, stats: tuple) -> list:
+def fuse(cands: list, dense: list, lex: dict, cov: dict, priors: dict, stats: tuple,
+         relevant_only: bool = False) -> list:
     """Score candidate doc indices. `dense` is the cosine list over the WHOLE
     corpus (indexable by doc index); stats = robust_stats(dense). Returns dicts
-    sorted by fused score: {idx, score, z, cov, lex, prior}."""
+    sorted by fused score: {idx, score, z, cov, lex, prior}, with `relevant_only`
+    just those that clear a gate (cheaper than sorting out a long list later)."""
     med, sigma = stats
     lmax = max((lex.get(i, 0.0) for i in cands), default=0.0) or 1.0
     out = []
@@ -166,6 +190,10 @@ def fuse(cands: list, dense: list, lex: dict, cov: dict, priors: dict, stats: tu
         c = cov.get(i, 0.0)
         lx = lex.get(i, 0.0)
         gate = W_DENSE * max(z, 0.0) / Z_SCALE + W_COV * c
+        if relevant_only:
+            d = {"z": z, "cov": c, "gate": gate}
+            if not (is_relevant(d, lenient=True) or is_relevant(d)):
+                continue
         base = gate + W_LEX * lx / lmax
         pr = priors.get(i, 0.0)
         out.append({"idx": i, "score": base + pr, "base": base, "gate": gate, "z": z,
@@ -186,16 +214,25 @@ def is_relevant(c: dict, lenient: bool = False) -> bool:
     return z >= Z_DENSE_ONLY
 
 
+def in_turns(ranked: list, group) -> list:
+    """Merge the two halves of a ranked list (split by `group(d)`) in turns, the half with
+    the best entry first. The embedder rates notes in the language of the question higher,
+    so by score alone the answer in the other language waits behind unrelated notes."""
+    halves = [d for d in ranked if group(d)], [d for d in ranked if not group(d)]
+    a, b = sorted(halves, key=lambda h: -h[0]["score"] if h else math.inf)
+    return [d for k in range(max(len(a), len(b))) for d in a[k:k + 1] + b[k:k + 1]]
+
+
 def jaccard(a: set, b: set) -> float:
     if not a or not b:
         return 0.0
     return len(a & b) / len(a | b)
 
 
-def _said(d: dict) -> str:
-    """The text of a ranked memory without the period that ends it. Nothing else is left
+def said(text: str) -> str:
+    """The text of a memory without the period that ends it. Nothing else is left
     out: letter case, spacing and marks can belong to a name or a value."""
-    text = d.get("text", "").strip()
+    text = text.strip()
     return text[:-1] if text.endswith(".") and text[-2:-1].isalnum() else text
 
 
@@ -218,7 +255,8 @@ def dedup(ranked: list, token_sets: dict, cos_fn=None, cos_min: float = 0.97,
                 # "every Monday" and "every Tuesday", 켜져 and 꺼져, or a path in another letter
                 # case are this similar too, and the better-ranked one may be the outdated
                 # one: keep both.
-                if _said(c) != _said(k) or (about is not None and about(i) != about(j)):
+                if said(c.get("text", "")) != said(k.get("text", "")) or (
+                        about is not None and about(i) != about(j)):
                     continue
                 twin = j
                 break

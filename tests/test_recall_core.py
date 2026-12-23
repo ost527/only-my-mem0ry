@@ -34,6 +34,13 @@ class TestLexicalIndex:
         _, cov, _ = idx.score(cs)
         assert cov[0] == 1.0          # only 'sync' counts, and it matched
 
+    def test_sharing_only_the_owner_word_is_no_coverage(self):
+        docs = ("사용자는 새우 알레르기가 있다", "사용자의 자전거는 파란색이다", "자전거 보관소는 지하에 있다")
+        _, cov, _ = _index(*docs).score(analyze_query("사용자 자전거")["concepts"])
+        assert cov[0] == 0.0 and cov[1] == 1.0 and 0 < cov[2] < 1
+        _, cov, _ = _index(*docs).score(analyze_query("사용자 혈액형")["concepts"])
+        assert not any(cov.values())
+
     def test_bigram_match_is_weaker_than_word_match(self):
         idx = _index("비밀번호 관리자", "포트 번호는 9443")
         lex, _, _ = idx.score(analyze_query("번호")["concepts"])
@@ -142,3 +149,12 @@ class TestDedup:
         sets = {i: set(doc_tokens(ranked[i]["text"])) for i in range(3)}
         kept, dups = R.dedup(ranked, sets, about={0: "alpha", 1: "beta", 2: "alpha"}.get)
         assert [d["idx"] for d in kept] == [0, 1] and dups == {0: [2]}
+
+
+def test_in_turns_starts_with_the_half_that_has_the_best_one():
+    ranked = [{"t": t, "score": s} for t, s in (("k1", 9), ("k2", 8), ("k3", 7), ("e1", 3), ("e2", 2))]
+
+    def order(ds, ko=lambda d: d["t"][0] == "k"):
+        return [d["t"] for d in R.in_turns(ds, ko)]
+    assert order(ranked) == order(ranked, lambda d: d["t"][0] == "e") == ["k1", "e1", "k2", "e2", "k3"]
+    assert order(ranked[:3]) == ["k1", "k2", "k3"] and order([]) == []

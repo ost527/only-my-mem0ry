@@ -85,15 +85,29 @@ def test_unscoped_query_naming_a_configured_project_is_scoped(srv):
     assert r.structured_content["scope"].get("implicit") is True
 
 
-def test_no_answer_is_rejected_not_padded(srv):
+def test_without_an_answer_only_the_closest_are_shown_as_weak(srv):
     uid = "v2_noans"
     _seed(srv, uid)
     srv.add_memory("mu-shop checkout uses PostgreSQL 15", user_id=uid, tags="mu-shop")
     r = srv.recall_context("mu-shop CDN은 어디 걸 쓰지?", project="mu-shop", user_id=uid)
+    data, text = r.structured_content, r.content[0].text
+    assert data["no_answer"] is True and 1 <= len(data["items"]) <= 3
+    assert {it["match"] for it in data["items"]} == {"weak"}
+    assert text.startswith("🧠 No strong match") and text.count("(weak match") == len(data["items"])
+    # legacy search pads to SEARCH_TOPK; v2 search shows at most three, all marked
+    out = srv.search_memories("what is the office wifi password", user_id=uid)
+    assert out.startswith("🔍 No strong match")
+    assert 1 <= out.count("[id: ") == out.count("(weak match)") <= 3
+
+
+@pytest.mark.parametrize("query", ["우리 VPN 만료일은?", "deployment decisions"])
+def test_an_empty_store_still_says_not_stored(srv, query):
+    r = srv.recall_context(query, user_id="v2_empty_store")
     assert r.structured_content["no_answer"] is True and _ids(r) == []
-    assert "No relevant memory" in r.content[0].text
-    # legacy search pads to SEARCH_TOPK; v2 search drops clearly irrelevant hits
-    assert "Results" not in srv.search_memories("what is the office wifi password", user_id=uid)
+    assert r.content[0].text == (
+        f"🧠 No relevant memory for '{query}' (0 checked, none cleared the relevance bar). "
+        "Say it is not stored rather than guessing.")
+    assert srv.search_memories(query, user_id="v2_empty_store") == "🔍 No results."
 
 
 def test_weak_matches_are_labelled_and_never_claim_an_answer(srv, monkeypatch):
@@ -551,17 +565,15 @@ def test_a_third_preference_does_not_cost_the_value(srv):
     # the newest one is like both of the others, but only the first one names a value
     uid = "v2_left_out_third"
     ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-now")) for t in (
-        _LEFT_OUT["reworded_preference"][0], "사용자는 장황한 설명을 싫어한다",
+        _LEFT_OUT["reworded_preference"][0], "사용자는 간결한 답변을 원한다",
         _LEFT_OUT["reworded_preference"][1])]
     p, = _proposed(srv, uid)
     assert p["kind"] == "merge_preferences" and set(p["member_ids"]) == set(ids[1:])
-    # less alike than duplicates: a preference that changed, so the newest one still wins
-    uid += "_changed"
+    # nor when they are less alike than duplicates (cosine 0.88): both stay
+    uid += "_less_alike"
     ids = [_id(srv.add_memory(t, user_id=uid, tags="lumen-now")) for t in (
         _LEFT_OUT["reworded_preference"][0], "사용자는 장황한 설명을 싫어한다")]
-    p, = _proposed(srv, uid)
-    assert p["kind"] == "merge_preferences" and p["action"]["keep"] == ids[1]
-    assert srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content["ok"]
+    assert _proposed(srv, uid) == []
 
 
 @pytest.mark.parametrize("kind", ["merge_duplicates", "merge_preferences"])
@@ -588,9 +600,10 @@ def test_pending_merge_that_would_lose_a_value_is_refused(srv, case, kind):
     assert not res["ok"] and res["status"] == "stale" and not res["changes"], res
     assert not aux.oplog(pid) and srv._snapshot(srv._load_meta(), ids) == before
     assert _proposed(srv, uid) == [] and aux.get_proposal(pid)["status"] == "stale"
-    # the one that names the value stays: nothing to lose, so the approval still counts
+    # the one that names the value stays: nothing to lose, so the approval still counts --
+    # unless the newer one says something else instead of leaving it out (a unix socket)
     pid, ids = left(uid + "_kept", keep=0)
-    assert review(uid + "_kept", pid, "approve")["ok"]
+    assert review(uid + "_kept", pid, "approve")["ok"] == (case != "another_fact")
     # an answered question is not asked again
     pid, ids = left(uid + "_rejected", keep=1)
     assert review(uid + "_rejected", pid, "reject")["ok"]
@@ -719,14 +732,19 @@ def test_supersede_approval_rechecks_all_scopes(srv, kind, texts):
 
 
 # Two statements that a supersede folds into one: near-identical wording, the same
-# subject in other words (cosine below the duplicate threshold), one preference twice.
+# subject in other words (cosine below the duplicate threshold), a preference that
+# changed, one preference twice.
 _STANDING = {
     "same_wording": ("resolve_conflict", _EXPIRY.format(30), _EXPIRY.format(60)),
     "same_subject": ("resolve_conflict", "Login session timeout 30 minutes on the gateway",
                      "Night shift nurses keep the login session on the gateway 60 minutes"),
-    "preference": ("merge_preferences", "For the code editor the user prefers a light color theme",
+    "preference": ("resolve_conflict", "For the code editor the user prefers a light color theme",
                    "User now wants a dark color scheme in the editor"),
+    "one_preference": ("merge_preferences",
+                       "For the code editor the user prefers a dark color theme",
+                       "User now wants the dark color theme in the code editor"),
 }
+_ONCE_MORE = "The user wants dark color themes in the code editor"     # one_preference again
 
 
 def _standing(srv, uid, pair, older=(), newer=()):
@@ -803,9 +821,9 @@ def test_supersede_is_proposed_again_once_both_hold(srv, pair):
 
 def test_a_member_that_does_not_hold_does_not_block_the_others(srv):
     uid = "v2_hold_three"
-    held = _standing(srv, uid, "preference")
-    third = _id(srv.add_memory("The user wants dark colors in the code editor", user_id=uid,
-                               tags="lumen-now", valid_from="2099-01-01"))
+    held = _standing(srv, uid, "one_preference")
+    third = _id(srv.add_memory(_ONCE_MORE, user_id=uid, tags="lumen-now",
+                               valid_from="2099-01-01"))
     p, = _proposed(srv, uid)                         # planned: the two that hold are offered
     assert p["kind"] == "merge_preferences" and set(p["member_ids"]) == set(held)
     srv.set_validity(third)
@@ -813,7 +831,7 @@ def test_a_member_that_does_not_hold_does_not_block_the_others(srv):
     assert set(p["member_ids"]) == {*held, third} and p["action"]["keep"] == third
     srv.set_status(held[0], "retired")               # gone meanwhile: nothing left to hide
     assert srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content["ok"]
-    q = _STANDING["preference"][1]
+    q = _STANDING["one_preference"][1]
     assert _ids(srv.recall_context(q, user_id=uid, project="lumen-now")) == [third]
 
 
@@ -890,7 +908,7 @@ def test_supersede_approval_refuses_a_survivor_that_ends_first(srv, pair, change
 
 def test_a_pinned_preference_that_ends_first_is_not_kept(srv):
     uid = "v2_ends_pinned"
-    pinned, newer = _standing(srv, uid, "preference")
+    older, pinned = _standing(srv, uid, "one_preference")
     srv.pin_memory(pinned)
     try:
         p, = _proposed(srv, uid)
@@ -899,20 +917,19 @@ def test_a_pinned_preference_that_ends_first_is_not_kept(srv):
         res = srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content
         assert not res["ok"] and res["status"] == "stale", res
         assert _proposed(srv, uid) == []
-        srv.set_validity(newer, valid_to="2098-01-01")
+        srv.set_validity(older, valid_to="2098-01-01")
         assert [q["id"] for q in _proposed(srv, uid)] == [p["id"]]
         assert srv.review_consolidation(p["id"], "approve", user_id=uid).structured_content["ok"]
-        assert _ids(srv.recall_context(_STANDING["preference"][1], user_id=uid, project="lumen-now",
-                                       as_of="2098-06-01")) == [pinned]
+        assert _ids(srv.recall_context(_STANDING["one_preference"][1], user_id=uid,
+                                       project="lumen-now", as_of="2098-06-01")) == [pinned]
     finally:
         srv.unpin_memory(pinned)
 
 
 def test_a_preference_that_ends_first_does_not_block_the_others(srv):
     uid = "v2_ends_three"
-    two = _standing(srv, uid, "preference")
-    third = _id(srv.add_memory("The user wants dark colors in the code editor", user_id=uid,
-                               tags="lumen-now"))
+    two = _standing(srv, uid, "one_preference")
+    third = _id(srv.add_memory(_ONCE_MORE, user_id=uid, tags="lumen-now"))
 
     def asked():
         return [set(p["member_ids"]) for p in _proposed(srv, uid)
@@ -1232,7 +1249,8 @@ def test_correction_uses_current_tags_and_type(srv, tags, mem_type):
     assert meta["types"].get(new) == meta["types"].get(old)
     if tags == "alpha":
         assert new in _ids(srv.recall_context("Nimbus queue", user_id=uid, project="alpha"))
-        assert new not in srv.search_memories("Nimbus queue", user_id=uid, project="beta")
+        assert f"[id: {new}] (weak match, outside the scope)" in srv.search_memories(
+            "Nimbus queue", user_id=uid, project="beta")
 
 
 def test_correction_lookup_failure_is_retryable(srv, monkeypatch):

@@ -15,29 +15,39 @@ runtime. Full Korean documentation, measurements and apply/rollback steps:
 Existing stores open in place; the new metadata is additive and old code ignores
 the new files/keys, so a code rollback does not require a data migration. The
 reproducible comparison in `docs/benchmark.md` measures public `main` (`b8463e2`),
-the first public v2 snapshot (`a057eab`) and the fixed-default release candidate
-on the same synthetic 2,314-memory store, machine and workload. The candidate was
-measured before the review fixes; the same page says what was checked again on the
-released code. Against public
-`main`: `search_memories` warm p50 289–291 → 52–53 ms, start → first valid answer
-12.5–13.6 → 8.2–8.3 s, and 4 clients + writer p50 1,219–1,260 → 306–312 ms. For
-the broad Korean `search_memories` example the reported comparison is early v2 →
-fixed: text block 3,937 → 1,544 o200k tokens and total returned content
-7,882 → 3,097. Token figures are measured MCP payload size, not billed LLM usage.
-Tool definitions rise from 3,639 o200k tokens (16 tools) in `main` to 4,798
-(27 tools); `MEM0_TOOLSET=lean` is 3,466 (19 tools). These are synthetic
-same-machine measurements, not a guarantee.
+the first public v2 snapshot (`a057eab`) and this release on the same synthetic
+2,314-memory store, machine and workload. Against public `main`, `search_memories`
+ranks the right memory first for 11 of 11 held-out questions instead of 6. For the
+broad Korean `search_memories` example the reported comparison is early v2 → this
+release: text block 3,934 → 1,532 o200k tokens and total returned content
+7,876 → 3,073. Token figures are measured MCP payload size, not billed LLM usage.
+Tool definitions rise from 3,639 o200k tokens (16 tools) in `main` to 4,814
+(27 tools); `MEM0_TOOLSET=lean` is 3,455 (19 tools). Times were measured once, with
+the release candidate, before the review fixes; against public `main`:
+`search_memories` warm p50 289–291 → 52–53 ms, start → first valid answer
+12.5–13.6 → 8.2–8.3 s, and 4 clients + writer p50 1,219–1,260 → 306–312 ms. These
+are synthetic same-machine measurements, not a guarantee.
 
 ### Added
 - **`recall_context(query, project, token_budget, …)`** — relevance-gated,
   token-budgeted recall (key sentences of long memories, copies folded, ids,
   omissions and estimate/actual distinction reported). Returns MCP
-  `structuredContent` with an `outputSchema` plus a compact text block. Weak
-  matches are labelled and never claim an answer (`no_answer`).
+  `structuredContent` with an `outputSchema` plus a compact text block. When
+  nothing clears the bar, `no_answer` is true and the three closest memories are
+  shown as labelled weak matches (`MEM0_WEAK_FILL`), in `search_memories` too:
+  a stored fact in other words must not be reported as "not stored". When every
+  match is in one language and none covers half of the question, the best note
+  in the other language is added as a weak match. Matching
+  memories that the scope, a filter or their validity leaves out are counted in
+  `left_out`.
 - **`get_memories(ids)`** — full text + metadata by id, user-scoped.
 - **Project aliases** (`project_aliases`, `projects.json`): old names/tags are
   searched with the current project without retagging; unscoped queries naming
-  a configured project are scoped to it; shared/domain tags stay in scope.
+  a configured project are scoped to it; shared/domain tags stay in scope, and so
+  do memories whose text names the project. Another tag may be an area (`auth`,
+  `database`): when nothing in the scope matches well, such memories are shown as
+  weak matches "outside the scope". Of another configured project only the number
+  of matches and the tag are told.
 - **Bilingual lexical layer** (`server/mem0_text.py`): Korean particle
   stripping, Hangul bigrams, a KO↔EN developer glossary (user-extensible),
   loanword transliteration (지오코딩 ↔ geocoding), value-shape tokens
@@ -46,8 +56,9 @@ same-machine measurements, not a guarantee.
   offline-only, pinned revision, timeout + safe fallback; re-orders only.
 - **Memory layers and valid time**: `layer` (core/semantic/episodic/procedural/
   working), `valid_from`/`valid_to` separate from the stored date, `as_of=` on
-  `recall_context`/`search_memories`, `set_validity`, `set_memory_layer`.
-  Supersede/retire now record timestamps; old data needs no migration.
+  `recall_context`/`search_memories`, `set_validity` (changes only the side it is
+  given; `none` clears one), `set_memory_layer`. Supersede/retire now record
+  timestamps; old data needs no migration.
 - **Consolidation proposals** (`propose_consolidation`, `review_consolidation`):
   duplicates (cosine + wording), conflicts, repeated preferences, expired
   working memories, run logs, project renames. Proposal-only by default;
@@ -68,7 +79,7 @@ same-machine measurements, not a guarantee.
   `bench/synth_corpus.py` and `bench/recall_holdout3.py` (frozen before the
   performance changes; tune/test split).
 - `docs/benchmark.md`: reproducible public three-way comparison of public
-  `main`, pre-optimization v2 and the candidate (`bench/run_public_benchmark.sh`,
+  `main`, pre-optimization v2 and this release (`bench/run_public_benchmark.sh`,
   `bench/public_report.py`, `bench/results/public/`).
 - `MEM0_TOOLSET=lean` hides the management tools from the tool list.
 
@@ -106,7 +117,8 @@ same-machine measurements, not a guarantee.
   an explicit text-only opt-in only when no client session spans the switch.
 - `recall_context(budget_scope="both")` now also fits the JSON payload (omitted
   id list trimmed first; `omitted.ids_listed`).
-- Weak matches must share a content term with the question; glossary adds GPU
+- The word for the owner (user, 사용자) counts as evidence only together with
+  another word of the question: most memories start with it. The glossary adds GPU
   product names, bank/transaction/reconcile and exchange rate.
 - Server instructions point agents at `recall_context`, consolidation and
   feedback.
@@ -130,6 +142,26 @@ same-machine measurements, not a guarantee.
   `MEM0_DIR` isolated too.
 
 ### Fixed
+- **Going back to an earlier decision no longer hides both facts.** After B had
+  replaced A, `supersede_memory(A, B)` left both superseded. Now A is current
+  again, B is superseded, and `as_of` still finds B for the time between. A
+  replacement that does not hold itself (retired, expired, not valid yet, or
+  replaced by another current memory) is refused with the reason, and nothing
+  changes.
+- **Core memory holds only what is true now.** A pinned memory that was
+  superseded, retired, expired or not valid yet stayed in `CORE_MEMORY.md`,
+  `load_context` and `memory://core` like a current fact, and used the budget.
+  The tool that changes it names the id to pin instead; an entry with an end shows
+  the date.
+- **Memories that do not hold now are marked wherever their text is shown**:
+  lists, `get_memories`, history, relations, the nearest memories of
+  `add_memory`, prompts, resources, the viewer and exports. A memory that was made
+  active again no longer says "superseded by".
+- A fact that had ended before it was stored can be found with `as_of`; a memory
+  ends at the earliest of its own end, its replacement and its retirement; dates
+  are shown as local days, not UTC days.
+- The `answer` prompt keeps the weak-match labels and says when there is no strong
+  match.
 - **A metadata file that cannot be read is no longer taken for an empty one.**
   With a damaged, empty or unreadable `memory_meta.json` or `projects.json`, the
   next write (even a usage-stat flush) replaced it and dropped every tag, pin,
@@ -217,16 +249,21 @@ same-machine measurements, not a guarantee.
 - Approving a project-alias proposal re-checks its rename statements, like
   other proposals: if one was edited, deleted or is no longer active, the
   proposal goes stale and `projects.json` is not changed.
-- Near-identical memories that differ in a value (a number, day or yes/no,
-  e.g. 30 vs 60 minutes) are no longer proposed as duplicates, also when a
-  third copy links them into one group; they get a `resolve_conflict` proposal
-  that asks which one is right. Approving such a merge proposal made earlier
-  is refused as stale. The merge used to hide one of the values.
-- When only one of two near-identical memories names a number or a weekday
-  ("expires after 60 minutes" / "expires after a while"), they are not merged,
-  as duplicates or as a repeated preference, and both stay. The merge kept the
-  newer one, so the value could disappear. A merge proposal made earlier that
-  would lose a value is refused as stale.
+- **A proposal is called a duplicate or a repeated preference only when the memory
+  it keeps says everything the others say.** The merge used to hide the other
+  value. Memories that disagree on a number, unit, sign, weekday, on/off or a
+  negation (in Korean as in English) get a `resolve_conflict` proposal that asks
+  which one is right; so do those in which a word was replaced, dropped or moved
+  (a region, a person, "is" -> "was", "from A to B" -> "from B to A"), with the
+  words that differ. Pieces that look like code are compared letter by letter
+  (`API_KEY`/`API_KEYS`, `==`/`!=`, `~/.config`/`/.config`), and what stands right
+  behind a number or a day counts too (`금요일까지`/`금요일부터`, `5분전`/`5분후`). When
+  only one of two names a number or a weekday ("expires after 60 minutes" /
+  "expires after a while"), both stay. A pinned older memory is kept instead of a
+  newer one only when they differ in spacing, punctuation or case. A merge proposal
+  made earlier is checked in the same way on approval and refused as stale.
+- `propose_consolidation` says so when a store is too large for the analysis of
+  duplicates, conflicts and preferences (`MEM0_DUP_MAX_DOCS`).
 - Search and recall fold two memories into one only when nothing is lost: same
   text, letter for letter (only a final period may differ), same tags (a
   project and its aliases count as one), status and validity period, and for
@@ -254,13 +291,10 @@ same-machine measurements, not a guarantee.
   retried blindly. Structured v2 tools keep their explicit output schemas.
 - **Search output:** use `full_text=True` on a call, or `MEM0_SEARCH_BUDGET=0`
   on the backend, for the pre-v0.10 full-text answer shape.
-- **Viewer/export:** the standalone HTML viewer and export still show the core
-  memory text, tags, type, provenance, confidence, pins and usage. They do not
-  yet display v2 layer/valid-time metadata or the feedback/relation aux data;
-  those remain in the store files.
-- Re-running `install.sh` regenerates the launchd plist (the previous file is
-  backed up next to it). Re-apply custom plist environment variables such as
-  `MEM0_RECALL_PIPELINE=legacy` after reinstalling.
+- **Viewer/export:** the standalone HTML viewer and the exports show text, tags,
+  type, provenance, confidence, pins, usage, status and valid time, the Markdown
+  and JSON exports also the layer. They do not yet display the feedback/relation
+  aux data; that remains in the store files.
 
 ## [0.9.0] — 2026-08-18
 

@@ -22,8 +22,9 @@ import argparse
 import webbrowser
 from datetime import datetime
 
+from mem0_lifecycle import links_of, not_current
 from mem0_store import (
-    expand as _expand, load_meta as _load_sidecar, open_private, status_of, StateUnreadable,
+    expand as _expand, load_meta as _load_sidecar, open_private, StateUnreadable,
 )
 
 
@@ -76,16 +77,16 @@ def read_sidecar(meta_path: str) -> dict:
         sys.exit(f"ERROR: {e}")
 
 
-def lifecycle_of(mid: str, meta: dict) -> dict:
+def lifecycle_of(mid: str, meta: dict, created=None, links: tuple = None) -> dict:
     """status / superseded_by / layer / validity of a memory, only what is set: without
-    them an export would present a replaced fact as a current one."""
-    out = {}
-    if status_of(meta.get("status"), mid) != "active":
-        out["status"] = status_of(meta.get("status"), mid)
-    by = [n for n, e in (meta.get("supersedes") or {}).items()
-          if mid in ((e or {}).get("replaces") or [] if isinstance(e, dict) else (e or []))]
-    if by:
-        out["superseded_by"] = by
+    them an export would present a replaced fact as a current one. `status` is superseded,
+    retired, expired or not_started for what does not hold now."""
+    out, links = {}, links or links_of(meta)
+    state = not_current(mid, meta, {mid: created}, links=links)
+    if state:
+        out["status"] = state
+    if state == "superseded" and links[0].get(mid):
+        out["superseded_by"] = list(links[0][mid])
     if (meta.get("layers") or {}).get(mid):
         out["layer"] = meta["layers"][mid]
     valid = (meta.get("validity") or {}).get(mid) or {}
@@ -107,7 +108,7 @@ _CONF_ORDER = {"low": 0, "medium": 1, "high": 2}
 def build_payload(memories: list, pinned: set, access: dict, tags: dict,
                   types: dict, provenance: dict, confidence: dict, user: str,
                   sidecar: dict = None) -> dict:
-    records = []
+    records, links = [], links_of(sidecar) if sidecar else None
     all_tags = set()
     all_types = set()
     all_origins = set()
@@ -140,7 +141,7 @@ def build_payload(memories: list, pinned: set, access: dict, tags: dict,
             "origin": origin,
             "source": src,
             "confidence": cf,
-            **(lifecycle_of(r["id"], sidecar) if sidecar else {}),
+            **(lifecycle_of(r["id"], sidecar, r["created"], links) if sidecar else {}),
         })
     # Default order: newest first (the viewer re-sorts client-side anyway).
     records.sort(key=lambda x: (x["created"] or ""), reverse=True)
@@ -284,7 +285,7 @@ TEMPLATE = r"""<!DOCTYPE html>
     var p = function(n){ return String(n).padStart(2,'0'); };
     return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
   }
-  function fmtDay(s){ return s ? String(s).slice(0,10) : '—'; }
+  function fmtDay(s){ return s ? (String(s).length > 10 ? fmtDate(s) : String(s)) : '—'; }
   function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function highlight(text, q){
     var safe = esc(text);
@@ -342,7 +343,8 @@ TEMPLATE = r"""<!DOCTYPE html>
         if(m.origin){ pv.title='이 출처로 필터'; pv.addEventListener('click', function(){ originEl.value=m.origin; render(); }); }
         badges.appendChild(pv); }
       if(m.status){ var stt=document.createElement('span'); stt.className='chip conf';
-        stt.textContent='⚠️ '+m.status; if(m.superseded_by) stt.title='대체한 기억: '+m.superseded_by.join(', ');
+        stt.textContent='⚠️ '+({superseded:'대체됨',retired:'은퇴',expired:'기간 끝남',not_started:'아직 시작 전'}[m.status]||m.status);
+        if(m.superseded_by) stt.title='대체한 기억: '+m.superseded_by.join(', ');
         badges.appendChild(stt); }
       if(m.confidence){ var cf=document.createElement('span'); cf.className='chip conf';
         cf.textContent='🎚️ '+m.confidence; cf.title='이 신뢰도로 필터';
@@ -372,6 +374,7 @@ TEMPLATE = r"""<!DOCTYPE html>
       meta.className='meta';
       var parts = ['생성 '+fmtDate(m.created)];
       if(m.updated && m.updated!==m.created) parts.push('수정 '+fmtDate(m.updated));
+      if(m.valid_from || m.valid_to) parts.push('유효 '+(m.valid_from ? fmtDay(m.valid_from) : '…')+' → '+(m.valid_to ? fmtDay(m.valid_to) : '…'));
       if(m.last) parts.push('최근조회 '+fmtDay(m.last));
       meta.innerHTML = parts.map(function(t){return '<span>'+esc(t)+'</span>';}).join('') +
         '<span class="id">'+esc(m.id)+'<button data-id="'+esc(m.id)+'">복사</button></span>';

@@ -17,7 +17,8 @@ recall prior decisions, configs, paths, and preferences within a token budget \
 (search_memories still works; get_memories(ids) fetches full text). Korean and \
 English are searched together; old project names come along via project_aliases.
 - BEFORE asking the user a question: recall first; the answer is often already \
-stored. If recall says no_answer, say it is not stored -- do not guess.
+stored. If recall says no_answer, use a weak match only if it states the answer; else \
+say it is not stored -- do not guess.
 - The MOMENT you learn a durable fact (decision, preference, config value, \
 path/identifier, environment quirk, recurring command): call add_memory -- one \
 atomic, self-contained fact per call.

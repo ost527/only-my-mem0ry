@@ -14,9 +14,9 @@
 | 단계 | 무엇이 바뀌었나 | 쓰는 곳 |
 |---|---|---|
 | 1. 측정 | 재현 가능한 전/후 벤치마크를 추가했습니다(`bench/`). 같은 하니스가 `main` 코드와 이 브랜치를 같은 데이터·같은 기계에서 돌립니다. 기존 `server/eval_recall.py`는 그대로 두고 v2 행만 추가했습니다. | `bench/bench_recall.py`, `bench/bench_scale.py`, `bench/demo_recall.py` |
-| 2. 검색 | 프로젝트 별칭(옛 이름·옛 태그)으로 원본 태그를 바꾸지 않고 함께 검색합니다. 한국어 조사 처리와 KO↔EN 용어집, 외래어 음역 매칭을 BM25와 dense 신호에 결합하고, 강건 z-점수로 관련성 게이트를 둡니다. 로컬 reranker(BGE-reranker-v2-m3)는 선택형입니다. | `search_memories`(기본 경로), `recall_context` |
+| 2. 검색 | 프로젝트 별칭(옛 이름·옛 태그)으로 원본 태그를 바꾸지 않고 함께 검색합니다. 한국어 조사 처리와 KO↔EN 용어집, 외래어 음역 매칭을 BM25와 dense 신호에 결합하고, 강건 z-점수로 관련성 게이트를 둡니다. 통과한 것이 없으면 가장 가까운 기억을 약한 일치로 보입니다. 로컬 reranker(BGE-reranker-v2-m3)는 선택형입니다. | `search_memories`(기본 경로), `recall_context` |
 | 3. 토큰 예산 | `recall_context(query, project, token_budget)`는 핵심 문장만 남기고 똑같은 기억은 하나로 접습니다. 출처, id, 한도, 생략 여부를 알려 주며, structuredContent와 outputSchema, 텍스트 응답을 함께 제공합니다. 원문은 `get_memories(ids)`로 받습니다. | `recall_context`, `get_memories` |
-| 4. 계층·유효시간 | Core/Semantic/Episodic/Procedural/Working 계층을 둡니다. `valid_from`/`valid_to`는 저장일과 분리했고, `as_of`로 그 시점에 유효했던 사실을 조회합니다. supersede·retire와 연동됩니다. | `add_memory(layer, valid_from, valid_to)`, `set_validity`, `set_memory_layer`, `as_of=` |
+| 4. 계층·유효시간 | Core/Semantic/Episodic/Procedural/Working 계층을 둡니다. `valid_from`/`valid_to`는 저장일과 분리했고, `as_of`로 그 시점에 유효했던 사실을 조회합니다. supersede·retire와 연동되고, 바꾼 결정을 되돌릴 수도 있습니다. | `add_memory(layer, valid_from, valid_to)`, `set_validity`, `set_memory_layer`, `as_of=` |
 | 5. 기억 통합 | 중복, 충돌, 반복 선호, 만료 작업기억, 실행 로그, 프로젝트 개명에서 **제안만** 자동 생성합니다. 적용은 명시적 승인이 있어야 하며, 중복 적용을 막고 변경 로그로 되돌릴 수 있습니다. | `propose_consolidation`, `review_consolidation` |
 | 6. 관계 기억 | SQLite에 개체·관계·근거를 두고, 기억 본문의 공동 언급까지 따라 최대 2홉을 탐색해 검색에 반영합니다. 근거가 바뀌거나 삭제·대체되면 숨기고, 복원하면 다시 연결합니다. | `add_relation`, `explore_relations`, `remove_relation` |
 | 7. 피드백 | useful/irrelevant/wrong/outdated/correction 피드백을 받아 순위에 ±0.4 한도로만 반영합니다. 단순 조회는 피드백이 아닙니다. 재시작 후에도 유지되고, 철회·사용자·프로젝트 격리를 지원합니다. | `memory_feedback` |
@@ -44,7 +44,8 @@ project_aliases(project="only-my-mem0ry", aliases="mem0-mcp, local-mem0-mcp")
 ```
 
 `shared_tags`는 여러 프로젝트에 걸친 도메인 태그입니다. 프로젝트 범위 회상에도 포함하되 약간
-낮은 순위로 둡니다. 키가 없으면 내장 기본 목록(infra, preferences, tools 등)을 쓰고, `[]`로 두면
+낮은 순위로 둡니다. 여기에 없는 태그(`auth`, `database` 등)는 프로젝트일 수도 영역일 수도 있어서,
+범위 안에 강한 일치가 없을 때만 표시와 함께 보입니다(§3.1). 키가 없으면 내장 기본 목록(infra, preferences, tools 등)을 쓰고, `[]`로 두면
 끕니다. 개명 문장("X를 Y로 이름을 바꿨다", "rebrand X -> Y")이 기억에 있으면
 `propose_consolidation`이 별칭 추가를 **제안**하며, 승인해야 반영됩니다.
 
@@ -58,29 +59,35 @@ recall_context(query="only-my-mem0ry에서 임베딩 모델은 어떤 걸 비교
 텍스트 응답 예(합성 데이터, `bench/results/demo.txt`에서 발췌):
 
 ```text
-🧠 Recall 'nova-recall에서 임베딩 모델은 어떤 걸 비교했지?' [project nova-recall (+local-recall-mcp, recall-mcp)] — 3 shown, ~636/1200 tokens (estimate)
-1. [id: 51b6…] [event·episodic] (2026-05-10) local-recall-mcp embedder benchmark, … Results: multilingual-e5-small hit@1 0.86 …  #local-recall-mcp
-2. [id: 63ef…] [decision] (2026-05-11) Decision for recall-mcp: switch the default embedder to intfloat/multilingual-e5-small …  #recall-mcp
-3. [id: 0b23…] [event·episodic] (2026-11-20) 2026-11-20 nova-recall recall benchmark re-run …  #nova-recall  ↳ relation
+🧠 Recall 'nova-recall에서 임베딩 모델은 어떤 걸 비교했지?' [project nova-recall (+local-recall-mcp, recall-mcp)] — 3 shown, ~637/1200 tokens (estimate)
+1. [id: 675f…] [event·episodic] (2026-05-10) local-recall-mcp embedder benchmark, … Results: multilingual-e5-small hit@1 0.86 …  #local-recall-mcp  ↳ relation
+2. [id: dd44…] [decision] (2026-05-11) Decision for recall-mcp: switch the default embedder to intfloat/multilingual-e5-small …  #recall-mcp
+3. [id: 5b70…] [event·episodic] (2026-11-20) 2026-11-20 nova-recall recall benchmark re-run …  #nova-recall  ↳ relation
 ```
 
 같은 질문을 기존 방식(`search_memories(tags="nova-recall")`)으로 하면 상위 9건에 정답이
 없습니다. 정답이 옛 태그로 저장돼 있어서입니다. structuredContent에는 다음이 들어갑니다.
 
 - `items[]`: `id`, `text`(필요하면 핵심 문장만), `truncated`, `chars`(원문 길이), `score`,
-  `match`(`strong`/`weak`), `type`, `layer`, `tags`, `created`, `valid_from`/`valid_to`,
-  `status`, 출처(`origin`/`source`), `pinned`
+  `match`(`strong`/`weak`), `outside_scope`(범위 밖에서 온 약한 일치), `type`, `layer`, `tags`,
+  `created`, `valid_from`/`valid_to`, `status`, `validity`(`expired`/`not_started`, 지금 맞지 않을
+  때만), 출처(`origin`/`source`), `pinned`
 - `omitted`: `count`, `ids`(최대 10개 나열), `reasons`(예: `budget`, `max_items`)
 - `budget`: `token_budget`, `used_estimate`(텍스트), `structured_estimate`(JSON),
   `estimator: "heuristic-v1"`, `applies_to`, `too_small`
-- `no_answer`: 강한 근거가 하나도 없으면 `true`. 이때도 약한 후보(`match: "weak"`)를 최대 2개,
-  짧게 붙일 수 있습니다.
+- `no_answer`: 강한 근거가 하나도 없으면 `true`. 이때는 가장 가까운 기억을 최대 3개까지 약한
+  일치(`match: "weak"`)로 짧게 보입니다. 거기에 답이 적혀 있으면 쓰고, 아니면 저장돼 있지 않다고
+  답하면 됩니다. 보일 기억이 하나도 없을 때(빈 저장소 등)만 항목 없이 끝납니다.
+- `left_out`: 질문과 맞지만 이 호출의 조건 때문에 빠진 기억이 있을 때만 들어갑니다. 개수(`count`),
+  이유별 개수(`reasons`: `scope`, `superseded`, `retired`, `expired`, `not_started`, `mem_type` 등),
+  프로젝트 범위 밖의 태그(`tags`)입니다. 강한 일치가 없으면 텍스트에도 "Matching but left out: …"
+  한 줄로 적습니다. 조건 때문에 빠진 것을 "저장돼 있지 않다"고 답하지 않게 하기 위해서입니다.
 - `next`: 잘렸거나 생략된 항목이 있을 때 `get_memories(ids=...)` 안내
 
 ### 2.3 원문 가져오기
 
 ```text
-get_memories(ids="51b69280-…,63ef22c1-…")
+get_memories(ids="675fdd7b-…,dd4413ab-…")
 ```
 
 요청한 사용자 자신의 기억만 반환합니다. 다른 사용자의 id나 없는 id는 `missing`으로 돌려줍니다.
@@ -92,7 +99,15 @@ add_memory("ledger-bot 1회 주문 한도를 100만원으로 올렸다", superse
            valid_from="2026-10-01")
 recall_context("ledger-bot 1회 주문 한도는?", project="ledger-bot", as_of="2026-08-15")
 # -> 그 시점에 유효했던 '50만원' 기억 (지금은 superseded)
+
+set_validity("<id>", valid_to="2026-12-31")     # 준 쪽만 바꾸고 valid_from은 그대로
+set_validity("<id>", valid_to="none")           # 그쪽만 지움. 둘 다 비우면 모두 지움
+supersede_memory("<A>", "<B>")                  # B가 A를 대체했다가 되돌린 경우: A가 다시 현재
 ```
+
+대체하는 쪽이 은퇴했거나, 만료됐거나, 아직 시작되지 않았거나, 다른 현재 기억에 대체돼 있으면
+`supersede_memory`와 `add_memory(supersedes=…)`는 이유를 말하고 아무것도 바꾸지 않습니다. 그대로
+두면 옛 사실만 사라지고 대신할 것이 없기 때문입니다.
 
 ### 2.5 피드백
 
@@ -120,12 +135,31 @@ review_consolidation("p_3db0…", "revert")       # 변경 로그로 원상복�
 review_consolidation("p_9a1c…", "reject")       # 같은 버전이면 다시 제안하지 않음
 ```
 
-중복(`merge_duplicates`) 제안은 문구가 거의 같은 기억을 하나만 남기고 나머지를 대체합니다. 한쪽에만
-숫자나 요일이 있으면 합치지 않고 둘 다 둡니다. 합치면 그 값이 사라질 수 있기 때문입니다. 반복 선호도
-코사인이 `MEM0_DUP_THRESHOLD`(0.92) 이상이면 같은 규칙을 따릅니다. 그보다 덜 비슷하면 선호가 바뀐
-것으로 보고 최신을 남기므로, 승인하기 전에 두 문장을 비교하세요. 양쪽에 숫자가 있고 서로 다르면 어느
-쪽이 맞는지 상충으로 묻습니다. 전에 만들어 둔 제안도 승인할 때 다시 확인해, 값이 사라지는 병합이면
-아무것도 바꾸지 않고 `stale`로 거절합니다.
+중복(`merge_duplicates`)과 반복 선호(`merge_preferences`) 제안은 하나만 남기고 나머지를 대체합니다.
+남길 기억이 나머지의 내용을 모두 담고 있을 때만 이렇게 부릅니다.
+
+- 값이 서로 다르면 어느 쪽이 맞는지 상충으로 묻습니다. 숫자, 단위(`30m`, `5GB`), 부호, 요일,
+  켜짐/꺼짐 같은 반대말, 부정 표현을 한국어와 영어에서 똑같이 봅니다.
+- 낱말이 빠지거나 바뀌었어도(지역, 담당자 이름 등) 바뀐 사실일 수 있으므로 상충으로 묻고, 제안에
+  다른 낱말을 `서울 → 도쿄`처럼 보여 줍니다. 시제, 대명사, 전치사처럼 가벼운 말도 그 자리에 뜻이 다른
+  말이 들어오면(`is → was`, `us → them`, `한 달에 한 번 → 두 번`, `원한다 → 거부한다`) 똑같이 묻습니다.
+- 낱말은 그대로인데 자리나 조사가 바뀌어 뜻이 달라져도(`A에서 B로` ↔ `B에서 A로`, `3명, 5명` ↔ `5명, 3명`)
+  상충으로 묻습니다.
+- 코드처럼 생긴 토막은 글자 그대로 비교합니다. `API_KEY`와 `API_KEYS`, `~/.config`와 `/.config`,
+  `==`와 `!=`, `10%`와 `$10`, `app:`과 `app/`은 다릅니다. `US`처럼 뜻 없는 말(us)과 글자가 같은 약어와
+  한정하는 `만`/`only`도 뜻이 있는 말로 봅니다(`관리자만` ↔ `관리자도`).
+- 숫자나 요일 바로 뒤에 붙은 말도 비교합니다. `금요일까지`와 `금요일부터`, `5분전`과 `5분후`, `3명이상`과
+  `3명이하`, `30분마다`와 `30분간`은 다릅니다. `5분전`과 `5분 전`, `30분이다`와 `30분입니다`는 같습니다.
+- 관사, 뜻이 같은 조사와 어미(`한다`/`합니다`), 띄어쓰기, 같은 쪽 선호 표현(`좋아한다`/`선호한다`)만
+  다르거나 새 기억에 말이 덧붙기만 했으면 중복입니다. 덧붙은 말은 제안에 보여 줍니다.
+- 한쪽에만 숫자나 요일이 있으면 둘 다 둡니다. 낱말 하나만 다른 문장이 셋 이상 나란히 있으면(서버별
+  포트 등) 서로 다른 사실로 보고 묻지 않습니다.
+- 핀이 걸린 옛 기억을 새 기억 대신 남기는 것은 띄어쓰기, 부호, 대소문자만 다를 때뿐입니다.
+- 전에 만들어 둔 제안도 승인할 때 같은 기준으로 다시 봅니다. 맞지 않으면 아무것도 바꾸지 않고
+  `stale`로 거절합니다.
+
+기억이 `MEM0_DUP_MAX_DOCS`(2,000)개를 넘으면 중복, 상충, 반복 선호는 분석하지 않고, 답에 그렇다고
+적습니다.
 
 상충(`resolve_conflict`)과 반복 선호(`merge_preferences`) 제안은 남을 기억이 대체될 기억의 자리를
 지금도 나중에도 채울 수 있을 때만 만듭니다. 6월까지 30분, 7월부터 60분처럼 기간이 이어지는 값은
@@ -153,24 +187,34 @@ explore_relations("only-my-mem0ry", depth=2)
 ### 3.1 검색 파이프라인 (`_rank_v2`)
 
 1. **범위**: 사용자 → 상태/유효시간 → 필터(type, origin, confidence, 날짜, layer) → 태그
-   (별칭 확장) 또는 프로젝트 범위 순으로 좁힙니다. 프로젝트 범위에는 해당 프로젝트·별칭 태그,
-   무태그 기억, 공유 태그 기억이 들어가고, 다른 프로젝트 태그만 달린 기억은 뺍니다. 범위 없이
-   질의에 설정된 프로젝트 이름이 나오면 그 프로젝트로 **암묵 범위**를 잡습니다
-   (`MEM0_IMPLICIT_SCOPE=1`).
+   (별칭 확장) 또는 프로젝트 범위 순으로 좁힙니다. 프로젝트 범위에는 해당 프로젝트·별칭 태그가
+   붙은 기억, 본문이 그 프로젝트의 이름이나 별칭을 말하는 기억(단어 단위로 맞춤), 무태그 기억,
+   공유 태그 기억이 들어갑니다. 범위 없이 질의에 설정된 프로젝트 이름이 나오면 그 프로젝트로
+   **암묵 범위**를 잡습니다(`MEM0_IMPLICIT_SCOPE=1`).
+   그 밖의 태그는 영역(`auth`)일 수도 다른 프로젝트일 수도 있습니다. 범위 안에 강한 일치가 없으면
+   기준을 넘은 것을 `(weak match, outside the scope)`로 최대 3개 보입니다. `projects.json`에 등록된
+   다른 프로젝트의 태그가 붙은 기억은 본문을 보이지 않고 개수와 태그만 `left_out`에 적습니다.
 2. **질의 분석**(`server/mem0_text.py`): 한국어 조사·어미를 떼고 2음절 bigram을 따로 표시합니다.
    영어는 보수적으로 어간화하고, 식별자(`PROXY_ROTATE_EVERY`, `host:port`, 경로)는 통째로 다룹니다.
    KO↔EN 용어집 약 200그룹과 외래어 자음 골격 음역(지오코딩↔geocoding, 프린터↔printer)을 쓰고,
    프로젝트명은 내용어에서 제외합니다. 질문 뼈대(서술어, "번호/설정/원인" 같은 일반 명사)는
-   가중치를 낮춥니다. 사용자 용어집은 `MEM0_GLOSSARY_FILE`(JSON)로 추가할 수 있습니다.
+   가중치를 낮춥니다. "사용자/유저/user"는 거의 모든 기억의 주어라서, 다른 내용어와 함께 맞았을 때만
+   근거로 셉니다. 사용자 용어집은 `MEM0_GLOSSARY_FILE`(JSON)로 추가할 수 있습니다.
 3. **신호**: dense는 원 질의와 번역 변형 질의의 코사인 최대값을 쓰고, 사용자 전체 기억 대비
    강건 z(중앙값/MAD)로 정규화합니다. lexical은 개념 단위 BM25와, 질의 개념의 idf 질량 중 몇
    %를 담았는지를 나타내는 coverage입니다. 저장소 어디에도 없는 개념은 가장 희귀한 단어 수준의
    질량을 가집니다.
 4. **게이트(무관 결과 거절)**: 질의 근거만 봅니다. 사전점수(피드백, 관계, 계층)와 상대 lexical
    점수는 게이트에 쓰지 않습니다. 공통 개념이 하나도 없으면 dense가 아주 강할 때(z ≥ 3.5)만
-   통과합니다. 이 규칙이 "생일?"에 답변 선호가 올라오던 문제를 막습니다. `search_memories`는
-   관대한 게이트, `recall_context`는 엄격 게이트를 쓰며, 엄격 게이트를 통과한 항목이 2개 미만이면
-   관대한 게이트 통과분을 `weak`로 최대 2개까지 붙입니다.
+   통과합니다. 이 규칙이 "생일?"에 답변 선호가 강한 일치로 올라오던 문제를 막습니다.
+   `search_memories`는 관대한 게이트, `recall_context`는 엄격 게이트를 쓰며, 엄격 게이트를 통과한
+   항목이 2개 미만이면 관대한 게이트 통과분을 `weak`로 최대 2개까지 붙입니다.
+   **아무것도 통과하지 못하면** 저장된 사실을 "없다"고 답하지 않도록 가장 가까운 기억 3개를 약한
+   일치로 보입니다(`MEM0_WEAK_FILL`). 말이 다른 기억은 점수가 낮게 나오므로 한국어 기억과 그 밖의
+   기억에서 번갈아 고릅니다. 통과한 것이 하나뿐일 때도 눈에 띄게 가까운 것(z ≥ 2.0, `MEM0_Z_FILL`)이
+   있으면 모두 3개까지 채웁니다. 보이는 기억이 모두 한 언어로 적혀 있고 어느 것도 질문의 절반을 담지
+   못하면(coverage 0.5 미만) 다른 언어에서 가장 가까운 기억 하나를 약한 일치로 더합니다. 이름만 맞은
+   기억이 여럿 통과하고 정답은 다른 언어로 적힌 경우입니다. 그 밖에는 아무것도 덧붙이지 않습니다.
 5. **사전점수**: 프로젝트 소속 +0.25, 공유 태그 −0.15, 다른 프로젝트(힌트 시) −0.5, 일회성
    기록(episodic) −0.15 또는 사건 질문이면 +0.15, 피드백 ±0.4 한도, 관계 확산 최대 +0.35입니다.
 6. **선택형 reranker**: 상위 16개를 다시 점수화해 **순서만** 바꿉니다. 관련성 판정은 하지 않습니다.
@@ -180,6 +224,7 @@ explore_relations("only-my-mem0ry", depth=2)
    기록이면 날짜도 같아야 합니다. 가장 최근 사본을 보여 주고 나머지 id는 `duplicates`에 적습니다.
    비슷하기만 해도 접으면 "월요일"이 "화요일"로, `/srv/App`이 `/srv/app`으로 바뀐 새 기억이 옛 기억에
    가려질 수 있습니다. 표기만 다른 사본은 둘 다 나오며, `propose_consolidation`으로 합칠 수 있습니다.
+   약한 일치에도 같은 규칙을 써서, 같은 문장의 사본이 자리를 다 차지하지 않습니다.
 
 롤백 스위치 `MEM0_RECALL_PIPELINE=legacy`를 켜면 `search_memories`, 프롬프트, 리소스가
 **변경 전 코드 경로(`_semantic_search`) 그대로** 돕니다.
@@ -208,17 +253,27 @@ explore_relations("only-my-mem0ry", depth=2)
 - 유효구간은 **[valid_from, valid_to)** 입니다. 날짜만 쓰면 현지 자정을 뜻합니다.
   `valid_to=2026-10-01`이면 10월 1일에는 이미 무효입니다. `as_of`에 날짜를 주면 "그날 중 언제라도
   유효", datetime을 주면 그 순간을 뜻합니다.
-- 기본값과 옛 데이터 호환: `valid_from`이 없으면 `created_at`입니다. `valid_to`는 명시값 →
-  (superseded면) 대체한 기억의 시작 → (retired면) 상태 변경 시각, 그 기록이 없는 옛 데이터는
-  "오늘 0시" → (working이면) TTL → 열림 순으로 정합니다. **마이그레이션은 필요 없습니다.**
+- 기본값과 옛 데이터 호환: `valid_from`이 없으면 `created_at`입니다. 다만 저장할 때 이미 끝난
+  사실이면 언제 시작했는지 모르는 것으로 보고 시작을 열어 둡니다. 끝은 있는 것 가운데 **가장 이른
+  것**입니다: 명시한 `valid_to`(working인데 없으면 TTL), superseded면 대체한 기억의 시작, retired면
+  상태 변경 시각(그 기록이 없는 옛 데이터는 "오늘 0시"). 하나도 없으면 열려 있습니다.
+  **마이그레이션은 필요 없습니다.**
+- 되돌린 결정: A를 B로 바꿨다가 A로 되돌리면 A가 현재가 되고 B가 대체됩니다. 그 사이 A가 맞지
+  않았던 기간은 관계 기록(`supersedes[…].undone`)에 남아, `as_of`가 그때의 B를 찾습니다.
 - 현재 조회(기본)는 active 이면서 지금 유효한 기억만 봅니다. `as_of`는 상태 대신 유효구간으로
-  판단하고, `include_superseded=True`는 전부 보여 줍니다.
+  판단하고, `include_superseded=True`는 전부 보여 줍니다. 목록, 원문 조회, 관계, 프롬프트,
+  리소스, 뷰어, 내보내기처럼 지금 맞지 않는 기억도 나올 수 있는 곳에서는 대체됨, 은퇴, 만료, 시작
+  전 표시를 붙입니다.
+- 핵심 기억(`CORE_MEMORY.md`, `load_context`, `memory://core`)에는 지금 맞는 것만 넣습니다. 핀이
+  걸린 기억이 대체되거나 은퇴하면 그렇게 바꾼 도구가 대신 고정할 id를 알려 줍니다. 끝나는 날이
+  있는 항목에는 날짜를 함께 적습니다. 파일은 시간이 지났다고 스스로 바뀌지 않기 때문입니다.
+- 화면에 보이는 날짜는 모두 현지 날짜입니다.
 
 ### 3.4 저장 구조와 호환성
 
 | 파일 | 내용 | 비고 |
 |---|---|---|
-| `memory_meta.json`(기존) | `layers`, `validity`, `status_ts` 키 추가, supersede 항목에 `ts` 추가 | `setdefault`만 하므로 옛 파일 그대로 읽음. 옛 코드도 새 키를 무시. 있는데 읽지 못하면 빈 값으로 보지 않고 변경을 거부함 |
+| `memory_meta.json`(기존) | `layers`, `validity`, `status_ts` 키 추가, supersede 항목에 `ts`와 되돌린 기간 `undone` 추가 | `setdefault`만 하므로 옛 파일 그대로 읽음. 옛 코드도 새 키를 무시. 있는데 읽지 못하면 빈 값으로 보지 않고 변경을 거부함 |
 | `memory_meta.json.journal`(신규, 잠깐) | 본문을 바꾸기 직전에 쓰는 기록(이전 본문, 새 기억의 태그·유형) | 순서는 저널 → 벡터 저장소 → 사이드카 → 저널 삭제. 중간에 죽으면 다음 시작이나 다음 변경 때 실제 본문을 보고 마무리하거나 버림. 저널의 변경이 담긴 사이드카를 저장했을 때만 지움 |
 | `memory_aux.sqlite3`(신규) | feedback, proposals, oplog(변경 전후 스냅샷), entities/relations/evidence, id_remap | WAL + `synchronous=FULL`, 열 때 `quick_check`. 손상 시 **파일을 건드리지 않고** 해당 기능만 꺼짐(검색은 계속 동작). 스키마 변경 전 `.bak.<ts>` 복사 |
 | `projects.json`(신규, 선택) | 별칭과 공유 태그 | 없으면 "별칭 없음". 깨졌으면 마지막 정상본(없으면 별칭 없이)으로 동작하고 이유를 답에 보이며, 다시 읽힐 때까지 **쓰지 않음** |
@@ -251,6 +306,7 @@ explore_relations("only-my-mem0ry", depth=2)
 | `MEM0_RERANK_TOPN` / `MEM0_W_RERANK` / `MEM0_RERANK_TIMEOUT` | `16` / `0.3` / `8`s | 재정렬 대상, 가중, 시간 초과 시 폴백 |
 | `MEM0_RERANKER_PRELOAD` | `0` | 1이면 시작 시 백그라운드 로드 |
 | `MEM0_GRAPH_DEPTH` | `2` | 관계 확산 홉(최대 3) |
+| `MEM0_WEAK_FILL` / `MEM0_Z_FILL` | `3` / `2.0` | 강한 일치가 없거나 하나뿐일 때 가장 가까운 기억을 약한 일치로 더해 채우는 개수(`0`이면 끔) / 하나뿐일 때 더할 기억의 최소 z |
 | `MEM0_WORKING_TTL_DAYS` | `7` | working 기억 기본 수명 |
 | `MEM0_FEEDBACK_MAX_PER_MEMORY` | `20` | 기억당 활성 피드백 상한(루프 방지) |
 | `MEM0_CONSOLIDATE_JACCARD` | `0.6` | 중복 병합 제안에 필요한 표현 겹침(코사인과 함께) |
@@ -277,53 +333,69 @@ reranker 모델을 한 번 내려받는 명령(온라인, 약 2.3GB, 유료 아�
   (example.test, RFC 5737/6598).
 - 조건: 같은 하니스를 `git archive main`으로 꺼낸 **변경 전 코드**와 이 브랜치에 똑같이 돌렸습니다.
   임시 저장소, `HF_HUB_OFFLINE=1`, telemetry off, 같은 임베더(multilingual-e5-small, mps)입니다.
-- 기계: Apple M1 Max, 64GB, macOS 27.2.1(arm64), Python 3.14.4, mem0ai 2.0.4, chromadb 1.5.9,
-  sentence-transformers 5.5.1, fastmcp 3.4.2, torch 2.12.0입니다. 측정 중 운영 백엔드가 같은
-  기계에서 떠 있었으므로 지연에 잡음이 있습니다.
+- 기계: Apple M1 Max, 64GB, macOS 27.2.1(arm64)입니다. 답과 토큰(§5.2의 세 표)은 배포 코드와 변경 전
+  코드를 2026-12-24에 같은 환경(Python 3.13.3, fastmcp 3.4.16, sentence-transformers 5.7.0,
+  torch 2.16.0)에서 쟀습니다. 지연과 규모 수치는 개발 중에 Python 3.14.4, fastmcp 3.4.2,
+  sentence-transformers 5.5.1, torch 2.12.0에서 잰 값입니다. 두 때 모두 mem0ai 2.0.4와 chromadb
+  1.5.9를 썼고, 운영 백엔드가 같은 기계에서 떠 있었으므로 지연에 잡음이 있습니다.
 - 지표: hit@1/3과 MRR은 답이 있는 핵심 범주에서, 무효 노출은 superseded·타 프로젝트·타 사용자
-  기억이 보인 질의 비율, 무응답 거절은 항목이 없거나 `no_answer`인 비율(괄호는 평균 노출 수)입니다.
+  기억이 보인 질의 비율, 무응답 거절은 항목이 없거나 약한 일치뿐인(`no_answer`) 비율(괄호는 평균
+  노출 수)입니다. `search_memories`는 전에는 항목이 없을 때만 거절로 셌습니다.
   출력량은 문자 수와 실측 토큰(o200k)으로 보고, 지연은 프로세스 내 도구 함수 기준(MCP 전송 제외)
   워밍 후 3회 반복입니다.
 
-### 5.2 결과 (`bench/results/*.json`, 토큰 실측 `tokens-measured.json`)
+### 5.2 결과 (`bench/results/public/q-*.json`)
+
+v2 행은 배포 코드, 변경 전 행은 `main`(`b8463e2`)입니다. 무응답 거절의 괄호는 답이 없는 질문에 보인
+기억의 평균 수이며, v2에서는 약한 일치로 표시한 것을 포함합니다.
 
 **main** (72 질의, 시스템과 함께 설계해 낙관적일 수 있음)
 
-| 실행 · 모드 | hit@1 | hit@3 | MRR | 무효 노출 | 무응답 거절 (평균 노출) | 다중관계 all@5 | as_of hit@1 | 출력 chars | 토큰 o200k |
+| 모드 | hit@1 | hit@3 | MRR | 무효 노출 | 무응답 거절 (평균 노출) | 다중관계 all@5 | as_of hit@1 | 출력 chars | 토큰 o200k |
 |---|---|---|---|---|---|---|---|---|---|
-| 변경 전 · search_memories | 0.429 | 0.536 | 0.505 | 0.054 | 0.00 (10.0) | 0.40 | 0.00 | 1716 | 735 |
-| 변경 전 · search_memories(tags=현재 프로젝트) | 0.393 | 0.554 | 0.483 | 0.000 | 0.00 (5.9) | 0.40 | 0.00 | 1181 | 497 |
-| v2 · search_memories | 0.964 | 1.000 | 0.982 | 0.054 | 0.25 (2.2) | 1.00 | — | 953 | 359 |
-| v2 · search_memories(tags=…) | 0.946 | 0.982 | 0.964 | 0.000 | 0.00 (5.1) | 0.60 | 1.00 | 1345 | 519 |
-| v2 · recall_context(project) | 0.946 | 1.000 | 0.973 | 0.018 | 0.67 (1.2) | 0.80 (명시 관계 시 1.00) | 1.00 | 749 | 283 |
-| v2 · recall_context + reranker | 0.964 | 1.000 | 0.979 | 0.018 | 0.67 (1.2) | 0.80 | 1.00 | 750 | 283 |
+| 변경 전 · search_memories | 0.429 | 0.536 | 0.505 | 0.054 | 0.00 (10.0) | 0.40 | 0.00 | 1716 | 734 |
+| 변경 전 · search_memories(tags=현재 프로젝트) | 0.393 | 0.554 | 0.483 | 0.000 | 0.00 (5.9) | 0.40 | 0.00 | 1181 | 494 |
+| v2 · search_memories | 0.964 | 1.000 | 0.982 | 0.054 | 0.33 (3.8) | 1.00 | — | 1038 | 403 |
+| v2 · search_memories(tags=…) | 0.946 | 0.982 | 0.964 | 0.000 | 0.08 (5.3) | 0.60 | 1.00 | 1374 | 531 |
+| v2 · recall_context(project) | 0.946 | 1.000 | 0.973 | 0.018 | 0.75 (3.4) | 0.80 (명시 관계 시 1.00) | 1.00 | 852 | 335 |
 
 범주별 hit@1(변경 전 search → v2 recall)은 한→영 0.10 → 0.90, 별칭 0.25 → 0.88, 정정 0.60 → 1.00,
 일회성/사건 0.33 → 1.00, 식별자 0.67 → 1.00, 다중관계 0.20 → 1.00입니다.
 
 **holdout1** (28 질의). 첫 실행은 블라인드였고, 그 실패를 보고 음역 매칭과 weak 단계를 추가해
-아래 최종 수치는 블라인드가 아닙니다.
+아래 수치는 블라인드가 아닙니다.
 
-| 실행 · 모드 | hit@1 | hit@3 | MRR | 무효 노출 | 무응답 거절 (평균 노출) | 출력 chars | 토큰 o200k |
+| 모드 | hit@1 | hit@3 | MRR | 무효 노출 | 무응답 거절 (평균 노출) | 출력 chars | 토큰 o200k |
 |---|---|---|---|---|---|---|---|
-| 변경 전 · search_memories | 0.550 | 0.700 | 0.625 | 0.100 | 0.00 (10.0) | 1338 | 644 |
+| 변경 전 · search_memories | 0.550 | 0.700 | 0.625 | 0.100 | 0.00 (10.0) | 1338 | 646 |
 | 변경 전 · search_memories(tags=…) | 0.550 | 0.750 | 0.675 | 0.050 | 0.00 (5.8) | 854 | 386 |
-| v2 · search_memories(tags=…) | 0.650 | 0.900 | 0.787 | 0.050 | 0.00 (4.5) | 750 | 334 |
-| v2 · recall_context(project) | 0.600 | 0.700 | 0.650 | 0.050 | 0.67 (1.5) | 432 | 188 |
-| (첫 블라인드 실행) v2 · recall_context, 엄격 게이트만 | 0.450 | 0.450 | 0.450 | 0.050 | 0.67 | — | — |
-| (첫 블라인드 실행) v2 · search_memories(tags=…) | 0.500 | 0.800 | 0.685 | 0.050 | 0.00 | — | — |
+| v2 · search_memories | 0.550 | 0.750 | 0.642 | 0.050 | 0.67 (4.2) | 590 | 264 |
+| v2 · search_memories(tags=…) | 0.650 | 0.900 | 0.787 | 0.050 | 0.17 (4.5) | 782 | 349 |
+| v2 · recall_context(project) | 0.600 | 0.700 | 0.650 | 0.050 | 0.83 (3.3) | 609 | 264 |
 
 **holdout2** (23 질의). 음역 매칭 이후·weak 단계 이전에 작성했습니다. 첫 실행 뒤 weak 단계를
-추가했으므로 최종 recall 수치도 블라인드가 아닙니다.
+추가했으므로 아래 수치도 블라인드가 아닙니다.
 
-| 실행 · 모드 | hit@1 | hit@3 | MRR | 무효 노출 | 무응답 거절 (평균 노출) | 출력 chars | 토큰 o200k |
+| 모드 | hit@1 | hit@3 | MRR | 무효 노출 | 무응답 거절 (평균 노출) | 출력 chars | 토큰 o200k |
 |---|---|---|---|---|---|---|---|
-| 변경 전 · search_memories | 0.438 | 0.750 | 0.573 | 0.125 | 0.00 (10.0) | 1547 | 687 |
-| 변경 전 · search_memories(tags=…) | 0.375 | 0.688 | 0.536 | 0.000 | 0.00 (6.2) | 856 | 371 |
-| v2 · search_memories (첫 실행과 동일) | 0.625 | 0.688 | 0.656 | 0.062 | 0.33 (1.0) | 308 | 129 |
-| v2 · search_memories(tags=…) (첫 실행과 동일) | 0.625 | 0.750 | 0.707 | 0.000 | 0.00 (4.0) | 610 | 270 |
-| v2 · recall_context(project) | 0.625 | 0.688 | 0.656 | 0.000 | 0.50 (1.0) | 355 | 140 |
-| (첫 블라인드 실행) v2 · recall_context, 엄격 게이트만 | 0.375 | 0.438 | 0.406 | 0.000 | 0.50 | — | — |
+| 변경 전 · search_memories | 0.438 | 0.750 | 0.573 | 0.125 | 0.00 (10.0) | 1547 | 691 |
+| 변경 전 · search_memories(tags=…) | 0.375 | 0.688 | 0.536 | 0.000 | 0.00 (6.2) | 856 | 375 |
+| v2 · search_memories | 0.625 | 0.812 | 0.719 | 0.062 | 0.50 (3.2) | 572 | 240 |
+| v2 · search_memories(tags=…) | 0.625 | 0.750 | 0.707 | 0.000 | 0.17 (4.3) | 670 | 299 |
+| v2 · recall_context(project) | 0.625 | 0.812 | 0.719 | 0.000 | 0.67 (3.3) | 643 | 265 |
+
+**첫 블라인드 실행**(개발 중 코드). 두 holdout의 답을 보기 전에 잰 유일한 값입니다.
+
+| 세트 · 모드 | hit@1 | hit@3 | MRR | 무효 노출 | 무응답 거절 |
+|---|---|---|---|---|---|
+| holdout1 · recall_context, 엄격 게이트만 | 0.450 | 0.450 | 0.450 | 0.050 | 0.67 |
+| holdout1 · search_memories(tags=…) | 0.500 | 0.800 | 0.685 | 0.050 | 0.00 |
+| holdout2 · recall_context, 엄격 게이트만 | 0.375 | 0.438 | 0.406 | 0.000 | 0.50 |
+| holdout2 · search_memories | 0.625 | 0.688 | 0.656 | 0.062 | 0.33 |
+| holdout2 · search_memories(tags=…) | 0.625 | 0.750 | 0.707 | 0.000 | 0.00 |
+
+**reranker**(개발 중 코드, main 세트, `bench/results/v2.json`): recall_context의 hit@1은 0.946에서
+0.964로, MRR은 0.973에서 0.979로 바뀌었고 나머지는 같았습니다.
 
 **기존 eval 보존**(`server/eval_recall.py`, 31개/22질의, 비퇴행 확인): dense와 hybrid는 hit@1
 0.864, MRR 0.917로 변경 전과 동일하고, **v2는 1.000/1.000**이며 질의별 퇴행은 0건입니다.
@@ -357,8 +429,9 @@ reranker 모델을 한 번 내려받는 명령(온라인, 약 2.3GB, 유료 아�
   최종 수치입니다. 따라서 일반화 성능은 **main보다 holdout 쪽 숫자로 판단**하는 것이 맞습니다.
 - 기본 경로인 `search_memories`는 블라인드 첫 실행에서도 기준보다 좋았습니다(holdout2 scoped
   hit@1 0.375 → 0.625, holdout1 scoped hit@3 0.75 → 0.80).
-- 무응답 거절은 아직 50–67%이고, 일부 질문에는 관련은 있지만 답은 아닌 기억이 약한 후보로
-  보입니다. 최종 판단은 클라이언트 LLM 몫입니다(본문에 "weak match" 표시).
+- `recall_context`의 무응답 거절은 아직 67–83%입니다. 답이 없는 질문에도 가까운 기억이 약한 일치로
+  평균 3개쯤 보입니다(전에는 1개쯤). 저장된 사실을 "없다"고 답하는 일을 줄이려고 고른 방식이며, 최종
+  판단은 클라이언트 LLM 몫입니다(본문에 "weak match" 표시).
 - reranker는 측정상 이득이 작거나 없었습니다(main hit@1 +0.018, holdout 동일). 지연이 늘어
   (+40 ms p50, +110 ms p95) **기본은 끔**입니다.
 - 샘플 수가 작고(답 있는 질의 56/20/16개) 합성 데이터라, 실제 저장소에서의 효과는 적용 후
@@ -383,14 +456,15 @@ EVAL_VERBOSE=1 .venv/bin/python server/eval_recall.py
 ## 6. 검증
 
 ```bash
-.venv/bin/ruff check server tests bench     # All checks passed
-.venv/bin/python -m pytest                  # 328 passed (통합·e2e 포함, 약 2분)
+.venv/bin/ruff check server tests bench launchd   # All checks passed
+.venv/bin/python -m pytest                        # 710 passed (통합·e2e 포함, 약 5분)
 ```
 
 - 순수 단위 테스트: `test_text`, `test_recall_core`, `test_budget`, `test_lifecycle`,
   `test_projects_aux`, `test_graph_consolidate` (CI 의존성 없이 실행)
 - 서버 통합: `test_integration.py`(기존 그대로 통과), `test_integration_v2.py`(단계 2–7 동작,
-  경계값, 격리, 재시작, 복원, 저하 모드)
+  경계값, 격리, 재시작, 복원, 저하 모드), `test_integration_answers.py`(약한 일치, 빠진 기억 알림,
+  지금 맞는 사실과 끝난 사실, 정리 제안의 이름), `test_state_safety.py`(읽지 못하는 파일, 중간에 끊긴 변경)
 - **실제 MCP**: `test_mcp_e2e.py`. 임시 저장소와 빈 포트에서 HTTP 백엔드를 subprocess로 띄우고,
   실제 클라이언트와 stdio 프록시로 호출합니다. outputSchema 공개, MCP SDK의 structuredContent
   검증 통과, 기존 도구 텍스트 유지, 백엔드 재시작 후 피드백 유지, 열린 프록시 세션이 재시작을
@@ -472,15 +546,20 @@ EVAL_VERBOSE=1 .venv/bin/python server/eval_recall.py
 - 재시작 직후 첫 회상과 호출당 고정 비용은 §11에서 줄였습니다. 그래도 남은 기동 시간은 대부분
   ML 라이브러리 import(약 5초)와 모델 적재입니다.
 
-- 무응답 판정은 휴리스틱입니다. 답이 없는 질문의 절반 안팎에서 관련 있는 약한 후보가 보입니다.
+- 무응답 판정은 휴리스틱입니다. 답이 없는 질문에도 가장 가까운 기억이 3개쯤 약한 일치로
+  보입니다. 저장된 사실을 "없다"고 답하는 것보다 낫다고 보고 정한 동작이며, 그만큼 토큰이 늡니다.
+- "사용자"와 흔한 명사만으로 묻는 질문("사용자 위치")에는 사용자에 관한 다른 기억도 강한 일치로
+  나올 수 있습니다.
+- 은퇴했던 기억을 되살렸다가, 되살리기 전부터 있던 기억으로 대체하면 되살아나 있던 기간의 `as_of`
+  조회에는 나오지 않습니다. 대체한 기억의 시작을 그 기억이 끝난 때로 보기 때문입니다.
 - 외래어 음역은 자음 골격 규칙이라 예외가 있습니다(펌웨어↔firmware, 마이그레이션↔migration은
   불일치). 용어집은 개발 어휘 위주입니다.
 - 관계 확산의 자동 개체 추출은 식별자, 프로젝트명, 고유명사 위주입니다. 한국어 일반명사 개체는
   `add_relation`으로 직접 기록해야 합니다.
 - 새 도구 11개가 모델에 보이는 도구 정의를 늘립니다. 설명 압축 뒤 전체 도구 정의는
   o200k 기준 약 4.8k 토큰입니다. `MEM0_TOOLSET=lean`으로 더 줄일 수 있습니다.
-- 뷰어/내보내기(`build_memory_viewer.py`, `export_memory.py`)는 새 메타(계층·유효시간)를 아직
-  표시하지 않습니다.
+- 뷰어/내보내기(`build_memory_viewer.py`, `export_memory.py`)는 피드백과 관계를 아직 표시하지
+  않습니다.
 - reranker 이득은 이 데이터에서 미미했습니다. 다른 다국어 reranker는 비교하지 않았습니다.
 
 ## 11. 지연·첫 호출·기본 응답 토큰 개선
@@ -500,11 +579,12 @@ stdio 프록시를 거친 경로입니다. 원인을 먼저 나눠 재고(`bench
 | 시작 시 Hugging Face 온라인 조회(약 4.6초)와 FastMCP 배너의 PyPI 업데이트 확인 | 임베더가 로컬 캐시에 온전히 있으면 이 프로세스만 오프라인 모드. 배너·업데이트 확인 끔 |
 | 재시작마다 2천여 개 본문 토큰화(약 2.4초) | 파생 토큰/개체를 저장소 옆 `cache/recall-index-v1.json`(권한 0600, 텍스트 해시·토크나이저 코드 지문으로 무효화)에 보관 |
 | 텍스트 도구 18개가 같은 답을 `structuredContent {"result": ...}`로 한 번 더 보냄 | **기본은 그대로 유지**(열린 세션이 캐시한 `outputSchema`와 맞아야 하므로). `MEM0_WRAP_TEXT_RESULTS=0`은 도구 목록을 새로 받는 클라이언트를 위한 명시적 선택(텍스트만) |
-| `search_memories` 기본 출력이 긴 기억 10개 전문(한국어 넓은 질문 o200k 3,937 토큰) | 기본 1,500 추정 토큰 안에서 긴 기억은 핵심 문장 + `[+N chars: get_memories("id")]`, 넘치는 결과는 id 목록. `full_text=True`가 예전 전문 출력 |
-| 도구 설명이 길어 세션마다 비용 | 설명 압축(동작·인자 의미는 유지): 모델에 보이는 정의 o200k 6,247 → 4,798 토큰 |
+| `search_memories` 기본 출력이 긴 기억 10개 전문(한국어 넓은 질문 o200k 약 3,900 토큰) | 기본 1,500 추정 토큰 안에서 긴 기억은 핵심 문장 + `[+N chars: get_memories("id")]`, 넘치는 결과는 id 목록. `full_text=True`가 예전 전문 출력 |
+| 도구 설명이 길어 세션마다 비용 | 설명 압축(동작·인자 의미는 유지): 모델에 보이는 정의 o200k 6,247 → 4,814 토큰 |
 
-품질: 약한 일치(weak)도 질문과 내용어를 하나 이상 공유해야 표시합니다(밀집 유사도만 높은
-엇비슷한 후보 제거). 용어집에 GPU 제품군(rtx 등), 은행·거래·대사(reconcile), 환율(fx)을 더했습니다.
+품질: 관대한 게이트를 통과하는 약한 일치(weak)는 질문과 내용어를 하나 이상 공유해야
+합니다(밀집 유사도만 높은 엇비슷한 후보 제거). 통과한 것이 없거나 하나뿐일 때 가장 가까운 기억을
+더 보이는 규칙은 §3.1의 4번에 있습니다. 용어집에 GPU 제품군(rtx 등), 은행·거래·대사(reconcile), 환율(fx)을 더했습니다.
 
 ### 11.2 설정 기본값과 되돌리기
 
@@ -530,10 +610,9 @@ stdio 프록시를 거친 경로입니다. 원인을 먼저 나눠 재고(`bench
 
 ### 11.3 측정 (`bench/results/e2e-*.json`, `tokens-e2e.json`)
 
-이 절의 표는 텍스트 도구가 텍스트만 보내던 개발 중간본에서 잰 개발 중 측정입니다. 감싼 응답을
-기본으로 되돌린 릴리스 후보의 공개용 3자 비교(`main` `b8463e2` · `a057eab` · 후보, 같은 조건·순차 교차
-실행)는 [`docs/benchmark.md`](benchmark.md)에 있습니다. 이 비교는 리뷰 수정 전의 후보로 쟀으며, 배포
-코드로 무엇을 다시 확인했는지도 그 문서에 적었습니다.
+이 절의 표는 텍스트 도구가 텍스트만 보내던 개발 중간본에서 잰 개발 중 측정입니다. 공개용 3자
+비교(`main` `b8463e2` · `a057eab` · v0.10.0)는 [`docs/benchmark.md`](benchmark.md)에 있습니다. 답과
+토큰은 배포 코드로, 시간은 리뷰 수정 전의 릴리스 후보로 쟀습니다.
 
 환경: Apple M1 Max 64GB, macOS 27.2, Python 3.14.4. 합성 저장소 2,314개(평균 993자, 사이드카
 3.7MB). 네트워크는 launchd 환경처럼 열어 둔 상태. 같은 조건으로 기준본과 개선본을 2회씩 실행했고
@@ -602,8 +681,9 @@ git archive a057eab server | tar -x -C /tmp/omm-base
 ### 11.4 적용과 롤백
 
 운영 교체는 §7과 같은 절차입니다(정상 종료 → writer lock 아래 백업·검증 → 체크아웃 전환 → 재시작 →
-실제 프록시 확인). 새 파일은 `<저장소 폴더>/cache/recall-index-v1.json` 하나이고, 옛 코드는 이를
-무시합니다. 데이터 형식은 바뀌지 않아 롤백은 이전 커밋으로 체크아웃 후 재시작이면 됩니다.
+실제 프록시 확인). 이 절의 개선이 더한 파일은 `<저장소 폴더>/cache/recall-index-v1.json` 하나입니다.
+옛 코드는 이 파일과 v2가 더한 다른 파일(§3.4)을 읽지 않습니다. 데이터 형식은 바뀌지 않아 롤백은
+이전 커밋으로 체크아웃 후 재시작이면 됩니다.
 
 열린 세션 호환성(격리 검증): 클라이언트와 프록시를 띄워 둔 채 백엔드만 `main`·`a057eab`에서 새
 버전으로 바꾸면, 도구 목록을 다시 받기 전에도 검색·추가·recall이 오류 없이 동작하고 추가는 정확히

@@ -7,7 +7,7 @@ import re
 import pytest
 
 from mem0_recall import LexicalIndex
-from mem0_text import doc_tokens
+from mem0_text import analyze_query, doc_tokens
 
 
 def _id(out):
@@ -26,11 +26,14 @@ def _seed(srv, uid):
 
 
 def test_lexical_index_append_equals_rebuild():
-    docs = [doc_tokens(t) for t in ("alpha beta beta", "beta gamma", "캐시 설정 배포")]
+    docs = [doc_tokens(t) for t in ("alpha beta beta", "beta gamma", "캐시 설정 배포 beta")]
+    asked = analyze_query("beta 배포")["concepts"]
     a = LexicalIndex(docs[:2])
+    before = a.score(asked)[0]                           # (keeps the lengths it has seen)
     a.add(docs[2])
     b = LexicalIndex(docs)
     assert a.postings == b.postings and a.dl == b.dl and a.avgdl == b.avgdl and a.N == b.N
+    assert a.score(asked)[:2] == b.score(asked)[:2] and a.score(asked)[0][0] != before[0]
 
 
 # ---- shared read copy of the sidecar ---------------------------------------------

@@ -221,6 +221,7 @@ def load_meta(path: str) -> dict:
         if not isinstance(meta[key], kind):
             raise StateUnreadable(path, f"'{key}' is not a JSON "
                                         f"{'array' if kind is list else 'object'}")
+    meta["pinned"] = [mid for mid in meta["pinned"] if isinstance(mid, str)]
     return meta
 
 
@@ -530,11 +531,18 @@ def forget_supersede(meta: dict, mid: str) -> None:
     supmap.pop(mid, None)                       # it replaced things: relation goes
     for owner in list(supmap):
         entry = supmap[owner]
+        if isinstance(entry, dict) and mid in (entry.get("undone") or {}):
+            del entry["undone"][mid]            # (see mem0_lifecycle.bring_back)
+            if not entry["undone"]:
+                del entry["undone"]
+                if not entry.get("replaces"):
+                    del supmap[owner]
+                    continue
         replaces = entry.get("replaces") if isinstance(entry, dict) else entry
         if not replaces or mid not in replaces:
             continue
         left = [x for x in replaces if x != mid]
-        if left:
+        if left or (isinstance(entry, dict) and entry.get("undone")):
             if isinstance(entry, dict):
                 entry["replaces"] = left
             else:
@@ -629,14 +637,21 @@ def date_of(ts) -> str:
 
 def render_core_file(items: list) -> str:
     """Render the always-on CORE_MEMORY.md mirror from resolved core items
-    ([{id, memory}]). Pure (no I/O) so it is easy to test."""
-    body = ("\n".join(f"- {it['memory']}  (id: {it['id']})" for it in items)
+    ([{id, memory, until?}]). Pure (no I/O) so it is easy to test. The file does not
+    change when time passes, so an entry that ends says when."""
+    body = ("\n".join(f"- {it['memory']}  (id: {it['id']}{core_until(it)})" for it in items)
             if items else "(core memory is empty -- pin_memory adds entries)")
+    ends = ("<!-- An entry with \"holds until\" is no longer true from that date/time on. -->\n"
+            if any(it.get("until") for it in items) else "")
     return (
         "# Core memory (always-on) — only-my-mem0ry\n"
-        "<!-- Auto-generated; do not edit. Manage with pin_memory / unpin_memory. -->\n\n"
-        f"{body}\n"
+        "<!-- Auto-generated; do not edit. Manage with pin_memory / unpin_memory. -->\n"
+        f"{ends}\n{body}\n"
     )
+
+
+def core_until(item: dict) -> str:
+    return f"; holds until {item['until']}" if item.get("until") else ""
 
 
 def core_used(items: list) -> int:

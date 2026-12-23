@@ -40,6 +40,13 @@ def test_unreadable_sidecar_is_an_error_not_an_empty_store(tmp_path, name):
     assert p.read_bytes() == BROKEN[name]
 
 
+def test_a_pin_that_is_no_id_is_left_out(tmp_path):
+    p = tmp_path / "memory_meta.json"
+    p.write_text('{"pinned": [null, "m", 3], "tags": {"m": ["x"]}}')
+    meta = store.load_meta(str(p))
+    assert meta["pinned"] == ["m"] and meta["tags"] == {"m": ["x"]}
+
+
 @needs_permissions
 def test_permission_error_directory_and_dangling_link_are_unreadable(tmp_path):
     p = tmp_path / "meta.json"
@@ -346,10 +353,10 @@ def test_export_shows_what_is_no_longer_current():
     from export_memory import render_markdown
     meta = store.empty_meta()
     store.record_supersede(meta, "new", ["old"])
-    meta["validity"]["new"], meta["layers"]["new"] = {"from": "2026-01-01"}, "working"
+    meta["validity"]["new"], meta["layers"]["new"] = {"from": "2026-01-01"}, "procedural"
     mems = [{"id": i, "text": i, "created": None, "updated": None} for i in ("new", "old")]
     payload = build_payload(mems, set(), {}, {}, {}, {}, {}, "u", meta)
     md = render_markdown(payload)
     assert re.search(r"id: old\]\*\*\s+⚠️ SUPERSEDED by new", md)
-    assert "(valid 2026-01-01 → …)" in md and "(layer: working)" in md
+    assert "(valid 2026-01-01 → …)" in md and "(layer: procedural)" in md
     assert "status" not in payload["memories"][0]

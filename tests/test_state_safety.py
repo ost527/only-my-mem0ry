@@ -432,6 +432,56 @@ def test_a_revert_cut_off_before_it_was_marked_is_finished(state, monkeypatch, k
     assert {i: srv.status_of(status, i) for i in before} == before
 
 
+@pytest.mark.parametrize("cut", [False, True])
+def test_a_revert_keeps_the_record_of_an_earlier_way_back(state, monkeypatch, cut):
+    """The two memories had already replaced each other, so their relations hold the times
+    that were undone. A revert puts those back as they were, and a later look at the
+    proposal is not mistaken about who undid it."""
+    srv, uid = state, f"safe_wayback_{cut}"
+    old = _id(srv.add_memory("Kiln room door code is 4821", user_id=uid, tags="site"))
+    new = _id(srv.add_memory("Kiln room door code is 4822", user_id=uid, tags="site"))
+    srv.supersede_memory(new, old)
+    srv.supersede_memory(old, new)                              # back to the old one ...
+    srv.set_status(new, "active")                               # ... and both are current
+    before = json.loads(json.dumps(srv._load_meta()))
+    assert before["supersedes"][new]["undone"] and before["supersedes"][old]["undone"]
+    p, = srv.propose_consolidation(user_id=uid, kinds="resolve_conflict").structured_content[
+        "proposals"]
+
+    def review(decision):
+        return srv.review_consolidation(p["id"], decision, user_id=uid).structured_content
+
+    def relations():
+        meta = srv._load_meta()
+        return {k: {i: v for i, v in meta[k].items() if i in (old, new)}
+                for k in ("status", "status_ts", "supersedes")}
+    was = relations()
+    assert review("approve")["ok"] and relations() != was
+    gone = p["action"]["supersede"][0]
+    if cut:
+        with monkeypatch.context() as mp:
+            mp.setattr(srv._get_aux(), "add_oplog", lambda *a: (_ for _ in ()).throw(Killed()))
+            with pytest.raises(Killed):
+                review("revert")
+        _restart(srv)
+        assert "already reverted" in review("approve")["message"]
+    else:
+        assert review("revert")["ok"]
+    assert relations() == was
+    res = review("approve")                                     # decided: not applied again
+    assert not res["ok"] and res["status"] == "reverted" and relations() == was
+    assert not srv.propose_consolidation(user_id=uid, kinds="resolve_conflict").structured_content[
+        "proposals"]
+    # undone by hand is not the same as reverted: the proposal says so
+    aux = srv._get_aux()
+    aux.set_proposal(p["id"], status="pending")
+    aux.add_oplog(p["id"], "revert", {}, {})
+    assert review("approve")["status"] == "applied"
+    srv.set_status(gone, "active")
+    assert "nothing done twice" in review("approve")["message"]
+    assert "changed after the proposal was applied" in review("revert")["message"]
+
+
 def test_approving_while_a_state_file_is_broken_is_refused_like_the_rest(state):
     srv, uid = state, "safe_brokenapprove"
     a = _id(srv.add_memory("The old printer is upstairs", user_id=uid))

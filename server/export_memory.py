@@ -28,6 +28,7 @@ from mem0_store import expand as _expand, open_private
 from build_memory_viewer import (
     load_memories, build_payload, read_sidecar, note_other_users,
 )
+from mem0_lifecycle import local_day
 
 
 def render_markdown(payload: dict) -> str:
@@ -47,9 +48,10 @@ def render_markdown(payload: dict) -> str:
             bits.append("📌 core")
         if r.get("status"):
             by = ", ".join(r.get("superseded_by") or [])
-            bits.append(f"⚠️ {r['status'].upper()}" + (f" by {by}" if by else ""))
+            bits.append(f"⚠️ {r['status'].upper().replace('_', ' ')}" + (f" by {by}" if by else ""))
         if r.get("valid_from") or r.get("valid_to"):
-            bits.append(f"(valid {r.get('valid_from') or '…'} → {r.get('valid_to') or '…'})")
+            bits.append(f"(valid {local_day(r.get('valid_from')) or '…'} → "
+                        f"{local_day(r.get('valid_to')) or '…'})")
         if r.get("layer"):
             bits.append(f"(layer: {r['layer']})")
         if r.get("type"):
@@ -66,9 +68,9 @@ def render_markdown(payload: dict) -> str:
             lines.append(f"  {ln}")
         dates = []
         if r.get("created"):
-            dates.append(f"created {str(r['created'])[:10]}")
+            dates.append(f"created {local_day(r['created'])}")
         if r.get("updated") and r.get("updated") != r.get("created"):
-            dates.append(f"updated {str(r['updated'])[:10]}")
+            dates.append(f"updated {local_day(r['updated'])}")
         if r.get("count"):
             dates.append(f"used {r['count']}x")
         if dates:

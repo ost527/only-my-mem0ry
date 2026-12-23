@@ -238,6 +238,11 @@ config configuration setting rule policy reason cause purpose role
 """.split())
 W_GENERIC = 0.5
 
+# The owner of the notes. "user bicycle" asks WHOSE, not only what: any note may say "the
+# user", so sharing nothing but this word is no evidence that a note has the answer.
+# (Plural "users" and identifiers such as user-service are about a product.)
+OWNER = frozenset("user 사용자 유저".split())
+
 # English phrasal verbs that name one thing ("backs up" -> backup): joined before
 # tokenizing, in queries and memories alike.
 _PHRASAL = [
@@ -270,6 +275,10 @@ def _phrasal(low: str) -> str:
         low = rx.sub(rep_, low)
     return low
 
+
+# "don't", "what's", "user's": the auxiliary and the ending are not words of the question
+_CONTRACTED = re.compile(r"\b[a-z]+n['’]t\b|(?<=[a-z0-9가-힣])['’](?:s|re|ve|ll|d|m)\b")
+
 # ---- stopwords (question scaffolding, not content) ---------------------------------
 STOP_EN = frozenset("""
 a an the of to in on for with at by from about into over under and or not no is are was were
@@ -277,7 +286,7 @@ be been being do does did done doing have has had having i we you he she it they
 your their this that these those there here what which who whom whose when where why how can
 could should would will shall may might must just also any some all each per via than then so
 if as up out its it's let lets tell show give get got please again last first one
-use used uses using
+use used uses using know remember
 """.split())
 
 STOP_KO = frozenset("""
@@ -402,6 +411,16 @@ def norm_key(s: str) -> str:
     """Separator/case-insensitive key for matching tag and project names:
     'Only-My_Mem0ry' -> 'onlymymem0ry'."""
     return re.sub(r"[^0-9a-z가-힣]+", "", (s or "").lower())
+
+
+def word_pieces(text: str) -> list:
+    """The words of a text in order, each as (as written, without its particle)."""
+    return [(w, strip_josa(w)) if _HANGUL.fullmatch(w) else (w,)
+            for w in _PIECE.findall((text or "").lower())]
+
+
+def is_korean(text: str) -> bool:
+    return bool(_HANGUL.search(text or ""))
 
 
 def doc_tokens(text: str) -> list:
@@ -582,14 +601,16 @@ class Concept:
     """One content unit of the query with weighted alternative index tokens.
     `cov_weight` is its share in coverage (relevance gating); a project or tag
     name keeps its lexical weight for ranking but does not count as coverage,
-    since matching it says "same project", not "answers the question"."""
-    __slots__ = ("surface", "alts", "weight", "cov_weight")
+    since matching it says "same project", not "answers the question". `whose` (the
+    owner of the notes) counts only together with another concept."""
+    __slots__ = ("surface", "alts", "weight", "cov_weight", "whose")
 
     def __init__(self, surface: str, alts: dict, weight: float = 1.0):
         self.surface = surface
         self.alts = alts          # index token -> weight in (0, 1]
         self.weight = weight
         self.cov_weight = weight
+        self.whose = False
 
     def __repr__(self):
         return f"Concept({self.surface!r}, w={self.weight}, alts={sorted(self.alts)})"
@@ -607,15 +628,11 @@ def _expansions(form: str, gidx) -> set:
     return {x for x in gidx.get(form, ()) if " " not in x}
 
 
-def _is_ko(s: str) -> bool:
-    return bool(_HANGUL.search(s))
-
-
 def _translation(form: str, gidx) -> str:
     """First glossary member in the OTHER script, as originally written."""
-    want_ko = not _is_ko(form)
+    want_ko = not is_korean(form)
     for o in getattr(gidx, "surfaces", {}).get(form, ()):
-        if _is_ko(o) == want_ko:
+        if is_korean(o) == want_ko:
             return o
     return ""
 
@@ -627,16 +644,17 @@ def analyze_query(query: str, scope_terms=(), gidx=None, translit=None) -> dict:
     Tokens matching them are reported in `scope_hits` and are NOT content (a
     project name says where to look, not what to find).
 
-    Returns {concepts, scope_hits, event, content_text, translated}: `content_text`
-    is the query with the scope mentions cut out (embedding variant); `translated`
-    is a short bag of glossary translations of the content concepts (cross-lingual
-    embedding variant) or "". `translit` (translit_map of the store) links words
-    the glossary does not know to same-sounding words of the other script.
+    Returns {concepts, scope_hits, event, content_text, cut, translated}:
+    `content_text` is the query without the words that say where or whose (embedding
+    variant; `cut` tells whether there were any); `translated` is a short bag of
+    glossary translations of the content concepts (cross-lingual embedding variant)
+    or "". `translit` (translit_map of the store) links words the glossary does not
+    know to same-sounding words of the other script.
     """
     gidx = gidx if gidx is not None else _GLOSSARY_INDEX
-    low = _phrasal((query or "").lower())
+    low = _CONTRACTED.sub(" ", _phrasal((query or "").lower()))
     scope_keys = {k for k in scope_terms if k}
-    concepts, scope_hits, seen, cut = [], [], set(), []
+    concepts, scope_hits, seen, cut, owner = [], [], set(), [], []     # owner: spans
     translit_surf = {}
     chars = list(low)
     for m in _IDENT.finditer(low):
@@ -671,6 +689,8 @@ def analyze_query(query: str, scope_terms=(), gidx=None, translit=None) -> dict:
             if len(tok) == 1 and tok in _LONE_PARTICLES:
                 continue
             stem = strip_josa(tok)
+            if stem in OWNER:
+                owner.append(m.span())
             if stem in STOP_KO or stem in seen:
                 continue
             seen.add(stem)
@@ -696,6 +716,8 @@ def analyze_query(query: str, scope_terms=(), gidx=None, translit=None) -> dict:
                 weight = W_GENERIC
             concepts.append(Concept(stem, alts, weight))
             continue
+        if tok in OWNER:
+            owner.append(m.span())
         st = stem_en(tok) if tok.isalpha() else tok
         if st in seen or st in STOP_EN:
             continue
@@ -710,11 +732,17 @@ def analyze_query(query: str, scope_terms=(), gidx=None, translit=None) -> dict:
                         alts.setdefault(tk, W_TRANSLIT)
         concepts.append(Concept(st, alts, W_GENERIC if (st in GENERIC or tok in GENERIC)
                                 else 1.0))
+    if owner and any(c.weight >= 1.0 and c.surface not in OWNER for c in concepts):
+        cut += owner                    # it asks for something OF the user
+        for c in concepts:
+            c.whose = c.surface in OWNER and c.weight >= 1.0
     content = low
     for a, b in sorted(cut, reverse=True):
         content = content[:a] + " " + content[b:]
     translated = []
     for c in concepts:
+        if c.whose:
+            continue
         t = _translation(c.surface, gidx) or next(
             (_translation(a, gidx) for a, w in c.alts.items() if w >= W_SURFACE
              and _translation(a, gidx)), "") or translit_surf.get(c.surface, "")
@@ -727,6 +755,7 @@ def analyze_query(query: str, scope_terms=(), gidx=None, translit=None) -> dict:
         "scope_hits": scope_hits,
         "event": event,
         "content_text": re.sub(r"\s+", " ", content).strip(),
+        "cut": bool(cut),
         "translated": " ".join(dict.fromkeys(translated)),
     }
 

@@ -2,7 +2,7 @@
 import json
 import sqlite3
 
-from mem0_projects import Projects, scope_class, DEFAULT_SHARED_TAGS
+from mem0_projects import Projects, names_project, scope_class, DEFAULT_SHARED_TAGS
 from mem0_aux import AuxStore, open_aux
 from mem0_text import norm_key
 
@@ -45,6 +45,20 @@ class TestProjects:
         assert scope_class(["infra"], scope, shared) == "shared"
         assert scope_class(["recall-cloud"], scope, shared) == "out"
         assert scope_class(["infra", "recall-cloud"], scope, shared) == "out"
+
+    def test_a_text_names_a_project_by_whole_words(self):
+        nova = {"novarecall"}
+        for text in ("Nova Recall의 포트는 8000이다", "nova_recall은 Redis를 쓴다", "NovaRecall build",
+                     "nova-recall/server.py를 고쳤다"):
+            assert names_project(text, nova), text
+        assert not names_project("the nova recaller", nova)
+        for text, there in (("Atlassian 티켓", False), ("atlas는 빠르다", True), ("go로 짠 서버", True),
+                            ("google 계정", False), ("큐는 비운다", True), ("큐브는 비싸다", False)):
+            assert names_project(text, {"atlas", "go", "큐"}) is there, text
+        # where a longer configured name stands, that one is meant
+        known = {"recall": "recall", "recallcloud": "recall-cloud"}
+        assert not names_project("recall-cloud의 포트", {"recall"}, known)
+        assert names_project("recall-cloud와 recall", {"recall"}, known)
 
 
 class TestAuxFeedback:

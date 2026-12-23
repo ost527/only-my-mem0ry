@@ -1,8 +1,8 @@
 """Unit tests for entity mentions, multi-hop spreading and consolidation analyzers."""
 from mem0_graph import mention_keys, mention_surfaces, spread, hubs_of
 from mem0_consolidate import (
-    analyze, duplicates, conflicts, preferences, expired_working, runlogs, rename_pairs,
-    aliases, proposal_id, text_hash,
+    analyze, covers, difference, duplicates, conflicts, preferences, expired_working, runlogs,
+    rename_pairs, aliases, proposal_id, text_hash,
 )
 
 ALIASES = {"novarecall": "nova-recall", "recallmcp": "nova-recall"}
@@ -148,11 +148,12 @@ class TestConsolidate:
     def test_a_third_preference_does_not_join_two_that_stay_apart(self):
         # m1 names a value that m3, the newest, leaves out; m2 is like both of them
         docs = [_doc(1, "사용자는 답변을 3줄 이내로 받는 것을 선호한다"),
-                _doc(2, "사용자는 장황한 설명을 싫어한다"), _doc(3, "사용자는 짧은 답변을 선호한다")]
+                _doc(2, "사용자는 간결한 답변을 원한다"), _doc(3, "사용자는 짧은 답변을 선호한다")]
         links = [(0, 1, 0.88), (1, 2, 0.88)]
-        for apart, groups in (((), [["m1", "m2", "m3"]]), ({(0, 2)}, [["m2", "m3"]])):
+        for apart in ((), {(0, 2)}):
             out = analyze(docs, [], links, {}, kinds=["merge_preferences"], apart=apart)
-            assert [sorted(p["member_ids"]) for p in out] == groups
+            assert [sorted(p["member_ids"]) for p in out] == [["m2", "m3"]]
+        assert analyze(docs, [], links, {}, kinds=["merge_preferences"], apart={(1, 2)}) == []
 
     def test_supersede_proposals_stay_within_one_scope(self):
         # the survivor keeps only its own tags: memories whose tags put them in
@@ -223,7 +224,7 @@ class TestConsolidate:
         for older, newer, asked in ((None, 2027, False), (2028, 2027, False),
                                     (2027, 2027, True), (2027, 2028, True), (2027, None, True)):
             for find, text, args in ((conflicts, "the db listens on port 543{}", ()),
-                                     (preferences, "the user prefers {} short answers", (0.86,))):
+                                     (preferences, "the user prefers short answers", (0.86,))):
                 docs = [_doc(1, text.format(2), **self._until(older)),
                         _doc(2, text.format(3), **self._until(newer))]
                 out = find(docs, [(0, 1, 0.9)], *args)
@@ -231,13 +232,13 @@ class TestConsolidate:
         # what counts is the memory that stays, not the newest one: here the pinned one
         for pinned, newer, asked in ((None, 2027, True), (2027, None, False)):
             docs = [_doc(1, "the user prefers short answers", pinned=True, **self._until(pinned)),
-                    _doc(2, "the user wants short replies", **self._until(newer))]
+                    _doc(2, "The user prefers short answers.", **self._until(newer))]
             out = preferences(docs, [(0, 1, 0.9)], 0.86)
             assert [p["action"]["keep"] for p in out] == ["m1"] * asked, (pinned, newer)
 
     def test_a_preference_that_ends_first_leaves_the_others_their_proposal(self):
         def merged(ends, links=((0, 1), (0, 2), (1, 2)), pinned=None):
-            docs = [_doc(i, f"the user prefers short answers {i}", pinned=i == pinned,
+            docs = [_doc(i, "the user prefers short answers" + "." * i, pinned=i == pinned,
                          **self._until(end)) for i, end in enumerate(ends)]
             out = preferences(docs, [(i, j, 0.9) for i, j in links], 0.86)
             return {p["action"]["keep"]: p["action"]["supersede"] for p in out}
@@ -294,3 +295,237 @@ class TestConsolidate:
         docs = [_doc(1, "Renamed old-a to new-a."), _doc(2, "x")]
         assert [p["kind"] for p in analyze(docs, [], [], {}, kinds=["project_alias"])] == [
             "project_alias"]
+
+
+class TestWhatMayBeCalledAMerge:
+    """Approving a merge must not cost a fact: the kept memory says all the others say."""
+    SAME = [("백업은 밤에 돈다", "백업은 밤에 돌아간다."), ("배포는 금요일에 한다", "배포는 매주 금요일에 한다"),
+            ("원격 로그수집은 30분마다 한번씩 돈다", "원격 로그 수집은 30 분마다 한 번씩 돈다"),
+            ("회의를 오전에 잡는 것을 선호한다", "오전 회의를 선호한다"), ("The API uses Redis", "the api uses redis")]
+    OTHER = [("결제 서버는 서울 리전에 있다", "결제 서버는 도쿄 리전에 있다", "서울 → 도쿄"),
+             ("코드 리뷰는 민수가 담당한다", "코드 리뷰는 지영이 담당한다", "민수가 → 지영이"),
+             ("관리 포트를 연다", "관리 포트를 막는다", "연다 → 막는다"),
+             ("장애 알림은 메일과 문자로 보낸다", "장애 알림은 메일로 보낸다", "문자로 → (nothing)"),
+             ("펌웨어 빌드는 C++ 컴파일러로 한다", "펌웨어 빌드는 C 컴파일러로 한다", "C++ → C"),
+             ("백업은 매주 월요일에 돈다", "백업은 매주 화요일에 돈다", "월요일에 → 화요일에"),
+             ("The user prefers tabs over spaces", "The user prefers spaces over tabs",
+              "the same words in another order"),
+             ("세션은 Redis에서 Memcached로 옮겼다", "세션은 Memcached에서 Redis로 옮겼다",
+              "Redis에서 Memcached로 → Memcached에서 Redis로")]
+    # A word that carries no fact of its own has made room for another one.
+    INSTEAD = """
+        Plan A is active | Plan B is active
+        A plan is active | B plan is active
+        Team A owns billing | Team C owns billing
+        node-a runs the scheduler | node-b runs the scheduler
+        Merge branch a and tag it | Merge branch b and tag it
+        창고 A의 열쇠는 관리실에 있다 | 창고 B의 열쇠는 관리실에 있다
+        A안으로 진행한다 | B안으로 진행한다
+        회식은 한 달에 한 번 한다 | 회식은 한 달에 두 번 한다
+        약은 한 번에 한 알 먹는다 | 약은 한 번에 두 알 먹는다
+        Two guards watch two doors | Two guards watch three doors
+        The user likes jazz | The user hates jazz
+        The user likes jazz | The user dislikes jazz
+        The user wants long reports | The user ignores long reports
+        The user prefers early meetings | The user avoids early meetings
+        사용자는 아침 회의를 원한다 | 사용자는 아침 회의를 거부한다
+        사용자는 전화를 선호한다 | 사용자는 전화를 꺼린다
+        The user likes dark mode | 사용자는 다크 모드를 싫어한다
+        The key was under the mat | The key is under the mat
+        The office had a printer | The office has a printer
+        The office is in Seoul | The office will be in Seoul
+        Guests can use the pool | Guests could use the pool
+        그 방은 비어 있다 | 그 방은 비어 있었다
+        캐시는 매시간 비운다 | 캐시는 매시간 비웠다
+        The car is for us | The car is for them
+        Send the invoice to me | Send the invoice to him
+        Our lease ends in spring | Their lease ends in spring
+        This printer is broken | That printer is broken
+        The parcel came from us | The parcel came for us
+        The gateway has caching | The gateway lacks caching
+        사용자에게 존댓말을 쓴다 | 사용자는 존댓말을 쓴다
+        행사는 저녁에 한다 | 행사는 저녁에 취소한다"""
+    # Every word is still there, but two of them have changed places or parts.
+    SWAPPED = """
+        재고는 창고 A에서 창고 B로 옮긴다 | 재고는 창고 B에서 창고 A로 옮긴다
+        창고 A는 입고, 창고 B는 출고를 맡는다 | 창고 B는 입고, 창고 A는 출고를 맡는다
+        민수는 백엔드를, 지영은 프론트를 맡는다 | 지영은 백엔드를, 민수는 프론트를 맡는다
+        민수가 지영에게 보고한다 | 민수에게 지영이 보고한다
+        민수는 지영에게 보고한다 | 지영은 민수에게 보고한다
+        민수는 지영을 돕는다 | 지영은 민수를 돕는다
+        자료를 본사에서 받는다 | 자료를 본사로 받는다
+        s3 버킷을 r2 버킷에 복사한다 | r2 버킷을 s3 버킷에 복사한다
+        주방은 3명이고 홀은 5명이다 | 주방은 5명이고 홀은 3명이다
+        월요일은 9시, 화요일은 10시에 연다 | 월요일은 10시, 화요일은 9시에 연다
+        오전에는 백업을, 오후에는 배포를 한다 | 오후에는 백업을, 오전에는 배포를 한다
+        The pool has 3 to 5 workers | The pool has 5 to 3 workers
+        Alice trains Bob | Bob trains Alice"""
+    # A sign, an identifier, an acronym or "only" is all that differs.
+    SIGNS = """
+        환경 변수 이름은 API_KEY다 | 환경 변수 이름은 API_KEYS다
+        설정은 ~/.config/tool에 있다 | 설정은 /.config/tool에 있다
+        설정 파일은 .env다 | 설정 파일은 env다
+        키 접두사는 app:이다 | 키 접두사는 app/이다
+        상태가 == 500이면 재시도한다 | 상태가 != 500이면 재시도한다
+        수수료는 10%다 | 수수료는 $10다
+        브랜치 이름은 feat/login이다 | 브랜치 이름은 feat-login이다
+        관리자만 요금제를 바꾼다 | 관리자도 요금제를 바꾼다
+        관리자만이 요금제를 바꾼다 | 관리자가 요금제를 바꾼다
+        평일에만 배포한다 | 평일에 배포한다
+        Redis만 캐시로 쓴다 | Redis도 캐시로 쓴다
+        Set the flag when status == 500 | Set the flag when status != 500
+        The key prefix is app: | The key prefix is app/
+        The glob is *.log | The glob is log
+        The regex is ^foo | The regex is foo$
+        Push with --force | Push with -force
+        The host is api.example.com | The host is apiexample.com
+        Ship the parcel to the US office | Ship the parcel to our office
+        The IT team owns the laptops | Its team owns the laptops
+        Only admins change the plan | Admins change the plan
+        IT팀이 노트북을 관리한다 | HR팀이 노트북을 관리한다"""
+    # What stands right behind a number, a day or a name limits it, also without a space; a lone
+    # syllable that could be a particle is a name when nothing stands before it.
+    LIMITS = """
+        보고서는 금요일까지 보낸다 | 보고서는 금요일부터 보낸다
+        보고서는 금요일에 보낸다 | 보고서는 금요일까지 보낸다
+        창구는 10시까지 연다 | 창구는 10시부터 연다
+        할인은 오전까지 한다 | 할인은 오전부터 한다
+        서버는 월요일에만 재시작한다 | 서버는 월요일에 재시작한다
+        회의는 격주월요일에 한다 | 회의는 매주월요일에 한다
+        회의 5분전에 알린다 | 회의 5분후에 알린다
+        3명이상 승인한다 | 3명이하 승인한다
+        30분마다 쉰다 | 30분간 쉰다
+        수수료를 10% 올린다 | 수수료를 10%로 올린다
+        승인자는 팀장뿐이다 | 승인자는 팀장이다
+        관리자밖에 못 바꾼다 | 관리자는 못 바꾼다
+        이 부장이 휴가를 승인한다 | 김 부장이 휴가를 승인한다
+        재고는 가 구역에 둔다 | 재고는 라 구역에 둔다"""
+    WRITTEN_ALIKE = """
+        환경 변수 이름은 API_KEY다 | 환경 변수 이름은 `API_KEY`입니다
+        설정은 ~/.config/tool에 있다 | 설정은 ~/.config/tool에 있습니다.
+        수수료는 10%다 | 수수료는 10 %다
+        관리자만 요금제를 바꾼다 | 관리자만 요금제를 바꿉니다
+        회의는 오전 10:30이다 | 회의는 오전 10시 30분이다
+        Default branch: main | The default branch is main
+        Set the flag when status == 500 | Set the flag when status==500
+        Ship it to the US office! | Ship it to the US office
+        The API runs on port 8080 | the api runs on port 8080
+        회의 5분전에 알린다 | 회의 5분 전에 알립니다
+        세션 제한은 30분이다 | 세션 제한은 30분이에요
+        포트는 8080이다 | 포트는 8080임
+        3명이상 승인한다 | 3명 이상이 승인한다
+        백업은 1주일마다 한다 | 백업은 1주마다 합니다
+        토요일과 일요일에 쉰다 | 토요일, 일요일에 쉰다"""
+    # Only articles, particles, endings or the word for a liking differ, or a part moved as a whole.
+    COPIES = """
+        A backup runs every night | The backup runs every night
+        We keep a log of every call | We keep the log of every call
+        A nightly job cleans the logs | Our nightly job cleans the logs
+        회의록은 노션에 둔다 | 회의록을 노션에 둡니다
+        배포는 저녁에 한다 | 배포는 저녁에 합니다
+        Redis는 세션을 저장한다 | Redis가 세션을 저장합니다
+        주간 회의는 저녁에 한다 | 주간 회의는 저녁에 진행한다
+        사용자는 존댓말을 좋아한다 | 사용자는 존댓말을 선호한다
+        The user likes dark mode | The user prefers dark mode
+        Kim이 문서를 관리한다 | 문서는 Kim이 관리한다
+        주방은 3명이고 홀은 5명이다 | 홀은 5명이고 주방은 3명이다"""
+
+    @staticmethod
+    def _both_ways(pairs):
+        for line in pairs.strip().splitlines():
+            a, b = line.strip().split(" | ")
+            yield from ((a, b), (b, a))
+
+    def test_another_word_in_the_place_of_a_filler_is_a_change(self):
+        for old, new in [*self._both_ways(self.INSTEAD), *self._both_ways(self.SWAPPED)]:
+            pref = any(w in old + new for w in ("likes", "prefers", "wants", "원한다", "선호", "싫어"))
+            assert not covers(new, old) and not (pref and covers(new, old, loose=True)), (old, new)
+            assert difference(old, new), (old, new)
+        for old, new in self._both_ways(self.COPIES):
+            assert covers(new, old), (old, new)
+        # added words are no change; dropped ones are
+        assert covers("보고서는 PDF와 엑셀로 받는다", "보고서는 PDF로 받는다")
+        assert not covers("보고서는 PDF로 받는다", "보고서는 PDF와 엑셀로 받는다")
+        loose = "The user prefers tabs for Python and spaces for Go"
+        assert not covers("The user prefers spaces for Python and tabs for Go", loose, loose=True)
+
+    def test_signs_and_identifiers_are_compared_as_written(self):
+        for old, new in [*self._both_ways(self.SIGNS), *self._both_ways(self.LIMITS)]:
+            words = difference(old, new)
+            assert not covers(new, old, values=False) and " → " in words, (old, new)
+            assert "(nothing)" not in words or "nly" in old + new, (old, new, words)
+            p, = self._asked(old, new)
+            assert p["kind"] == "resolve_conflict" and words in p["summary"], (old, new)
+        for old, new in self._both_ways(self.WRITTEN_ALIKE):
+            p, = self._asked(old, new)
+            assert covers(new, old) and p["kind"] == "merge_duplicates", (old, new)
+        assert difference("상태가 == 500이면 재시도한다", "상태가 != 500이면 재시도한다") == "== → !="
+        assert difference("관리자만 바꾼다", "관리자도 바꾼다") == "관리자만 → 관리자도"
+        assert difference("금요일까지 받는다", "금요일부터 받는다") == "금요일까지 → 금요일부터"
+        # something new is no change of what was said
+        assert covers("백업은 밤마다 s3://dump/db로 간다", "백업은 밤마다 간다")
+
+    def test_a_changed_filler_is_asked_with_both_words(self):
+        for old, new, words in (("Plan A is active", "Plan B is active", "A → B"),
+                                ("The key was under the mat", "The key is under the mat", "was → is"),
+                                ("The car is for us", "The car is for them", "us → them"),
+                                ("회식은 한 달에 한 번 한다", "회식은 한 달에 두 번 한다", "한 → 두"),
+                                ("사용자는 전화를 원한다", "사용자는 전화를 거부한다", "원한다 → 거부한다"),
+                                ("민수가 지영에게 보고한다", "민수에게 지영이 보고한다",
+                                 "민수가 지영에게 → 민수에게 지영이")):
+            docs = [_doc(n, t, type="preference") for n, t in enumerate((old, new), 1)]
+            for near, similar in (([(0, 1, 0.97)], []), ([], [(0, 1, 0.9)])):
+                p, = analyze(docs, near, similar, {})
+                assert p["kind"] == "resolve_conflict" and p["action"]["keep"] == "m2", (old, new)
+                assert p["evidence"]["differs"] == words and words in p["summary"]
+
+    def test_what_covers_what(self):
+        for old, new in self.SAME:
+            assert covers(new, old), (old, new)
+        for old, new, words in self.OTHER:
+            assert not covers(new, old) and difference(old, new) == words, (old, new)
+
+    def _asked(self, *texts, sim=0.97, **kw):
+        docs = [_doc(i, t, **(kw if i == 1 else {})) for i, t in enumerate(texts, 1)]
+        pairs = [(i, j, sim) for i in range(len(docs)) for j in range(i + 1, len(docs))]
+        near = sim >= 0.92
+        return analyze(docs, pairs if near else [], [] if near else pairs, {})
+
+    def test_a_replaced_word_is_asked_with_the_word(self):
+        for old, new, words in self.OTHER:
+            p, = self._asked(old, new)
+            assert p["kind"] == "resolve_conflict" and p["action"]["keep"] == "m2"
+            assert words in p["summary"] and p["evidence"]["differs"] == words
+        for old, new in self.SAME:
+            p, = self._asked(old, new)
+            assert p["kind"] == "merge_duplicates" and p["action"]["keep"] == "m2", (old, new)
+
+    def test_a_pinned_memory_replaces_a_newer_one_only_for_its_spelling(self):
+        for old, new, _ in self.OTHER:
+            assert self._asked(old, new, pinned=True) == [], (old, new)
+        assert self._asked("백업은 밤에 돈다", "백업은 밤마다 돈다", pinned=True) == []
+        p, = self._asked("배포 승인은 두 사람이 한다", "배포 승인은 두 사람이 한다.", pinned=True)
+        assert p["kind"] == "merge_duplicates" and p["action"]["keep"] == "m1"
+
+    def test_facts_side_by_side_are_neither_merged_nor_asked(self):
+        assert self._asked(*[f"{n} 서비스는 사내망에서 8080 포트를 쓴다" for n in
+                             ("결제", "주문", "배송", "정산")]) == []
+
+    def test_different_preferences_are_not_one(self):
+        texts = ["사용자는 탭을 선호한다", "사용자는 다크 모드를 선호한다", "사용자는 짧은 답변을 선호한다",
+                 "사용자는 창가 자리를 좋아한다", "The user prefers tea over coffee"]
+        for sim in (0.9, 0.93):
+            docs = [_doc(i, t, type="preference") for i, t in enumerate(texts, 1)]
+            pairs = [(i, j, sim) for i in range(5) for j in range(i + 1, 5)]
+            assert analyze(docs, [], pairs, {}) == []
+
+    def test_one_preference_in_other_words(self):
+        for old, new in (("사용자는 답변을 짧게 받는 것을 선호한다", "사용자는 간결한 답변을 선호한다"),
+                         ("the user prefers short answers", "the user wants concise replies")):
+            p, = self._asked(old, new, sim=0.9)
+            assert p["kind"] == "merge_preferences" and p["action"]["keep"] == "m2", (old, new)
+        # a value the newer one does not name, and one that changed
+        assert self._asked("사용자는 답변을 3줄 이내로 짧게 받는 것을 선호한다", "사용자는 간결한 답변을 선호한다",
+                           sim=0.9) == []
+        p, = self._asked("편집기에서는 밝은 색 테마를 선호한다", "편집기에서는 어두운 색 테마를 원한다", sim=0.9)
+        assert p["kind"] == "resolve_conflict" and "밝은 → 어두운" in p["summary"]

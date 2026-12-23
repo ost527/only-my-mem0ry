@@ -1,7 +1,7 @@
 # AGENTS.md — only-my-mem0ry
 
 ## Verify before finishing
-- `.venv/bin/ruff check server tests bench`
+- `.venv/bin/ruff check server tests bench launchd`
 - `.venv/bin/python -m pytest` — unit + integration + real-MCP e2e (`tests/test_mcp_e2e.py`
   starts an HTTP backend and the stdio proxy on a free port with a temp store); ~2 min.
   CI installs only pytest + ruff, so runtime-dependent tests skip themselves there.
