@@ -2076,7 +2076,7 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
     missed, areas = [], []
     if left and (outside or not strong):
         if not outside:
-            lex, cov, _ = c.index.score(qa["concepts"], left)
+            lex, cov, _ = c.index.score(qa["concepts"], lexical=False)      # just to count them
         seen = {d["idx"] for d in ranked}                  # reached by an explicit relation
         floor = min(recall.RAW_COS_GATE, stats[0] + (recall.Z_DENSE_ONLY - 0.5) * stats[1])
         maybe = [i for i in left if i not in seen and (left[i] == "scope" or not strong) and (
@@ -2099,7 +2099,7 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
         for d in kept:
             chosen.setdefault(recall.said(d["text"]), []).append(d)
 
-        def distinct(cands: list, n: int) -> list:
+        def distinct(cands, n: int) -> list:
             """The first n of `cands` that say something not shown yet (of copies the newest
             one, as above; looked for at the top only)."""
             got = []
@@ -2142,8 +2142,8 @@ def _rank_v2(query: str, uid: str, *, view: dict, meta: dict = None, tags: str =
         if partial and recall.WEAK_FILL and len(shown_in) == 1:
             # They may all be about the subject and miss the point, because the answer is in
             # the other language, which the embedder rates lower: add the best one of those.
-            weak += distinct([d for d in near if is_korean(c.texts[d["idx"]]) not in shown_in and (
-                small or d["z"] >= 0 or d["cov"] > 0)], 1)
+            weak += distinct((d for d in near if (small or d["z"] >= 0 or d["cov"] > 0) and (
+                is_korean(c.texts[d["idx"]]) not in shown_in)), 1)
         out["weak"] = weak
         shown = {mid for d in weak for mid in (d["id"], *d["duplicates"])}
         missed = [d for d in missed if c.ids[d["idx"]] not in shown]

@@ -457,7 +457,7 @@ EVAL_VERBOSE=1 .venv/bin/python server/eval_recall.py
 
 ```bash
 .venv/bin/ruff check server tests bench launchd   # All checks passed
-.venv/bin/python -m pytest                        # 710 passed (통합·e2e 포함, 약 5분)
+.venv/bin/python -m pytest                        # 715 passed (통합·e2e 포함, 약 5분)
 ```
 
 - 순수 단위 테스트: `test_text`, `test_recall_core`, `test_budget`, `test_lifecycle`,

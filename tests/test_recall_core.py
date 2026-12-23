@@ -1,4 +1,8 @@
 """Unit tests for the v2 ranking core: concept BM25, coverage, gate, dedup."""
+import random
+
+import pytest
+
 import mem0_recall as R
 from mem0_text import analyze_query, doc_tokens
 
@@ -41,6 +45,18 @@ class TestLexicalIndex:
         _, cov, _ = _index(*docs).score(analyze_query("사용자 혈액형")["concepts"])
         assert not any(cov.values())
 
+    def test_the_coverage_alone_is_the_one_that_comes_with_the_scores(self):
+        docs = ("사용자의 자전거는 파란색이다", "자전거 보관소는 지하에 있다", "local embedder benchmark: e5 wins",
+                "임베딩 모델과 자전거 번호를 비교한다", "office cat naps")
+        idx = _index(*docs)
+        for question in ("사용자 자전거", "임베딩 비교", "자전거 번호 색상", "cat of the user", "혈액형"):
+            concepts = analyze_query(question)["concepts"]
+            for allowed in (None, {1, 3}):
+                _, cov, hits = idx.score(concepts, allowed)
+                lex, alone, names = idx.score(concepts, allowed, lexical=False)
+                assert not lex and alone == cov and [names(i) for i in range(5)] == [
+                    hits(i) for i in range(5)]
+
     def test_bigram_match_is_weaker_than_word_match(self):
         idx = _index("비밀번호 관리자", "포트 번호는 9443")
         lex, _, _ = idx.score(analyze_query("번호")["concepts"])
@@ -59,6 +75,17 @@ class TestStatsAndGate:
         out = R.fuse([0, 2], dense, {0: 1.0}, {0: 0.2}, {2: 0.1}, R.robust_stats(dense))
         assert [d["idx"] for d in out] == [2, 0]
         assert out[0]["prior"] == 0.1 and out[0]["gate"] <= out[0]["base"]
+
+    @pytest.mark.parametrize("tuned", [{}, {"COV_GATE": 0.25}, {"Z_DENSE_ONLY": 1.5}, {"F_GATE": 0.3}])
+    def test_relevant_only_leaves_out_what_clears_no_gate_and_nothing_else(self, monkeypatch, tuned):
+        for name, value in tuned.items():
+            monkeypatch.setattr(R, name, value)
+        rnd = random.Random(3)
+        dense = [rnd.gauss(0.8, 0.02) for _ in range(500)]
+        cov = {i: rnd.choice((0.1, 0.27, 0.3, 0.34, 0.5, 0.56)) for i in range(0, 500, 2)}
+        asked = (range(500), dense, {}, cov, {}, R.robust_stats(dense))
+        clear = [d for d in R.fuse(*asked) if R.is_relevant(d) or R.is_relevant(d, lenient=True)]
+        assert R.fuse(*asked, relevant_only=True) == clear and 0 < len(clear) < 500
 
     def test_dense_only_needs_a_strong_outlier(self):
         weak = {"z": 3.0, "cov": 0.0, "gate": 0.75, "base": 0.75}

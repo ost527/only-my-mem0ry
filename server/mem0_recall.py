@@ -120,14 +120,14 @@ class LexicalIndex:
                            for n in self.dl]
         return self._norms
 
-    def score(self, concepts: list, allowed=None) -> tuple:
+    def score(self, concepts: list, allowed=None, lexical: bool = True) -> tuple:
         """Concept-level BM25 + coverage.
 
         Returns (lex, cov, hits): dicts doc_index -> lexical score, -> coverage in
         [0, 1] (only docs with at least one match appear), and a function doc_index ->
         list of matched concept surfaces. `allowed` (a set of doc indices) restricts the
-        scan. A concept that only says whose (Concept.whose) is coverage next to another
-        one, not alone."""
+        scan. Without `lexical` only the coverage is worked out, in half the time. A concept
+        that only says whose (Concept.whose) is coverage next to another one, not alone."""
         lex, matched_mass, found, norms = {}, {}, [], self._length_norms()
         total_mass, beside = 0.0, set()         # beside: matched by more than "whose"
         some_whose = any(getattr(c, "whose", False) for c in concepts)
@@ -140,6 +140,10 @@ class LexicalIndex:
                     continue
                 w = aw * self.idf(alt)
                 best_idf = max(best_idf, w)
+                if not lexical:                   # which documents: their counts are not used
+                    per_doc.update(plist if allowed is None else
+                                   [p for p in plist if p[0] in allowed])
+                    continue
                 scores = {i: w * tf * (BM25_K1 + 1) / (tf + norms[i]) for i, tf in plist
                           if allowed is None or i in allowed}
                 if not per_doc:
@@ -152,9 +156,11 @@ class LexicalIndex:
             c_idf = best_idf if best_idf > 0 else self.max_idf()
             mass = getattr(c, "cov_weight", c.weight) * c_idf
             total_mass += mass
-            for i, s in per_doc.items():
-                lex[i] = lex.get(i, 0.0) + c.weight * s
+            for i in per_doc:
                 matched_mass[i] = matched_mass.get(i, 0.0) + mass
+            if lexical:
+                for i, s in per_doc.items():
+                    lex[i] = lex.get(i, 0.0) + c.weight * s
             found.append((c.surface, per_doc))
             if some_whose and not getattr(c, "whose", False):
                 beside.update(per_doc)
@@ -184,6 +190,9 @@ def fuse(cands: list, dense: list, lex: dict, cov: dict, priors: dict, stats: tu
     just those that clear a gate (cheaper than sorting out a long list later)."""
     med, sigma = stats
     lmax = max((lex.get(i, 0.0) for i in cands), default=0.0) or 1.0
+    # Below all three no gate is cleared, strict or lenient (see is_relevant): most of a long list.
+    low_cov, low_z = min(0.34, COV_GATE), min(Z_GATE - 1.0, Z_DENSE_ONLY - 0.5)
+    low_gate = min(LENIENT_F_GATE, F_GATE)
     out = []
     for i in cands:
         z = (dense[i] - med) / sigma if dense else 0.0
@@ -191,6 +200,8 @@ def fuse(cands: list, dense: list, lex: dict, cov: dict, priors: dict, stats: tu
         lx = lex.get(i, 0.0)
         gate = W_DENSE * max(z, 0.0) / Z_SCALE + W_COV * c
         if relevant_only:
+            if c < low_cov and z < low_z and gate < low_gate:
+                continue
             d = {"z": z, "cov": c, "gate": gate}
             if not (is_relevant(d, lenient=True) or is_relevant(d)):
                 continue
