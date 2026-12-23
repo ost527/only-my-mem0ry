@@ -34,28 +34,29 @@ async def work(seconds: float) -> str:
     open(sys.argv[2], "a").write("x")
     await asyncio.sleep(seconds)
     return "done by " + boot
-mcp.run(transport="http", host="127.0.0.1", port=int(sys.argv[1]), show_banner=False)
+mcp.run(transport="http", host=sys.argv[3], port=int(sys.argv[1]), show_banner=False)
 '''
 
 
 class Backend:
-    def __init__(self, tmp):
+    def __init__(self, tmp, host="127.0.0.1"):
+        self.host = host
         self.script, self.calls = tmp / "fake.py", tmp / "calls"
         self.script.write_text(FAKE)
         self.calls.write_text("")
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as s:
+            s.bind((host, 0))
             self.port = s.getsockname()[1]
         self.p = None
         self.start()
 
     def start(self):
         self.p = subprocess.Popen([sys.executable, str(self.script), str(self.port),
-                                   str(self.calls)], stderr=subprocess.DEVNULL)
+                                   str(self.calls), self.host], stderr=subprocess.DEVNULL)
         t0 = time.monotonic()
         while time.monotonic() - t0 < 30:
             try:
-                socket.create_connection(("127.0.0.1", self.port), 0.3).close()
+                socket.create_connection((self.host, self.port), 0.3).close()
                 return
             except OSError:
                 time.sleep(0.1)
@@ -74,7 +75,7 @@ def backend(tmp_path):
 
 
 def _proxy(backend, **env):
-    e = {**os.environ, "MEM0_MCP_HOST": "127.0.0.1", "MEM0_MCP_PORT": str(backend.port),
+    e = {**os.environ, "MEM0_MCP_HOST": backend.host, "MEM0_MCP_PORT": str(backend.port),
          "MEM0_SERVER_LABEL": "com.only-my-mem0ry.test-absent", "MEM0_PROXY_KEEPALIVE": "600",
          "MEM0_BACKEND_READY_TIMEOUT": "10", **env}
     return Client(StdioTransport(sys.executable, [os.path.join(SERVER_DIR, "mem0_proxy.py")], env=e))
@@ -107,6 +108,41 @@ def test_a_call_ends_when_its_backend_is_gone(backend, restart, reuse):
     assert isinstance(got, Exception) and took < 12, (got, took)
     assert "may or may not have been saved" in str(got) and "before sending it again" in str(got)
     assert backend.calls.read_text() == "x"                    # never sent again by the proxy
+
+
+def test_an_ipv6_backend_is_reached(tmp_path):
+    try:
+        b = Backend(tmp_path, "::1")
+    except OSError:
+        pytest.skip("no IPv6 loopback here")
+
+    async def call():
+        async with _proxy(b, MEM0_BACKEND_READY_TIMEOUT="3") as c:
+            return (await c.call_tool("work", {"seconds": 0}, timeout=20)).data
+    try:
+        assert asyncio.run(call()).startswith("done by")
+    finally:
+        b.kill()
+
+
+def test_a_fresh_session_belongs_to_the_backend_it_connected_to(backend, monkeypatch):
+    """MEM0_PROXY_REUSE_SESSION=0: replaced between the look at /health and the connection."""
+    import mem0_proxy
+    for name, value in (("BASE", f"http://127.0.0.1:{backend.port}"), ("REUSE", False),
+                        ("URL", f"http://127.0.0.1:{backend.port}/mcp"),
+                        ("HEALTH_URL", f"http://127.0.0.1:{backend.port}/health")):
+        monkeypatch.setattr(mem0_proxy, name, value, raising=False)
+
+    async def run():
+        up, call = mem0_proxy._Upstream(), {"at": None}
+        mem0_proxy._CALL.set(call)
+        client = await up()
+        first = call["at"]["boot"]
+        await asyncio.to_thread(lambda: (backend.kill(), backend.start()))
+        async with client:
+            return first, call["at"]["boot"], (await up.identity())["boot"]
+    first, connected, now = asyncio.run(run())
+    assert first != now and connected == now
 
 
 def test_a_slow_or_paused_backend_is_waited_for(backend):

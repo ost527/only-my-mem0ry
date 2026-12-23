@@ -122,13 +122,18 @@ def test_an_environment_variable_given_now_wins(mac):
 
 
 @pytest.mark.parametrize("damage", [b"", b"<plist><dict><key>Label", b"[1]", "binary-list",
-                                    "env-not-a-dict", "unreadable", "dangling"])
+                                    "env-not-a-dict", "limits", "arguments",
+                                    "unreadable", "dangling"])
 def test_an_unreadable_agent_definition_stops_the_install(mac, damage):
     assert mac.install(MEM0_MCP_PORT="8800").returncode == 0
     if damage == "binary-list":
         damage = plistlib.dumps([1])
     if damage == "env-not-a-dict":
         damage = plistlib.dumps({"EnvironmentVariables": ["x"]})
+    if damage == "limits":
+        damage = plistlib.dumps({"SoftResourceLimits": 8192})
+    if damage == "arguments":
+        damage = plistlib.dumps({"ProgramArguments": 1})
     if damage == "dangling":
         mac.plist.unlink()
         mac.plist.symlink_to(mac.home / "gone")
@@ -151,6 +156,13 @@ def test_an_unreadable_agent_definition_stops_the_install(mac, damage):
 def test_a_wrong_number_stops_before_anything_changes(mac, name, value):
     r = mac.install(**{name: value})
     assert r.returncode == 1 and name in r.stderr and not mac.plist.exists() and not mac.log.exists()
+
+
+@pytest.mark.parametrize("host,told", [("::1", "::1"), ("::", "::1"), ("0.0.0.0", None)])
+def test_the_client_is_told_an_address_it_can_reach(mac, host, told):
+    r = mac.install(MEM0_MCP_HOST=host)
+    assert mac.read()["EnvironmentVariables"]["MEM0_MCP_HOST"] == host
+    assert client(r.stdout).get("env", {}).get("MEM0_MCP_HOST") == told
 
 
 def test_a_linked_definition_stays_a_link(mac, tmp_path):

@@ -8,6 +8,7 @@ import sqlite3
 
 import pytest
 
+import mem0_store
 from mem0_store import journal_path, load_meta, read_journal
 
 needs_permissions = pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")
@@ -313,6 +314,163 @@ def test_a_correction_that_cannot_be_saved_leaves_no_second_version(state, monke
     assert "opens at 10" not in srv.list_memories(user_id=uid)
     assert srv.review_consolidation(pid, "approve", user_id=uid).structured_content["ok"]
     assert srv.list_memories(user_id=uid).count("opens at 10") == 1
+
+
+# ---- a change that cannot be finished yet ----------------------------------------------
+
+def _full_disk(srv, mp, times=10**9):
+    save, left = srv.save_meta, [times]
+
+    def run(path, meta):
+        if left[0] > 0:
+            left[0] -= 1
+            raise srv.StateWriteError(path, "No space left on device")
+        return save(path, meta)
+    mp.setattr(srv, "save_meta", run)
+
+
+@pytest.mark.parametrize("why", ["unreadable", "disk full"])
+@pytest.mark.parametrize("reader", ["curate_memories", "memory_core", "load_context"])
+def test_reading_never_drops_an_unfinished_change(state, monkeypatch, reader, why):
+    if why == "unreadable" and os.geteuid() == 0:
+        pytest.skip("root ignores file modes")
+    srv, uid = state, f"safe_reader_{reader}_{why[:4]}"
+    a = _id(srv.add_memory("The spare key is under the pot", user_id=uid, tags="keys"))
+    srv._flush_access_now()
+    meta = _disk(srv)                       # leftovers that make a reader tidy up and save
+    meta["access"]["gone"], meta["pinned"] = {"count": 1, "last": "2026-01-01"}, ["gone"]
+    srv.save_meta(srv.META_PATH, meta)
+    _restart(srv)
+    journal = journal_path(srv.META_PATH)
+    with monkeypatch.context() as mp:
+        if why == "disk full":
+            _full_disk(srv, mp, 2)          # the update, and the reader's try to finish it
+            out = srv.update_memory(a, "The spare key is at the office")
+            assert "✅" in out and journal in out
+        else:
+            _die(srv, mp, "after the store", "update")
+            with pytest.raises(Killed):
+                srv.update_memory(a, "The spare key is at the office")
+            _restart(srv)
+            os.chmod(journal, 0)
+        getattr(srv, reader)()
+        assert "gone" not in (_disk(srv)["access"] if reader == "curate_memories"
+                              else _disk(srv)["pinned"])         # the reader did save
+        assert os.path.exists(journal)
+    os.chmod(journal, 0o600)
+    assert "under the pot" in srv.memory_history(a) and not os.path.exists(journal)
+    assert [h["text"] for h in _disk(srv)["history"][a]] == ["The spare key is under the pot"]
+
+
+@pytest.mark.parametrize("step", STEPS)
+def test_a_correction_cut_off_is_known_as_applied_and_can_be_reverted(state, monkeypatch, step):
+    srv, uid, n = state, f"safe_killcorr_{STEPS.index(step)}", STEPS.index(step)
+    a = _id(srv.add_memory(f"Canteen {n} is by the north gate", user_id=uid, tags="site"))
+    pid = srv.memory_feedback(a, "correction", correction=f"Canteen {n} is by the south gate",
+                              user_id=uid).structured_content["proposal_id"]
+
+    def review(decision):
+        return srv.review_consolidation(pid, decision, user_id=uid).structured_content
+    with monkeypatch.context() as mp:
+        _die(srv, mp, step, "add")
+        with pytest.raises(Killed):
+            review("approve")
+    _restart(srv)
+    with monkeypatch.context() as mp:                   # restarted later, not in the same second
+        mp.setattr(mem0_store, "_now_iso", lambda: "2030-01-01T00:00:00+09:00")
+        srv._load_meta()
+    res = review("approve")
+    assert res["ok"] and res["status"] == "applied", res
+    assert ("already applied" in res["message"]) is (n >= 2), res
+    assert srv.list_memories(user_id=uid).count("south gate") == 1
+    res = review("revert")
+    assert res["ok"] and res["status"] == "reverted", res
+    meta, new = srv._load_meta(), [r["id"] for r in srv._get_all(uid) if "south" in r["memory"]]
+    assert srv.status_of(meta["status"], a) == "active"
+    assert [srv.status_of(meta["status"], i) for i in new] == ["retired"]
+
+
+@pytest.mark.parametrize("ask", ["revert", "approve"])
+@pytest.mark.parametrize("kind", ["merge", "correction", "aliases"])
+def test_a_revert_cut_off_before_it_was_marked_is_finished(state, monkeypatch, kind, ask):
+    srv, uid = state, f"safe_cutrevert_{kind}_{ask}"
+    aux = srv._get_aux()
+    if kind == "aliases":
+        a = _id(srv.add_memory("Quarry was renamed to Basalt", user_id=uid))
+        pid = f"cut-{ask}"
+        aux.upsert_proposal(pid, uid, "project_alias", [a], srv._thash(srv._memory_text(a)), {},
+                            {"op": "add_aliases", "project": f"basalt-{ask}",
+                             "aliases": ["quarry"]}, "s")
+    elif kind == "correction":
+        a = _id(srv.add_memory(f"The {ask} lamp is checked on Monday", user_id=uid, tags="w"))
+        pid = srv.memory_feedback(a, "correction", correction=f"The {ask} lamp is checked on "
+                                  "Friday", user_id=uid).structured_content["proposal_id"]
+    else:
+        text = f"Emergency lamps ({ask}) are checked in the first week of the month"
+        for _ in range(2):
+            srv.add_memory(text, user_id=uid, tags="w")
+        p, = srv.propose_consolidation(user_id=uid, kinds="merge_duplicates").structured_content[
+            "proposals"]
+        pid = p["id"]
+
+    def review(decision):
+        return srv.review_consolidation(pid, decision, user_id=uid).structured_content
+    before = {r["id"]: srv.status_of(srv._load_meta()["status"], r["id"])
+              for r in srv._get_all(uid)}
+    assert review("approve")["ok"] and review("approve")["status"] == "applied"
+    with monkeypatch.context() as mp:
+        mp.setattr(aux, "add_oplog", lambda *a: (_ for _ in ()).throw(Killed()))
+        with pytest.raises(Killed):
+            review("revert")
+    _restart(srv)
+    res = review(ask)
+    assert res["status"] == "reverted" and res["ok"] is (ask == "revert"), res
+    assert "already reverted" in res["message"]
+    assert aux.get_proposal(pid)["status"] == "reverted"
+    assert [e["op"] for e in aux.oplog(pid)] == ["apply", "revert"]
+    status = srv._load_meta()["status"]
+    assert {i: srv.status_of(status, i) for i in before} == before
+
+
+def test_approving_while_a_state_file_is_broken_is_refused_like_the_rest(state):
+    srv, uid = state, "safe_brokenapprove"
+    a = _id(srv.add_memory("The old printer is upstairs", user_id=uid))
+    pid = srv.memory_feedback(a, "wrong", user_id=uid).structured_content["proposal_id"]
+    with open(srv.META_PATH, "rb") as f:
+        good = f.read()
+    _damage(srv, "cut")
+    res = srv.review_consolidation(pid, "approve", user_id=uid).structured_content
+    assert not res["ok"] and res["proposal_id"] == pid and srv.META_PATH in res["message"], res
+    with open(srv.META_PATH, "wb") as f:
+        f.write(good)
+    assert srv.review_consolidation(pid, "approve", user_id=uid).structured_content["ok"]
+
+
+@pytest.mark.parametrize("empty", ["", "  \n\t"])
+def test_an_empty_text_is_not_stored(srv, empty):
+    uid = "safe_empty"
+    a = _id(srv.add_memory("The bin is emptied on Tuesday", user_id=uid))
+    n = len(srv._get_all(uid))
+    for out in (srv.add_memory(empty, user_id=uid), srv.add_memory(empty, user_id=uid, tags="x"),
+                srv.update_memory(a, empty)):
+        assert out.startswith("❌") and "empty" in out, out
+    assert len(srv._get_all(uid)) == n
+    assert srv._memory_text(a) == "The bin is emptied on Tuesday"
+
+
+def test_withdrawing_closes_a_correction_that_was_sent_again(srv):
+    uid = "safe_again"
+    a = _id(srv.add_memory("The gym closes at 9", user_id=uid))
+
+    def correct(text):
+        return srv.memory_feedback(a, "correction", correction=text, user_id=uid).structured_content
+    first = correct("The gym closes at 10")
+    second = correct("The gym closes at 11")
+    srv.memory_feedback(a, "withdraw", feedback_id=second["feedback_id"], user_id=uid)
+    again = correct("The gym closes at 10")
+    assert again["proposal_id"] == first["proposal_id"]
+    srv.memory_feedback(a, "withdraw", feedback_id=again["feedback_id"], user_id=uid)
+    assert not srv.propose_consolidation(user_id=uid, analyze=False).structured_content["pending"]
 
 
 # ---- mem0's own history DB fails after the store changed -----------------------------

@@ -219,7 +219,7 @@ explore_relations("only-my-mem0ry", depth=2)
 | 파일 | 내용 | 비고 |
 |---|---|---|
 | `memory_meta.json`(기존) | `layers`, `validity`, `status_ts` 키 추가, supersede 항목에 `ts` 추가 | `setdefault`만 하므로 옛 파일 그대로 읽음. 옛 코드도 새 키를 무시. 있는데 읽지 못하면 빈 값으로 보지 않고 변경을 거부함 |
-| `memory_meta.json.journal`(신규, 잠깐) | 본문을 바꾸기 직전에 쓰는 기록(이전 본문, 새 기억의 태그·유형) | 순서는 저널 → 벡터 저장소 → 사이드카 → 저널 삭제. 중간에 죽으면 다음 시작이나 다음 변경 때 실제 본문을 보고 마무리하거나 버림 |
+| `memory_meta.json.journal`(신규, 잠깐) | 본문을 바꾸기 직전에 쓰는 기록(이전 본문, 새 기억의 태그·유형) | 순서는 저널 → 벡터 저장소 → 사이드카 → 저널 삭제. 중간에 죽으면 다음 시작이나 다음 변경 때 실제 본문을 보고 마무리하거나 버림. 저널의 변경이 담긴 사이드카를 저장했을 때만 지움 |
 | `memory_aux.sqlite3`(신규) | feedback, proposals, oplog(변경 전후 스냅샷), entities/relations/evidence, id_remap | WAL + `synchronous=FULL`, 열 때 `quick_check`. 손상 시 **파일을 건드리지 않고** 해당 기능만 꺼짐(검색은 계속 동작). 스키마 변경 전 `.bak.<ts>` 복사 |
 | `projects.json`(신규, 선택) | 별칭과 공유 태그 | 없으면 "별칭 없음". 깨졌으면 마지막 정상본(없으면 별칭 없이)으로 동작하고 이유를 답에 보이며, 다시 읽힐 때까지 **쓰지 않음** |
 | `mem0_history.db`(신규 위치) | mem0 자체 히스토리 DB | 전에는 모든 프로세스가 `~/.mem0/history.db`를 공유했음. 이제 저장소별로 분리(테스트나 다른 저장소가 운영 파일에 쓰지 않음) |

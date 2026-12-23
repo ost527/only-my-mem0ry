@@ -711,7 +711,8 @@ _ACCESS_FLUSH_S = float(os.environ.get("MEM0_ACCESS_FLUSH_SECONDS", "2"))
 _meta_state = {"meta": None, "sig": None, "version": 0, "pending": {}, "dirty": False,
                "error": None,        # StateUnreadable while the file cannot be read
                "good": False,        # is there a good copy ("meta", or "saved" text)?
-               "saved": None}        # what _save_meta last wrote, until it is read back
+               "saved": None,        # what _save_meta last wrote, until it is read back
+               "journaled": None}    # the writer's copy that holds the journal's change
 _flush_timer = None
 
 
@@ -812,6 +813,8 @@ def _load_meta() -> dict:
         logger.warning("finishing an interrupted change: %s",
                        settle_journal(meta, rec, _HISTORY_DEPTH, _memory_text, _find_added))
         _save_meta(meta)
+        _settle_proposal(rec, meta)
+        clear_journal(META_PATH)            # last: cut off before this, it is all done again
         _refresh_core(meta)
     return meta
 
@@ -825,16 +828,24 @@ def _meta_for_reading() -> dict:
         return json.loads(json.dumps(_meta_view()))
 
 
+def _holds_journal(meta: dict) -> None:
+    """The change in the journal is now in `meta` too, so saving `meta` may remove it."""
+    _meta_state["journaled"] = meta
+
+
 def _save_meta(meta: dict) -> None:
     """Persist the sidecar to META_PATH; raises (disk unchanged) when that fails. The
-    shared read copy is re-read on next use. A saved sidecar holds everything the
-    journal described, so the journal goes."""
+    shared read copy is re-read on next use. The journal goes only when `meta` holds its
+    change (_holds_journal): a reader that tidies up while a change is still unfinished
+    saves a copy without it, and the journal then has the only copy of the prior text."""
     st = _meta_state
     if st["error"] is not None:
         raise st["error"]
     text = save_meta(META_PATH, meta)
     st["meta"], st["sig"], st["saved"], st["good"] = None, None, text, True
-    clear_journal(META_PATH)
+    if st["journaled"] is meta:
+        clear_journal(META_PATH)
+        st["journaled"] = None
 
 
 def _tells_degraded(fn):
@@ -1055,7 +1066,8 @@ def _drop_memory(mid: str) -> None:
 
 def _journaled(record: dict, change):
     """Run change() with `record` on disk first. The journal goes when nothing changed;
-    otherwise it stays until the caller saved the sidecar."""
+    otherwise it stays until the caller put the change in its sidecar copy
+    (_holds_journal) and saved that."""
     write_journal(META_PATH, record)
     try:
         return change()
@@ -2322,6 +2334,8 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
     run log -> episodic, a temporary task note -> working) and valid time
     `valid_from` / `valid_to` (see set_validity). Unknown values are dropped with a
     warning; the memory is still stored. `user_id` defaults to the default user."""
+    if not text.strip():
+        return "❌ Nothing stored: the text is empty."
     uid = user_id or DEFAULT_USER
     extra_warnings = []
     norm_layer = normalize_layer(layer)
@@ -2414,6 +2428,7 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                                     lambda: _put_memory(uid, text))
                 _store_added(uid, [new_id])
                 superseded = apply_labels(meta, new_id, labels)
+                _holds_journal(meta)
                 note = _finish_change(meta)
             else:
                 _meta_view()
@@ -2525,6 +2540,7 @@ def _add_many(items: list, uid: str) -> list:
                 continue
             _store_added(uid, [r["id"]])
             apply_labels(meta, r["id"], r["labels"])
+        _holds_journal(meta)
         note = _finish_change(meta).strip()
     if note:
         for r in todo:
@@ -2609,6 +2625,7 @@ def _apply_update(meta: dict, memory_id: str, text: str) -> None:
     _journaled({"op": "update", "id": memory_id, "entry": entry},
                lambda: _change_text(memory_id, text, before))
     push_history(meta, memory_id, entry, _HISTORY_DEPTH)
+    _holds_journal(meta)
 
 
 @_text_tool()
@@ -2618,6 +2635,9 @@ def update_memory(memory_id: str, text: str) -> str:
     memory, so you don't create duplicates. The prior text is archived to the
     memory's history first (no silent overwrite); see memory_history /
     restore_memory."""
+    if not text.strip():
+        return ("❌ Nothing changed: the new text is empty. To remove a memory use "
+                "delete_memory.")
     try:
         with _store_lock:
             meta = _load_meta()
@@ -2888,6 +2908,7 @@ def delete_memory(memory_id: str) -> str:
             was_pinned = memory_id in meta["pinned"]
             push_history(meta, memory_id, entry, _HISTORY_DEPTH)   # kept: restore-after-delete
             forget_memory(meta, memory_id)
+            _holds_journal(meta)
             note = _finish_change(meta, was_pinned)
         return f"✅ Deleted memory '{memory_id}'.{note}"
     except Exception as e:
@@ -3356,11 +3377,8 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
                 {"op": "add_correction", "replace": memory_id, "text": correction.strip(),
                  "tags": list((meta.get("tags") or {}).get(memory_id) or []),
                  "mem_type": (meta.get("types") or {}).get(memory_id) or ""},
-                f"replace {memory_id[:8]} with the corrected fact (adds it, supersedes the old)"
-            )["status"]
-            if st == "stale":                       # sent before, then replaced: current again
-                aux.set_proposal(pid, status="pending")
-                st = "pending"
+                f"replace {memory_id[:8]} with the corrected fact (adds it, supersedes the old)",
+                reopen=True)["status"]              # sent before, then replaced: current again
             if st == "pending":
                 for q in aux.list_proposals(uid, ("pending",), limit=-1):
                     if q["kind"] == "correction" and q["member_ids"] == [memory_id] \
@@ -3691,6 +3709,48 @@ def _applied_already(log: list, meta: dict) -> bool:
     return _snapshot(meta, list(after)) == after
 
 
+def _undone_already(entry: dict, meta: dict) -> bool:
+    """An earlier revert was cut off after it saved its result but before the proposal was
+    marked: what the change log `entry` of an applied proposal changed is as it was before."""
+    before, after = entry["before"], entry["after"]
+    if all(after.get(k) == v for k, v in before.items()):
+        return False                             # it changed nothing, so nothing can tell
+    if "projects" in before:
+        return _projects.data() == before["projects"]
+    return _snapshot(meta, list(before)) == before and all(
+        status_of(meta["status"], mid) == "retired" or _memory_text(mid) is None
+        for mid in after if mid not in before)
+
+
+def _settle_proposal(rec: dict, meta: dict) -> None:
+    """An approval that was cut off has just been completed from the journal: log what it
+    changed and mark the proposal, so that it is known as applied and can be reverted."""
+    aux = _get_aux() if rec.get("proposal") and rec.get("added") else None
+    if aux is None:
+        return
+    try:
+        after = _snapshot(meta, [*rec["before"], *rec["added"]])
+        aux.add_oplog(rec["proposal"], "apply", rec["before"], after)
+        aux.set_proposal(rec["proposal"], status="applied", decided_at=_now_iso(),
+                         applied_at=_now_iso())
+    except Exception as e:                       # the memories matter more than the log
+        logger.warning("proposal %s was completed but not marked: %s", rec["proposal"], e)
+
+
+def _refuses_unreadable(fn):
+    """review_consolidation answers a state file that cannot be read or written like every
+    other refusal, not with an exception."""
+    @functools.wraps(fn)
+    def run(proposal_id, *args, **kwargs):
+        try:
+            return fn(proposal_id, *args, **kwargs)
+        except (StateUnreadable, StateWriteError) as e:
+            msg = f"not done: {e}"
+            return _tool_result(f"❌ {msg}", {"ok": False, "proposal_id": proposal_id,
+                                             "status": "error", "changes": [], "message": msg})
+    return run
+
+
 def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
     """Apply an approved proposal through the normal non-destructive primitives and save
     it. log(before, after) records the change just before the save, so an applied change
@@ -3751,10 +3811,12 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
         labels = json.loads(json.dumps(labels))         # no lists shared between the two
         uid = payload.get("user_id") or DEFAULT_USER
         new_id = _journaled({"op": "add", "user": uid, "since": _utc_now(),
-                             "items": [{"text": act["text"], "labels": labels}]},
+                             "items": [{"text": act["text"], "labels": labels}],
+                             "proposal": p["id"], "before": before},
                             lambda: _put_memory(uid, act["text"]))
         _store_changed()
         apply_labels(meta, new_id, labels)
+        _holds_journal(meta)
         changes.append(f"added {new_id} (corrected fact), superseding {old}")
         ids = [old, new_id]
     else:
@@ -3797,6 +3859,7 @@ def _restore_snapshot(meta: dict, snap: dict) -> list:
 
 
 @mcp.tool(output_schema=schemas.REVIEW_SCHEMA)
+@_refuses_unreadable
 def review_consolidation(proposal_id: str, decision: str, note: str = "",
                          merged_text: str = "", user_id: str = "") -> ToolResult:
     """Decide a consolidation proposal: approve (apply it now), reject (never
@@ -3828,6 +3891,14 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                              decision_note=note)
             return res(True, "rejected", "rejected; it will not be proposed again "
                                          "unless its memories change")
+        log = [e for e in aux.oplog(proposal_id) if e["op"] == "apply"]
+        if p["status"] == "applied" and log and _undone_already(log[-1], _load_meta()):
+            if aux.oplog(proposal_id)[-1]["op"] != "revert":
+                aux.add_oplog(proposal_id, "revert", log[-1]["after"], log[-1]["before"])
+            aux.set_proposal(proposal_id, status="reverted", reverted_at=_now_iso())
+            return res(dec == "revert", "reverted", "already reverted: its memories are as they "
+                       "were before it was applied (an earlier revert was cut off before it was "
+                       "marked)")
         if dec == "approve":
             if p["status"] == "applied":
                 return res(True, "applied", "already applied (nothing done twice)")
@@ -3835,7 +3906,8 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                 return res(False, p["status"], f"proposal is {p['status']}; only pending ones "
                                                "can be approved")
             meta = _load_meta()
-            if _applied_already(aux.oplog(proposal_id), meta):
+            if aux.get_proposal(proposal_id)["status"] == "applied" or \
+                    _applied_already(aux.oplog(proposal_id), meta):
                 aux.set_proposal(proposal_id, status="applied", decided_at=_now_iso(),
                                  applied_at=_now_iso(), decision_note=note)
                 return res(True, "applied", "already applied (an earlier approval was cut off "
@@ -3927,7 +3999,6 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
         if p["status"] != "applied":
             return res(False, p["status"], f"proposal is {p['status']}; only applied ones "
                                            "can be reverted")
-        log = [e for e in aux.oplog(proposal_id) if e["op"] == "apply"]
         if not log:
             return res(False, "applied", "no change log for this proposal")
         entry = log[-1]

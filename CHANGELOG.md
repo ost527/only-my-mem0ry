@@ -144,7 +144,16 @@ same-machine measurements, not a guarantee.
   (`memory_meta.json.journal`). A process killed in between lost the only copy of
   the old text, or the labels of a new memory. The next start or change completes
   what happened and drops what did not. Also covers restore, consolidation
-  approval and revert, and batches.
+  approval and revert, and batches. The record is removed only once a saved
+  sidecar holds its change, whatever else is saved in the meantime.
+- A correction approval or a consolidation revert that was cut off is known as
+  done afterwards: approving again says so, and the approval can be reverted.
+- `null` for a key of `memory_meta.json` or `projects.json` reads as an absent
+  key; a linked state file stays a link; saving works on file systems without
+  file modes.
+- `add_memory` and `update_memory` refuse an empty text; an update used to blank
+  the memory.
+- The proxy reaches a backend on an IPv6 address (`MEM0_MCP_HOST=::1`).
 - When mem0's history DB fails after the store changed (for example "database is
   locked"), `add_memory`, `update_memory` and `delete_memory` check the store and
   answer with what really happened; they used to report a failure for a change

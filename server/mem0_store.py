@@ -94,8 +94,9 @@ def atomic_write(path: str, text: str) -> None:
     reach disk), then atomically rename over the target. A reader never sees a
     half-written file, and the content survives a crash/power-loss after we
     return -- not just an in-flight tear. A new file gets mode 0600; an existing
-    one keeps its mode."""
+    one keeps its mode. A link stays a link: the file it points to is written."""
     data = text.encode("utf-8")
+    path = os.path.realpath(path)
     try:
         mode = os.stat(path).st_mode & 0o777
     except OSError:
@@ -103,7 +104,8 @@ def atomic_write(path: str, text: str) -> None:
     tmp = f"{path}.tmp"
     try:
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
-            os.fchmod(f.fileno(), mode)
+            with contextlib.suppress(OSError):      # exFAT, SMB: no file modes to keep
+                os.fchmod(f.fileno(), mode)
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
@@ -169,7 +171,7 @@ def acquire_single_writer_lock(chroma_path: str, retry_seconds: float = 10.0):
 
 # ---- pin/usage sidecar (memory_meta.json) ------------------------------------
 
-# key -> its type. An absent key reads as empty (older sidecars); a key of another
+# key -> its type. An absent key or null reads as empty (older sidecars); a key of another
 # type means this is not a file we wrote, so it is unreadable, not empty.
 _META_KEYS = {
     "pinned": list, "access": dict, "tags": dict, "types": dict, "provenance": dict,
@@ -214,7 +216,9 @@ def load_meta(path: str) -> dict:
     if not isinstance(meta, dict):
         raise StateUnreadable(path, "the top level is not a JSON object")
     for key, kind in _META_KEYS.items():
-        if not isinstance(meta.setdefault(key, kind()), kind):
+        if meta.get(key) is None:
+            meta[key] = kind()
+        if not isinstance(meta[key], kind):
             raise StateUnreadable(path, f"'{key}' is not a JSON "
                                         f"{'array' if kind is list else 'object'}")
     return meta
@@ -235,7 +239,8 @@ def save_meta(path: str, meta: dict) -> str:
 # ---- journal: one change of memory texts, crash-safe --------------------------
 # A memory's text lives in Chroma, its history and labels in the sidecar; nothing
 # commits both at once. So the change is described in a small file next to the sidecar
-# BEFORE the text is touched, and the file is removed once the sidecar is saved. After
+# BEFORE the text is touched, and the file is removed only once a sidecar that holds the
+# change is saved: until then it is the only copy of the prior text. After
 # a crash settle_journal() looks at the actual text: changed -> the history entry and
 # labels are completed; unchanged -> the record is dropped (no history of a change
 # that never happened).
@@ -259,6 +264,20 @@ def read_journal(meta_path: str) -> "dict | None":
         return None
     if not (isinstance(rec, dict) and rec.get("op") in ("update", "delete", "add")):
         raise StateUnreadable(path, "not a change record")
+    if rec["op"] == "add":
+        shape = {"user": str, "since": str, "items": list}
+    else:
+        shape = {"id": str, "entry": (dict, type(None))}
+    bad = [k for k, kind in shape.items() if k not in rec or not isinstance(rec[k], kind)]
+    if not bad and rec["op"] == "add" and not all(
+            isinstance(it, dict) and isinstance(it.get("text"), str)
+            and isinstance(it.get("labels"), dict) for it in rec["items"]):
+        bad = ["items"]
+    if not bad and rec.get("entry") and not isinstance(rec["entry"].get("text"), str):
+        bad = ["entry"]
+    if bad:
+        raise StateUnreadable(path, f"not a complete change record: {', '.join(bad)} missing "
+                                    "or damaged")
     return rec
 
 
@@ -312,14 +331,17 @@ def content_hash(text: str) -> str:
 def settle_journal(meta: dict, rec: dict, depth: int, text_of, find_added) -> str:
     """Finish the interrupted change `rec` in `meta` according to what the vector store
     says. text_of(id) -> current text or None; find_added(user, text, since, taken) ->
-    id of a memory stored since then, or None. Returns what was done, for the log."""
+    id of a memory stored since then, or None. Returns what was done, for the log; the ids
+    of added memories are put in rec["added"]."""
     if rec["op"] == "add":
-        taken = []
+        taken = rec["added"] = []
         for it in rec["items"]:
             mid = find_added(rec["user"], it["text"], rec["since"], taken)
             if mid:
                 taken.append(mid)
-                apply_labels(meta, mid, it["labels"])
+                # a label it has by now is newer (an older version ran in between)
+                apply_labels(meta, mid, {k: v for k, v in it["labels"].items()
+                                         if k == "supersedes" or mid not in meta[k]})
         return f"labelled {len(taken)} of {len(rec['items'])} added memory(ies)"
     mid, entry = rec["id"], rec.get("entry")
     text = text_of(mid)
@@ -626,15 +648,11 @@ def core_used(items: list) -> int:
 
 def is_backend_up(host: str, port: int, timeout: float = 0.3) -> bool:
     """True if something is listening on host:port (the shared HTTP backend)."""
-    s = socket.socket()
-    s.settimeout(timeout)
     try:
-        s.connect((host, port))
+        socket.create_connection((host, port), timeout).close()      # IPv4 or IPv6
         return True
     except OSError:
         return False
-    finally:
-        s.close()
 
 
 # ---- offline migration helpers (Chroma client passed in by the caller) -------

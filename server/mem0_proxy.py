@@ -48,13 +48,14 @@ from mem0_instructions import instructions_for
 
 HOST = os.environ.get("MEM0_MCP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MEM0_MCP_PORT", "8765"))
-URL = f"http://{HOST}:{PORT}/mcp"
+BASE = f"http://{f'[{HOST}]' if ':' in HOST else HOST}:{PORT}"      # an IPv6 address
+URL = f"{BASE}/mcp"
 LABEL = os.environ.get("MEM0_SERVER_LABEL", "com.only-my-mem0ry.server")
 IDLE_TIMEOUT = float(os.environ.get("MEM0_IDLE_TIMEOUT", "600"))
 KEEPALIVE = float(os.environ.get("MEM0_PROXY_KEEPALIVE", str(max(5.0, min(IDLE_TIMEOUT / 3, 120.0)))))
 READY_TIMEOUT = float(os.environ.get("MEM0_BACKEND_READY_TIMEOUT", "40"))
 REUSE = os.environ.get("MEM0_PROXY_REUSE_SESSION", "1").strip().lower() not in ("0", "false", "no")
-HEALTH_URL = f"http://{HOST}:{PORT}/health"
+HEALTH_URL = f"{BASE}/health"
 LOOPBACK = HOST in ("localhost", "::1") or HOST.startswith("127.")
 WATCH_EVERY = 1.0        # seconds between looks at the backend while a call is running
 LOST = ("The memory backend stopped or was restarted while this call was running, so its "
@@ -68,15 +69,11 @@ def _log(msg: str) -> None:
 
 
 def _listening() -> bool:
-    s = socket.socket()
-    s.settimeout(0.3)
     try:
-        s.connect((HOST, PORT))
+        socket.create_connection((HOST, PORT), 0.3).close()          # IPv4 or IPv6
         return True
     except OSError:
         return False
-    finally:
-        s.close()
 
 
 def _kickstart() -> None:
@@ -133,6 +130,15 @@ class _Upstream:
     def __init__(self):
         from fastmcp import Client
         self._client_cls = Client
+
+        class Fresh(Client):
+            """One session per call. Identified again once connected, like the kept one:
+            the backend may have been replaced since the first look."""
+            async def __aenter__(this):
+                out = await super().__aenter__()
+                await self._boot_id()
+                return out
+        self._fresh_cls = Fresh
         self.client, self.boot, self.http = None, None, None
         self.lock = asyncio.Lock()
 
@@ -194,7 +200,7 @@ class _Upstream:
     async def __call__(self):
         boot = await self._boot_id()
         if not REUSE:
-            return self._client_cls(URL)
+            return self._fresh_cls(URL)
         async with self.lock:
             if boot is None:
                 await self._drop()

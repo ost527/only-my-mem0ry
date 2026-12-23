@@ -44,6 +44,8 @@ def clean_projects(data) -> dict:
     that only differ in case are one project, so their aliases are joined."""
     if not isinstance(data, dict):
         raise ValueError("the top level is not a JSON object")
+    data = {k: v for k, v in data.items()            # null reads as an absent key
+            if v is not None or k not in ("projects", "shared_tags")}
     projects = data.get("projects", {})
     if not isinstance(projects, dict):
         raise ValueError("'projects' is not a JSON object")

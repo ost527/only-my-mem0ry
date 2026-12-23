@@ -43,8 +43,12 @@ def read_installed(path: str) -> dict:
     try:
         with open(path, "rb") as f:
             old = plistlib.load(f)
-        if not isinstance(old, dict) or not isinstance(old.get("EnvironmentVariables", {}), dict):
+        if not isinstance(old, dict):
             raise ValueError("it is not a launchd agent definition")
+        for key, kind in {"EnvironmentVariables": dict, "ProgramArguments": list,
+                          **dict.fromkeys(LIMITS, dict)}.items():
+            if not isinstance(old.get(key, kind()), kind):
+                raise ValueError(f"{key} is not {'a dictionary' if kind is dict else 'an array'}")
         return old
     except Exception as e:
         raise Stop(f"cannot read the installed agent definition {path}\n"
@@ -168,7 +172,9 @@ def client(repo: str, path: str) -> None:
              "args": [os.path.join(repo, "server", "mem0_proxy.py")]}
     # the proxy connects to this port and sizes its keepalive from the idle timeout
     same = {k: env[k] for k in ("MEM0_MCP_HOST", "MEM0_MCP_PORT", "MEM0_IDLE_TIMEOUT")
-            if env[k] != DEFAULTS[k] and env[k] not in ("0.0.0.0", "::")}
+            if env[k] != DEFAULTS[k] and env[k] != "0.0.0.0"}
+    if same.get("MEM0_MCP_HOST") == "::":       # every address: IPv6 only, so not 127.0.0.1
+        same["MEM0_MCP_HOST"] = "::1"
     if same:
         entry["env"] = same
     text = json.dumps({"only-my-mem0ry": entry}, indent=2, ensure_ascii=False)

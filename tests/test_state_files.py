@@ -27,7 +27,7 @@ def mode(path):
 
 BROKEN = {"empty": b"", "cut": b'{"tags": {"a": ["x"]', "list": b"[1]", "null": b"null",
           "bytes": b"\xff\xfe{}", "deep": b"[" * 200_000,
-          "null-key": b'{"tags": null}', "wrong-type": b'{"pinned": {"a": 1}}'}
+          "wrong-type": b'{"pinned": {"a": 1}}'}
 
 
 @pytest.mark.parametrize("name", BROKEN)
@@ -104,6 +104,44 @@ def test_a_change_that_did_happen_is_completed_once():
     assert not meta["tags"] and meta["pinned"] == ["n"] and not meta["status"]
 
 
+def test_null_in_a_state_file_reads_as_an_absent_key(tmp_path):
+    p = tmp_path / "meta.json"
+    p.write_text(json.dumps({**dict.fromkeys(store.empty_meta()), "tags": {"a": ["x"]}}))
+    assert store.load_meta(str(p)) == {**store.empty_meta(), "tags": {"a": ["x"]}}
+    p = tmp_path / "projects.json"
+    p.write_text('{"projects": null, "shared_tags": null, "mine": null}')
+    projects = Projects(str(p))
+    assert projects.editable() == {"projects": {}, "mine": None}
+    assert "infra" in projects.shared_keys()                    # the built-in list, as if absent
+
+
+def test_a_late_settle_keeps_labels_set_in_the_meantime():
+    meta = store.empty_meta()
+    meta["tags"]["id1"] = ["newer"]
+    rec = {"op": "add", "user": "u", "since": "", "items": [
+        {"text": "t", "labels": {"tags": ["old"], "types": "fact"}}]}
+    _settle(meta, rec, added={"t": ["id1"]})
+    assert meta["tags"] == {"id1": ["newer"]} and meta["types"] == {"id1": "fact"}
+
+
+def test_a_linked_state_file_stays_a_link(tmp_path):
+    (tmp_path / "real").mkdir()
+    real, link = tmp_path / "real" / "meta.json", tmp_path / "meta.json"
+    store.save_meta(str(real), {"tags": {}})
+    link.symlink_to(real)
+    store.save_meta(str(link), {"tags": {"a": ["x"]}})
+    assert link.is_symlink() and store.load_meta(str(real))["tags"] == {"a": ["x"]}
+    assert os.listdir(tmp_path / "real") == ["meta.json"]
+
+
+def test_saving_works_where_file_modes_do_not(tmp_path, monkeypatch):
+    def unsupported(*a):
+        raise OSError(45, "Operation not supported")
+    monkeypatch.setattr(store.os, "fchmod", unsupported)
+    store.save_meta(str(tmp_path / "meta.json"), {"tags": {"a": ["x"]}})
+    assert store.load_meta(str(tmp_path / "meta.json"))["tags"] == {"a": ["x"]}
+
+
 def test_added_memories_get_their_labels_and_supersede():
     meta = store.empty_meta()
     rec = {"op": "add", "user": "u", "since": "", "items": [
@@ -139,6 +177,22 @@ def test_journal_roundtrip_and_a_damaged_one_blocks_the_next_change(tmp_path):
         f.write('{"op": "del')
     with pytest.raises(StateUnreadable):
         store.read_journal(meta)
+
+
+@pytest.mark.parametrize("rec,named", [
+    ({"op": "add"}, "items"), ({"op": "update", "id": "m"}, "entry"),
+    ({"op": "delete", "entry": None}, "id"), ({"op": "update", "id": "m", "entry": {}}, None),
+    ({"op": "update", "id": "m", "entry": {"ts": "x"}}, "entry"),
+    ({"op": "add", "user": "u", "since": "", "items": [{"text": "t"}]}, "items")])
+def test_an_incomplete_journal_is_named(tmp_path, rec, named):
+    meta = str(tmp_path / "meta.json")
+    store.write_journal(meta, rec)
+    if named is None:
+        assert store.read_journal(meta) == rec
+        return
+    with pytest.raises(StateUnreadable) as e:
+        store.read_journal(meta)
+    assert store.journal_path(meta) in str(e.value) and named in str(e.value)
 
 
 # ---- projects.json -------------------------------------------------------------------

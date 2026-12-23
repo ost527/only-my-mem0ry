@@ -250,18 +250,20 @@ class AuxStore:
 
     # ---- proposals ------------------------------------------------------------------
     def upsert_proposal(self, pid, user_id, kind, member_ids, fingerprint, evidence, action,
-                        summary) -> dict:
+                        summary, reopen=False) -> dict:
         """Insert a proposal, or refresh the evidence of an identical PENDING one.
         A decided proposal (approved/applied/rejected/reverted) with the same id
         is left alone, so a rejected suggestion is not re-proposed until its
-        members change (which changes the id)."""
+        members change (which changes the id). A stale one is asked again when its
+        reason can pass (REOPENABLE) or the caller says so (`reopen`)."""
         now = _now()
         with self.tx() as db:
             row = db.execute("SELECT status, decision_note FROM proposals WHERE id=?",
                              (pid,)).fetchone()
             if row:
                 if row["status"] == "pending" or (
-                        row["status"] == "stale" and row["decision_note"] in REOPENABLE):
+                        row["status"] == "stale"
+                        and (reopen or row["decision_note"] in REOPENABLE)):
                     db.execute("UPDATE proposals SET status='pending', decision_note=NULL, "
                                "evidence=?, action=?, summary=?, updated_at=? WHERE id=?",
                                (json.dumps(evidence, ensure_ascii=False),
