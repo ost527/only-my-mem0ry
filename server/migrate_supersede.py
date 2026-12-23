@@ -30,7 +30,8 @@ import shutil
 import sys
 
 from mem0_store import (
-    expand, is_backend_up, load_meta, save_meta, record_supersede, status_of,
+    expand, is_backend_up, load_meta, save_meta, record_supersede, status_of, journal_path,
+    acquire_single_writer_lock, SingleWriterLockError, StateUnreadable, StateWriteError,
 )
 
 STATE = expand("~/.only-my-mem0ry")
@@ -72,9 +73,23 @@ def main() -> int:
         sys.exit(f"Backend is running on {HOST}:{PORT}. Stop it first:\n"
                  f"  launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server")
 
+    if a.apply:
+        # the backend rewrites the sidecar too, so hold its lock from the read to the save
+        try:
+            lock = acquire_single_writer_lock(a.chroma)  # noqa: F841 (held until exit)
+        except SingleWriterLockError:
+            sys.exit(f"Another process holds the writer lock on {a.chroma}. Stop the backend / "
+                     "other tools first.")
+        if os.path.exists(journal_path(a.meta)):
+            sys.exit("A change of a memory was cut off. Start the backend once (it finishes "
+                     "that change), stop it, then run this again.")
+
     pairs = json.load(open(a.pairs, encoding="utf-8"))
+    try:
+        meta = load_meta(a.meta)
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
     texts = load_texts(a.chroma, a.collection, a.user)
-    meta = load_meta(a.meta)
 
     planned, skipped, unknown = [], [], []
     # Work on a copy so a dry run cannot leave a half-applied sidecar behind.
@@ -121,8 +136,14 @@ def main() -> int:
         return 0
 
     bak = a.meta + ".bak." + __import__("time").strftime("%Y%m%d-%H%M%S")
-    shutil.copy2(a.meta, bak)
-    save_meta(a.meta, preview)
+    if os.path.exists(a.meta):
+        shutil.copy2(a.meta, bak)
+    else:
+        bak = "(없음: 사이드카가 아직 없었다)"
+    try:
+        save_meta(a.meta, preview)
+    except StateWriteError as e:
+        sys.exit(f"ERROR: {e}; 아무것도 바뀌지 않았다.")
     after = load_meta(a.meta)
     print(f"✅ 적용됨. status {len(after['status'])}건, "
           f"supersedes {len(after['supersedes'])}건.")

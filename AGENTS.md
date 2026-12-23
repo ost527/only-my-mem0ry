@@ -34,6 +34,12 @@
   explicit `output_schema` (`server/mem0_schemas.py`).
 - Sidecar: read paths use `_meta_view()` (shared, never mutate it); writers use `_load_meta()` +
   `_save_meta()`; usage stats only via `_record_access()` (deferred flush, flushed on SIGTERM).
+- State files: only a missing file is a new store. One that exists but cannot be read is an
+  error (`StateUnreadable`), never empty defaults, and nothing writes it; a failed save raises.
+- Changing a memory's text: journal (`_journaled`, `_apply_update`) -> vector store -> sidecar.
+  mem0 can raise after the store changed, so go through `_put_memory` / `_change_text` /
+  `_drop_memory`, which look at the store before they answer.
+- An answer never reports a failure as done or drops items silently: say what was left out.
 - Pure logic lives in stdlib-only modules (`mem0_text`, `mem0_recall`, `mem0_budget`,
   `mem0_lifecycle`, `mem0_projects`, `mem0_aux`, `mem0_graph`, `mem0_consolidate`) with unit tests;
   `mem0_mcp_server.py` is the glue. `MEM0_RECALL_PIPELINE=legacy` must keep the pre-v2 path intact.

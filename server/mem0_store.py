@@ -11,12 +11,15 @@ import os
 import re
 import json
 import glob
+import shlex
 import time
 import fcntl
 import shutil
 import socket
+import hashlib
 import logging
 import datetime
+import contextlib
 
 logger = logging.getLogger("mem0-mcp.store")
 
@@ -26,17 +29,90 @@ def expand(p: str) -> str:
     return os.path.abspath(os.path.expanduser(p))
 
 
+class StateUnreadable(RuntimeError):
+    """A state file EXISTS but cannot be read as what it should be (permissions,
+    damaged JSON, zero bytes, wrong shape). It must never be treated as empty, and
+    must not be written until it reads again: the next save would erase it."""
+
+    def __init__(self, path: str, reason, hint: str = ""):
+        self.path, self.reason = path, str(reason)
+        super().__init__(
+            f"cannot read {path} ({self.reason}); nothing was changed. "
+            + (hint or "Fix the file or its permissions, or put a backup of it back: it is "
+                       "picked up again without a restart. To start over without it, "
+                       "stop the server and move the file away"))
+
+
+class StateWriteError(OSError):
+    """A state file could not be written; what is on disk is unchanged."""
+
+    def __init__(self, path: str, reason):
+        self.path, self.reason = path, str(reason)
+        super().__init__(f"cannot write {path} ({self.reason})")
+
+
+def private_umask() -> None:
+    """Entry points call this first: whatever this process creates from here on (Chroma
+    files, SQLite -wal/-shm, mem0's own state) is readable by the owner only."""
+    os.umask(os.umask(0o077) | 0o077)
+
+
+def make_private_dir(path: str) -> None:
+    """Create a missing directory (and missing parents) with mode 0700. An existing
+    directory keeps the mode its owner gave it."""
+    path = os.path.abspath(path)
+    if os.path.isdir(path):
+        return
+    parent = os.path.dirname(path)
+    if parent != path:
+        make_private_dir(parent)
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        if not os.path.isdir(path):
+            raise
+
+
+def open_private(path: str):
+    """open(path, "w"), but a new file gets mode 0600 (exports hold every memory)."""
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
+                     encoding="utf-8")
+
+
+def _fsync_dir(path: str) -> None:
+    """Make a rename or unlink itself durable (best-effort: not every filesystem can)."""
+    with contextlib.suppress(OSError):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
 def atomic_write(path: str, text: str) -> None:
     """Write text durably: write to a temp file (flushed + fsync'd so the bytes
     reach disk), then atomically rename over the target. A reader never sees a
     half-written file, and the content survives a crash/power-loss after we
-    return -- not just an in-flight tear."""
+    return -- not just an in-flight tear. A new file gets mode 0600; an existing
+    one keeps its mode."""
+    data = text.encode("utf-8")
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = 0o600
     tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            os.fchmod(f.fileno(), mode)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+    _fsync_dir(os.path.dirname(path) or ".")
 
 
 # ---- single-writer lock (one process may write the Chroma store at a time) ---
@@ -69,9 +145,10 @@ def acquire_single_writer_lock(chroma_path: str, retry_seconds: float = 10.0):
     backend-restart race, then raise SingleWriterLockError. The pid is written to
     the lockfile only AFTER the lock is held (the file is opened append+read and
     truncated post-acquire), so a loser can never clobber the winner's pid."""
-    os.makedirs(chroma_path, exist_ok=True)
+    make_private_dir(chroma_path)
     lockfile = os.path.join(chroma_path, WRITER_LOCKFILE)
-    fh = open(lockfile, "a+")                 # append+read: never truncates on open
+    # append+read: never truncates on open
+    fh = os.fdopen(os.open(lockfile, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600), "a+")
     deadline = time.monotonic() + max(0.0, retry_seconds)
     while True:
         try:
@@ -92,42 +169,170 @@ def acquire_single_writer_lock(chroma_path: str, retry_seconds: float = 10.0):
 
 # ---- pin/usage sidecar (memory_meta.json) ------------------------------------
 
-def load_meta(path: str) -> dict:
-    """Load the pin/usage sidecar, tolerating a missing or corrupt file. Always
-    returns a dict with at least {"pinned": [...], "access": {...}, "tags": {...},
-    "types": {...}, "provenance": {...}, "confidence": {...}, "history": {...},
-    "status": {...}, "supersedes": {...}, "layers": {...}, "validity": {...},
-    "status_ts": {...}}."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            meta = json.load(f)
-        if not isinstance(meta, dict):
-            meta = {}
-    except (OSError, ValueError):
-        meta = {}
-    meta.setdefault("pinned", [])
-    meta.setdefault("access", {})
-    meta.setdefault("tags", {})
-    meta.setdefault("types", {})
-    meta.setdefault("provenance", {})
-    meta.setdefault("confidence", {})
-    meta.setdefault("history", {})
-    meta.setdefault("status", {})
-    meta.setdefault("supersedes", {})
+# key -> its type. An absent key reads as empty (older sidecars); a key of another
+# type means this is not a file we wrote, so it is unreadable, not empty.
+_META_KEYS = {
+    "pinned": list, "access": dict, "tags": dict, "types": dict, "provenance": dict,
+    "confidence": dict, "history": dict, "status": dict, "supersedes": dict,
     # recall v2 (absent in older sidecars; missing == derived/default)
-    meta.setdefault("layers", {})       # id -> explicit layer (semantic/episodic/...)
-    meta.setdefault("validity", {})     # id -> {"from": ..., "to": ...} valid time
-    meta.setdefault("status_ts", {})    # id -> when its status last changed
+    "layers": dict,      # id -> explicit layer (semantic/episodic/...)
+    "validity": dict,    # id -> {"from": ..., "to": ...} valid time
+    "status_ts": dict,   # id -> when its status last changed
+}
+
+
+def read_json_state(path: str):
+    """Parsed JSON of a state file, or None when there is no such file. Anything
+    else that keeps it from being read raises StateUnreadable."""
+    raw = None
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+        return json.loads(raw.decode("utf-8"))
+    except FileNotFoundError:
+        if os.path.islink(path):
+            raise StateUnreadable(path, "the link points to a missing file") from None
+        return None
+    except OSError as e:
+        raise StateUnreadable(path, e.strerror or e) from e
+    except (ValueError, RecursionError) as e:
+        raise StateUnreadable(path, f"not valid JSON: {e}" if raw else "the file is empty") from e
+
+
+def empty_meta() -> dict:
+    return {key: kind() for key, kind in _META_KEYS.items()}
+
+
+def load_meta(path: str) -> dict:
+    """Load the pin/usage sidecar. A missing file is a new store: the result always
+    has every key of _META_KEYS. A file that exists but cannot be read raises
+    StateUnreadable -- taking it for empty would let the next save erase every tag,
+    status, pin and history entry."""
+    meta = read_json_state(path)
+    if meta is None and not os.path.exists(path):
+        meta = {}
+    if not isinstance(meta, dict):
+        raise StateUnreadable(path, "the top level is not a JSON object")
+    for key, kind in _META_KEYS.items():
+        if not isinstance(meta.setdefault(key, kind()), kind):
+            raise StateUnreadable(path, f"'{key}' is not a JSON "
+                                        f"{'array' if kind is list else 'object'}")
     return meta
 
 
-def save_meta(path: str, meta: dict) -> None:
-    """Persist the sidecar atomically. Best-effort: a write failure is logged, not
-    raised, because stats/pin bookkeeping must never crash a memory operation."""
+def save_meta(path: str, meta: dict) -> str:
+    """Persist the sidecar atomically and return the saved text. Raises StateWriteError on failure (the file on
+    disk is then unchanged), so no caller can report a change that was not saved."""
+    text = json.dumps(meta, ensure_ascii=False, indent=1)
     try:
-        atomic_write(path, json.dumps(meta, ensure_ascii=False, indent=1))
-    except OSError as e:
+        atomic_write(path, text)
+    except (OSError, ValueError) as e:
         logger.warning("could not persist memory meta %s: %s", path, e)
+        raise StateWriteError(path, getattr(e, "strerror", None) or e) from e
+    return text
+
+
+# ---- journal: one change of memory texts, crash-safe --------------------------
+# A memory's text lives in Chroma, its history and labels in the sidecar; nothing
+# commits both at once. So the change is described in a small file next to the sidecar
+# BEFORE the text is touched, and the file is removed once the sidecar is saved. After
+# a crash settle_journal() looks at the actual text: changed -> the history entry and
+# labels are completed; unchanged -> the record is dropped (no history of a change
+# that never happened).
+
+def journal_path(meta_path: str) -> str:
+    return meta_path + ".journal"
+
+
+def write_journal(meta_path: str, record: dict) -> None:
+    path = journal_path(meta_path)
+    try:
+        atomic_write(path, json.dumps(record, ensure_ascii=False))
+    except (OSError, ValueError) as e:
+        raise StateWriteError(path, getattr(e, "strerror", None) or e) from e
+
+
+def read_journal(meta_path: str) -> "dict | None":
+    path = journal_path(meta_path)
+    rec = read_json_state(path)
+    if rec is None and not os.path.exists(path):
+        return None
+    if not (isinstance(rec, dict) and rec.get("op") in ("update", "delete", "add")):
+        raise StateUnreadable(path, "not a change record")
+    return rec
+
+
+def clear_journal(meta_path: str) -> None:
+    path = journal_path(meta_path)
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return
+    except OSError as e:                    # settling it again changes nothing
+        logger.warning("could not remove %s: %s", path, e)
+        return
+    _fsync_dir(os.path.dirname(path) or ".")
+
+
+def push_history(meta: dict, mid: str, entry: "dict | None", depth: int) -> None:
+    """Append one archived version, newest last, at most `depth` kept."""
+    if not entry or depth <= 0:
+        return
+    hist = list(meta["history"].get(mid) or [])
+    if not hist or hist[-1] != entry:       # settling may run after the save did
+        hist.append(entry)
+    meta["history"][mid] = hist[-depth:]
+
+
+def forget_memory(meta: dict, mid: str) -> None:
+    """Drop every label of a deleted memory. Its history is intentionally KEPT
+    (restore-after-delete)."""
+    meta["pinned"] = [i for i in meta["pinned"] if i != mid]
+    for key in ("access", "tags", "types", "provenance", "confidence", "layers", "validity"):
+        meta[key].pop(mid, None)
+    forget_supersede(meta, mid)
+
+
+def apply_labels(meta: dict, mid: str, labels: dict) -> list:
+    """Write the sidecar entries of a freshly added memory: {map: value} plus
+    "supersedes": {"ids": [...], "reason": ""}. Only keys with a value are set.
+    Returns the ids it superseded."""
+    for key, value in labels.items():
+        if key != "supersedes" and value:
+            meta[key][mid] = value
+    sup = labels.get("supersedes") or {}
+    return record_supersede(meta, mid, sup.get("ids") or [], sup.get("reason") or "")
+
+
+def content_hash(text: str) -> str:
+    """The hash mem0 stores with a memory (payload["hash"])."""
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def settle_journal(meta: dict, rec: dict, depth: int, text_of, find_added) -> str:
+    """Finish the interrupted change `rec` in `meta` according to what the vector store
+    says. text_of(id) -> current text or None; find_added(user, text, since, taken) ->
+    id of a memory stored since then, or None. Returns what was done, for the log."""
+    if rec["op"] == "add":
+        taken = []
+        for it in rec["items"]:
+            mid = find_added(rec["user"], it["text"], rec["since"], taken)
+            if mid:
+                taken.append(mid)
+                apply_labels(meta, mid, it["labels"])
+        return f"labelled {len(taken)} of {len(rec['items'])} added memory(ies)"
+    mid, entry = rec["id"], rec.get("entry")
+    text = text_of(mid)
+    if rec["op"] == "delete":
+        if text is not None:
+            return f"{mid} was not deleted"
+        push_history(meta, mid, entry, depth)
+        forget_memory(meta, mid)
+        return f"completed the deletion of {mid}"
+    if entry and text == entry["text"]:
+        return f"{mid} was not changed"
+    push_history(meta, mid, entry, depth)
+    return f"completed the update of {mid}"
 
 
 # ---- tags (lightweight labels for scoping search) ----------------------------
@@ -433,6 +638,38 @@ def is_backend_up(host: str, port: int, timeout: float = 0.3) -> bool:
 
 
 # ---- offline migration helpers (Chroma client passed in by the caller) -------
+
+def migration_marker(chroma_path: str) -> str:
+    return f"{chroma_path}.migrating"
+
+
+def begin_migration(chroma_path: str, backup: str) -> None:
+    """The collection is dropped and re-added in batches. Until end_migration(), the
+    marker says the store may hold only a part of the memories."""
+    atomic_write(migration_marker(chroma_path), backup + "\n")
+
+
+def end_migration(chroma_path: str) -> None:
+    os.unlink(migration_marker(chroma_path))
+
+
+def interrupted_migration(chroma_path: str) -> str:
+    """What to do when a migration was cut off half-way, or ''. Neither the backend nor
+    another migration may take the partial store for the whole one."""
+    marker = migration_marker(chroma_path)
+    try:
+        with open(marker, encoding="utf-8") as f:
+            backup = f.read().strip()
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as e:
+        return f"cannot read {marker}: {e}"
+    q = shlex.quote
+    return (f"a migration of {chroma_path} was interrupted, so the store may be incomplete. "
+            f"The full copy is {backup}. Put it back, then start again:\n"
+            f"  mv {q(chroma_path)} {q(chroma_path + '.partial')} && "
+            f"cp -Rp {q(backup)} {q(chroma_path)} && rm {q(marker)}")
+
 
 def backup_store(path: str) -> str:
     """Copy the Chroma store dir to <path>.bak.<timestamp> and return the backup

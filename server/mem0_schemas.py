@@ -58,6 +58,7 @@ GET_MEMORIES_SCHEMA = {
     "properties": {
         "items": {"type": "array", "items": MEMORY_ITEM},
         "missing": _STRS,
+        "omitted": _STRS,
     },
     "required": ["items", "missing"],
 }

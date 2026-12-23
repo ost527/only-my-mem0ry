@@ -24,7 +24,7 @@ A backup is written to <chroma_path>.bak.<timestamp> before migrating.
 
 AFTER migrating: set the SAME MEM0_EMBEDDER_MODEL (and MEM0_EMBEDDER_DIMS) for the
 backend so it embeds queries with the new model too -- e.g. re-run install.sh with
-those env vars, or edit launchd/com.only-my-mem0ry.server.plist.template. If the backend
+those env vars, or edit the installed launchd plist. If the backend
 and the store disagree on the model, search quality collapses.
 """
 import os
@@ -32,9 +32,11 @@ import sys
 
 from mem0_store import (
     expand, is_backend_up, backup_store, prune_old_backups, recreate_collection_cosine,
-    acquire_single_writer_lock, SingleWriterLockError,
+    acquire_single_writer_lock, SingleWriterLockError, private_umask,
+    begin_migration, end_migration, interrupted_migration,
 )
 
+private_umask()
 PATH = expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
 NAME = os.environ.get("MEM0_COLLECTION", "mem0")
 HOST = os.environ.get("MEM0_MCP_HOST", "127.0.0.1")
@@ -64,6 +66,8 @@ try:
 except SingleWriterLockError:
     sys.exit("Another process holds the Chroma single-writer lock on "
              f"{PATH}. Stop the backend / other tools first.")
+if interrupted_migration(PATH):
+    sys.exit(f"ERROR: {interrupted_migration(PATH)}")
 
 import chromadb  # noqa: E402  (deferred: skip heavy imports if a guard above exits)
 from sentence_transformers import SentenceTransformer  # noqa: E402
@@ -106,10 +110,16 @@ for _old in prune_old_backups(PATH, int(os.environ.get("MEM0_BACKUP_KEEP", "0") 
 # ids + metadata so memory IDs and user_id scoping are unchanged.
 documents = ([d if d is not None else texts[i] for i, d in enumerate(docs)]
              if any(d is not None for d in docs) else None)
-new = recreate_collection_cosine(client, NAME, ids, embs.tolist(), metas, documents)
-assert new.count() == n, f"count mismatch: {new.count()} != {n}"
+begin_migration(PATH, backup)
+try:
+    new = recreate_collection_cosine(client, NAME, ids, embs.tolist(), metas, documents)
+    if new.count() != n:
+        raise RuntimeError(f"count mismatch: {new.count()} != {n}")
+except Exception as e:
+    sys.exit(f"ERROR: {e}\n{interrupted_migration(PATH)}")
+end_migration(PATH)
 
 print(f"done: {n} memories re-embedded to {dim} dims with '{NEW_MODEL}'. Backup at {backup}")
 print("NEXT: point the backend at the SAME model so queries match the new vectors:")
 print(f"  MEM0_EMBEDDER_MODEL={NEW_MODEL} MEM0_EMBEDDER_DIMS={dim} ./install.sh")
-print("  (or edit launchd/com.only-my-mem0ry.server.plist.template), then restart the backend.")
+print("  (or edit the installed launchd plist), then restart the backend.")

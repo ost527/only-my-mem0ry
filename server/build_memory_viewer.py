@@ -16,17 +16,21 @@ Options mirror the server env vars (MEM0_CHROMA_PATH, MEM0_COLLECTION,
 MEM0_DEFAULT_USER, MEM0_META_FILE).
 """
 import os
+import sys
 import json
 import argparse
 import webbrowser
 from datetime import datetime
 
-from mem0_store import expand as _expand, load_meta as _load_sidecar
+from mem0_store import (
+    expand as _expand, load_meta as _load_sidecar, open_private, status_of, StateUnreadable,
+)
 
 
-def load_memories(chroma_path: str, collection: str, user: str) -> list:
-    """All memories for `user` straight from Chroma metadata (text lives in
-    metadata['data']; Chroma 'documents' is None for mem0)."""
+def load_memories(chroma_path: str, collection: str, user: str, stats: dict = None) -> list:
+    """All memories for `user` ('' = every user) straight from Chroma metadata (text lives
+    in metadata['data']; Chroma 'documents' is None for mem0). stats["other_users"] gets
+    the number of memories left out because they belong to someone else."""
     import chromadb
 
     client = chromadb.PersistentClient(path=chroma_path)
@@ -38,6 +42,8 @@ def load_memories(chroma_path: str, collection: str, user: str) -> list:
     for mid, meta in zip(ids, metas):
         meta = meta or {}
         if user and meta.get("user_id") != user:   # exact match, like the server's get_all
+            if stats is not None:
+                stats["other_users"] = stats.get("other_users", 0) + 1
             continue
         out.append({
             "id": mid,
@@ -61,12 +67,46 @@ def load_meta(meta_path: str):
             (meta.get("confidence") or {}))
 
 
+def read_sidecar(meta_path: str) -> dict:
+    """The sidecar for a one-shot tool: stop when it cannot be read, instead of writing a
+    copy without tags, pins and status over the last good one."""
+    try:
+        return _load_sidecar(meta_path)
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
+
+
+def lifecycle_of(mid: str, meta: dict) -> dict:
+    """status / superseded_by / layer / validity of a memory, only what is set: without
+    them an export would present a replaced fact as a current one."""
+    out = {}
+    if status_of(meta.get("status"), mid) != "active":
+        out["status"] = status_of(meta.get("status"), mid)
+    by = [n for n, e in (meta.get("supersedes") or {}).items()
+          if mid in ((e or {}).get("replaces") or [] if isinstance(e, dict) else (e or []))]
+    if by:
+        out["superseded_by"] = by
+    if (meta.get("layers") or {}).get(mid):
+        out["layer"] = meta["layers"][mid]
+    valid = (meta.get("validity") or {}).get(mid) or {}
+    out.update({f"valid_{k}": valid[k] for k in ("from", "to") if valid.get(k)})
+    return out
+
+
+def note_other_users(stats: dict, user: str) -> None:
+    n = stats.get("other_users", 0)
+    if n:
+        print(f"ℹ️ {n} memories of other users are not included (only user '{user}'); "
+              "--user '' includes everyone's.")
+
+
 # Order for the confidence filter dropdown (low < medium < high).
 _CONF_ORDER = {"low": 0, "medium": 1, "high": 2}
 
 
 def build_payload(memories: list, pinned: set, access: dict, tags: dict,
-                  types: dict, provenance: dict, confidence: dict, user: str) -> dict:
+                  types: dict, provenance: dict, confidence: dict, user: str,
+                  sidecar: dict = None) -> dict:
     records = []
     all_tags = set()
     all_types = set()
@@ -100,6 +140,7 @@ def build_payload(memories: list, pinned: set, access: dict, tags: dict,
             "origin": origin,
             "source": src,
             "confidence": cf,
+            **(lifecycle_of(r["id"], sidecar) if sidecar else {}),
         })
     # Default order: newest first (the viewer re-sorts client-side anyway).
     records.sort(key=lambda x: (x["created"] or ""), reverse=True)
@@ -300,6 +341,9 @@ TEMPLATE = r"""<!DOCTYPE html>
         pv.textContent='🧭 '+(m.origin||'')+(m.source ? (m.origin?' · ':'')+m.source : '');
         if(m.origin){ pv.title='이 출처로 필터'; pv.addEventListener('click', function(){ originEl.value=m.origin; render(); }); }
         badges.appendChild(pv); }
+      if(m.status){ var stt=document.createElement('span'); stt.className='chip conf';
+        stt.textContent='⚠️ '+m.status; if(m.superseded_by) stt.title='대체한 기억: '+m.superseded_by.join(', ');
+        badges.appendChild(stt); }
       if(m.confidence){ var cf=document.createElement('span'); cf.className='chip conf';
         cf.textContent='🎚️ '+m.confidence; cf.title='이 신뢰도로 필터';
         cf.addEventListener('click', function(){ confEl.value=m.confidence; render(); }); badges.appendChild(cf); }
@@ -382,17 +426,20 @@ def main():
     meta_path = _expand(args.meta)
     out_path = _expand(args.out)
 
-    memories = load_memories(chroma_path, args.collection, args.user)
+    sidecar, stats = read_sidecar(meta_path), {}
+    memories = load_memories(chroma_path, args.collection, args.user, stats)
     pinned, access, tags, types, provenance, confidence = load_meta(meta_path)
-    payload = build_payload(memories, pinned, access, tags, types, provenance, confidence, args.user)
+    payload = build_payload(memories, pinned, access, tags, types, provenance, confidence,
+                            args.user, sidecar)
 
     data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     html_out = TEMPLATE.replace("__DATA_JSON__", data_json)
-    with open(out_path, "w", encoding="utf-8") as f:
+    with open_private(out_path) as f:
         f.write(html_out)
 
     print("✅ Wrote %d memories (%d pinned) -> %s"
           % (payload["total"], payload["pinnedCount"], out_path))
+    note_other_users(stats, args.user)
     if args.open:
         webbrowser.open("file://" + out_path)
 

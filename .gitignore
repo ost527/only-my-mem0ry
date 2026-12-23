@@ -23,6 +23,7 @@ chroma/
 # backup is ever placed inside the repo. Real memories must never be committed.
 memory_meta.json
 memory_meta.json.*
+*.migrating
 CORE_MEMORY.md
 projects.json
 *.db

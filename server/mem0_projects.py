@@ -16,14 +16,18 @@ tagged for a DIFFERENT project stay out. When the key is absent a small built-in
 list (DEFAULT_SHARED_TAGS) applies; set it to [] to disable.
 
 Matching is separator/case-insensitive (norm_key): "only_my_mem0ry" ==
-"Only-My-Mem0ry". The file is optional; a missing or broken file simply means
-"no aliases" (logged, never fatal). Writes are atomic.
+"Only-My-Mem0ry". The file is optional: a missing file means "no aliases". A file
+that exists but cannot be read is never fatal either (the last good copy, or no
+aliases, is used and `error` says why), but it is not written until it reads
+again, so a typo in it cannot cost the aliases it holds. Writes are atomic.
 """
 import os
 import json
 import logging
 
-from mem0_store import atomic_write
+from mem0_store import (
+    atomic_write, make_private_dir, read_json_state, StateUnreadable, StateWriteError,
+)
 from mem0_text import norm_key
 
 logger = logging.getLogger("mem0-mcp.projects")
@@ -35,54 +39,87 @@ DEFAULT_SHARED_TAGS = (
 )
 
 
+def clean_projects(data) -> dict:
+    """Normalized names and aliases; ValueError when the shape is not ours. Two names
+    that only differ in case are one project, so their aliases are joined."""
+    if not isinstance(data, dict):
+        raise ValueError("the top level is not a JSON object")
+    projects = data.get("projects", {})
+    if not isinstance(projects, dict):
+        raise ValueError("'projects' is not a JSON object")
+    clean = {}
+    for name, spec in projects.items():
+        key = str(name).strip().lower()
+        spec = spec if isinstance(spec, dict) else {"aliases": spec}
+        aliases = spec.get("aliases") or []
+        if not isinstance(aliases, list):
+            raise ValueError(f"the aliases of '{name}' are not a JSON array")
+        known = clean.setdefault(key, {"aliases": []})
+        known.update({k: v for k, v in spec.items() if k != "aliases"})
+        known["aliases"] = sorted({str(a).strip().lower() for a in aliases if str(a).strip()}
+                                  .union(known["aliases"]) - {key})
+    if "shared_tags" in data and not isinstance(data["shared_tags"], list):
+        raise ValueError("'shared_tags' is not a JSON array")
+    return {**data, "projects": clean}
+
+
 class Projects:
-    """Loaded projects.json with an mtime cache (re-read when the file changes)."""
+    """Loaded projects.json, re-read when the file changes."""
 
     def __init__(self, path: str):
         self.path = path
-        self._mtime = None
+        self.error = None            # StateUnreadable while the file cannot be read
+        self._sig = None
         self._data = {"projects": {}}
 
     # -- io ---------------------------------------------------------------------------
+    def _signature(self):
+        try:
+            st = os.stat(self.path)
+            return (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+        except OSError as e:
+            return e.errno
+
     def _load(self) -> dict:
-        try:
-            mtime = os.path.getmtime(self.path)
-        except OSError:
-            self._mtime, self._data = None, {"projects": {}}
-            return self._data
-        if mtime == self._mtime:
+        sig = self._signature()
+        if sig == self._sig and self.error is None:
             return self._data
         try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-            if not isinstance(data, dict):
-                raise ValueError("top level must be an object")
-            projects = data.get("projects") or {}
-            if not isinstance(projects, dict):
-                raise ValueError("'projects' must be an object")
-            clean = {}
-            for name, spec in projects.items():
-                aliases = (spec or {}).get("aliases") if isinstance(spec, dict) else spec
-                clean[str(name).strip().lower()] = {
-                    "aliases": sorted({str(a).strip().lower() for a in (aliases or [])
-                                       if str(a).strip()} - {str(name).strip().lower()})}
-            data["projects"] = clean
-            if "shared_tags" in data and not isinstance(data["shared_tags"], list):
-                raise ValueError("'shared_tags' must be a list")
-            self._data = data
-        except (OSError, ValueError, TypeError) as e:
-            logger.warning("ignoring unreadable projects file %s: %s", self.path, e)
-            self._data = {"projects": {}}
-        self._mtime = mtime
+            data = read_json_state(self.path)
+            if data is None and not os.path.exists(self.path):
+                data = {}
+            self._data, self.error = clean_projects(data), None
+        except StateUnreadable as e:
+            self._unreadable(e)
+        except ValueError as e:
+            self._unreadable(StateUnreadable(self.path, e))
+        self._sig = sig
         return self._data
+
+    def _unreadable(self, e) -> None:
+        if self.error is None or str(e) != str(self.error):
+            logger.warning("%s", e)
+        self.error = e
 
     def data(self) -> dict:
         return json.loads(json.dumps(self._load()))
 
+    def editable(self) -> dict:
+        """data() for a caller that will save(): raises StateUnreadable when the file
+        cannot be read, because saving would drop what it holds."""
+        self._load()
+        if self.error:
+            raise self.error
+        return self.data()
+
     def save(self, data: dict) -> None:
-        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-        atomic_write(self.path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
-        self._mtime = None
+        self.editable()
+        try:
+            make_private_dir(os.path.dirname(self.path) or ".")
+            atomic_write(self.path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+        except (OSError, ValueError) as e:
+            raise StateWriteError(self.path, getattr(e, "strerror", None) or e) from e
+        self._sig = None
 
     # -- queries ----------------------------------------------------------------------
     def projects(self) -> dict:

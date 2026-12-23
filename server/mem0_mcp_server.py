@@ -57,10 +57,15 @@ import json
 import datetime
 import functools
 import signal
+import errno
 import asyncio
 import logging
 import threading
 from contextlib import asynccontextmanager
+
+from mem0_store import private_umask
+if __name__ == "__main__":
+    private_umask()          # before any import below creates a file
 
 # mem0 ships anonymous PostHog telemetry ON by default; this server is local-only,
 # so it is off unless the operator explicitly opts in. Must precede the mem0 import.
@@ -86,6 +91,20 @@ from mem0_store import (  # noqa: E402
     SingleWriterLockError,
     load_meta,
     save_meta,
+    empty_meta,
+    StateUnreadable,
+    StateWriteError,
+    make_private_dir,
+    interrupted_migration,
+    journal_path,
+    write_journal,
+    read_journal,
+    clear_journal,
+    settle_journal,
+    push_history,
+    forget_memory,
+    apply_labels,
+    content_hash,
     render_core_file,
     core_used,
     normalize_tags,
@@ -101,7 +120,6 @@ from mem0_store import (  # noqa: E402
     DEFAULT_SEARCH_STATUSES,
     status_of,
     record_supersede,
-    forget_supersede,
     parse_date,
     date_of,
 )
@@ -118,7 +136,9 @@ from mem0_lifecycle import (  # noqa: E402
     MEMORY_LAYERS, SETTABLE_LAYERS, normalize_layer, effective_layer, normalize_when,
     check_validity, query_window, interval, overlaps, iso as _iso_dt, parse_when,
 )
-from mem0_projects import Projects, scope_class, DEFAULT_SHARED_TAGS  # noqa: E402
+from mem0_projects import (  # noqa: E402
+    Projects, clean_projects, scope_class, DEFAULT_SHARED_TAGS,
+)
 from mem0_aux import (  # noqa: E402
     open_aux, FEEDBACK_SIGNALS, DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN,
 )
@@ -136,7 +156,7 @@ logger = logging.getLogger("mem0-mcp")
 
 
 CHROMA_PATH = _expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
-os.makedirs(CHROMA_PATH, exist_ok=True)
+make_private_dir(CHROMA_PATH)
 
 # Single Chroma writer, enforced at the OS level. The in-process _store_lock only
 # serializes calls WITHIN this backend; it cannot protect against a *second*
@@ -271,6 +291,12 @@ config = {
 if __name__ == "__main__":
     _acquire_single_writer_lock()
 
+# A migration that was cut off leaves only a part of the memories: say so instead of
+# serving (and writing to) that part as if it were everything.
+_partial_store = interrupted_migration(CHROMA_PATH)
+if _partial_store:
+    raise SystemExit(f"ERROR: {_partial_store}")
+
 try:
     m = Memory.from_config(config)
 except Exception as _e:
@@ -305,8 +331,9 @@ mcp = FastMCP("only-my-mem0ry", lifespan=_lifespan, instructions=INSTRUCTIONS)
 mcp.add_middleware(_ActivityMiddleware())
 
 # Per-process boot id: lets the per-client proxy reuse one MCP session and notice a
-# restart (new id) before it sends the next call. Plain HTTP, not an MCP tool, so it
-# does not count as activity for the idle timer.
+# restart (new id) before it sends the next call; the pid lets it notice that this
+# process died DURING a call. Plain HTTP, not an MCP tool, so it does not count as
+# activity for the idle timer.
 _BOOT_ID = os.urandom(8).hex()
 
 
@@ -454,8 +481,10 @@ _GET_ALL_TOPK = max(_BM25_MAX_DOCS, 10000)
 
 
 def _get_all(uid: str):
-    """ALL memories for uid as [{id, memory, created_at, ...}] (no 20-row cap)."""
-    return _results(m.get_all(filters={"user_id": uid}, top_k=_GET_ALL_TOPK))
+    """ALL memories for uid as [{id, memory, created_at, ...}] (no 20-row cap, and no
+    other one: a store larger than the usual limit is still listed in full)."""
+    return _results(m.get_all(filters={"user_id": uid},
+                              top_k=max(_GET_ALL_TOPK, m.vector_store.collection.count())))
 
 
 def _semantic_search(query: str, uid: str, limit: int):
@@ -637,46 +666,75 @@ CORE_BUDGET = int(os.environ.get("MEM0_CORE_BUDGET", "4000"))
 # Usage stats (retrieval counts) are applied to the shared copy and flushed to
 # disk within MEM0_ACCESS_FLUSH_SECONDS, before any other sidecar write, and at
 # shutdown -- never dropped.
+#
+# A sidecar that exists but cannot be read (permissions, damaged JSON) is never taken
+# for an empty one: readers keep the last good copy, writers are refused and nothing
+# writes the file until it reads again. Without a good copy (the file was already
+# unreadable at start) readers get empty maps and say so (`_tells_degraded`).
 _ACCESS_FLUSH_S = float(os.environ.get("MEM0_ACCESS_FLUSH_SECONDS", "2"))
-_meta_state = {"meta": None, "sig": None, "version": 0, "pending": {}, "dirty": False}
+_meta_state = {"meta": None, "sig": None, "version": 0, "pending": {}, "dirty": False,
+               "error": None,        # StateUnreadable while the file cannot be read
+               "good": False,        # is there a good copy ("meta", or "saved" text)?
+               "saved": None}        # what _save_meta last wrote, until it is read back
 _flush_timer = None
 
 
 def _meta_sig():
+    """Changes whenever the file does (ctime: also when only its mode did)."""
     try:
         st = os.stat(META_PATH)
-        return (st.st_mtime_ns, st.st_size, st.st_ino)
-    except OSError:
-        return None
+        return (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+    except OSError as e:
+        return e.errno
 
 
 def _meta_view() -> dict:
     """Shared parsed sidecar for READ-ONLY use (caller holds _store_lock; never
     mutate it). Re-read when the file changed on disk; unsaved usage-stat bumps
-    are re-applied after such a reload."""
+    are re-applied after such a reload. While the file cannot be read, or after it
+    vanished under us, this is the last good copy."""
     st = _meta_state
     sig = _meta_sig()
-    if st["meta"] is None or sig != st["sig"]:
-        meta = load_meta(META_PATH)
+    if st["meta"] is not None and sig == st["sig"]:
+        return st["meta"]
+    fresh, error = None, None
+    if not (sig == errno.ENOENT and st["good"]):
+        try:
+            fresh = load_meta(META_PATH)
+        except StateUnreadable as e:
+            error = e
+            if isinstance(e.__cause__, OSError):
+                sig = None                    # may pass without a trace: look every time
+            if st["error"] is None or st["error"].reason != e.reason:
+                logger.error("%s. Memories stay readable; changing them is refused.", e)
+    if fresh is None and st["meta"] is None:
+        fresh = json.loads(st["saved"]) if st["saved"] else empty_meta()
+    if fresh is not None:
         for mid, (inc, last) in st["pending"].items():
-            ent = meta["access"].get(mid) or {}
+            ent = fresh["access"].get(mid) or {}
             ent["count"] = int(ent.get("count", 0)) + inc
             ent["last"] = last
-            meta["access"][mid] = ent
-        st["meta"], st["sig"] = meta, sig
+            fresh["access"][mid] = ent
+        st["good"] = error is None or bool(st["saved"])
+        st["meta"] = fresh
         st["version"] += 1
+    st["sig"], st["error"], st["saved"] = sig, error, None
     return st["meta"]
 
 
 def _flush_access_locked() -> None:
-    """Write pending usage-stat bumps (caller holds _store_lock)."""
+    """Write pending usage-stat bumps (caller holds _store_lock). They are added to what
+    is on disk NOW; while that cannot be read or written they stay pending."""
     st = _meta_state
-    if not st["dirty"] or st["meta"] is None:
+    if not st["dirty"]:
         return
     try:
-        atomic_write(META_PATH, json.dumps(st["meta"], ensure_ascii=False, indent=1))
-    except OSError as e:
-        logger.warning("could not persist usage stats to %s: %s", META_PATH, e)
+        meta = _meta_view()
+        if st["error"] is not None:
+            return
+        save_meta(META_PATH, meta)
+    except StateWriteError as e:
+        logger.warning("usage stats not saved yet: %s", e)
         return
     st["sig"], st["dirty"], st["pending"] = _meta_sig(), False, {}
 
@@ -703,17 +761,71 @@ atexit.register(_flush_access_now, 5.0)
 def _load_meta() -> dict:
     """A private, mutable copy of the sidecar for a WRITER (caller holds
     _store_lock and saves it with _save_meta). Pending usage stats are written
-    first, so the copy is complete."""
+    first, so the copy is complete, and a change that was cut off is finished first.
+    Raises StateUnreadable, before anything is changed, when the file cannot be read."""
     _flush_access_locked()
-    return load_meta(META_PATH)
+    view = _meta_view()
+    if _meta_state["error"] is not None:
+        raise _meta_state["error"]
+    if os.path.exists(META_PATH):
+        meta = load_meta(META_PATH)
+    else:
+        meta = json.loads(json.dumps(view))
+    rec = read_journal(META_PATH)
+    if rec is not None:
+        logger.warning("finishing an interrupted change: %s",
+                       settle_journal(meta, rec, _HISTORY_DEPTH, _memory_text, _find_added))
+        _save_meta(meta)
+        _refresh_core(meta)
+    return meta
+
+
+def _meta_for_reading() -> dict:
+    """_load_meta() for a reader that may tidy up; a copy of the last good view while
+    the sidecar cannot be read or written."""
+    try:
+        return _load_meta()
+    except (StateUnreadable, StateWriteError):
+        return json.loads(json.dumps(_meta_view()))
 
 
 def _save_meta(meta: dict) -> None:
-    """Persist the sidecar to META_PATH (best-effort; see mem0_store). The shared
-    read copy is re-read on next use."""
-    save_meta(META_PATH, meta)
+    """Persist the sidecar to META_PATH; raises (disk unchanged) when that fails. The
+    shared read copy is re-read on next use. A saved sidecar holds everything the
+    journal described, so the journal goes."""
     st = _meta_state
-    st["meta"], st["sig"] = None, None
+    if st["error"] is not None:
+        raise st["error"]
+    text = save_meta(META_PATH, meta)
+    st["meta"], st["sig"], st["saved"], st["good"] = None, None, text, True
+    clear_journal(META_PATH)
+
+
+def _tells_degraded(fn):
+    """For read tools/prompts/resources: when status, tags, pins... could not be read at
+    all, the answer starts with a line saying so (and carries it as `warning`)."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        out = fn(*args, **kwargs)
+        lines = []
+        e = _meta_state["error"]
+        if e is not None and not _meta_state["good"]:
+            lines.append(f"⚠️ {e.path} cannot be read ({e.reason}): status, tags, pins, history and "
+                         "validity are NOT applied, so replaced facts may be mixed in.")
+        e = _projects.error
+        if e is not None:
+            lines.append(f"⚠️ {e.path} cannot be read ({e.reason}): project aliases may be missing.")
+        if not lines:
+            return out
+        note = "\n".join(lines)
+        if isinstance(out, str):
+            return f"{note}\n{out}"
+        data = dict(out.structured_content or {})
+        if isinstance(data.get("budget"), dict):
+            data["budget"] = {**data["budget"], "used_estimate":
+                              data["budget"].get("used_estimate", 0) + estimate_tokens(note)}
+        return _tool_result(f"{note}\n{out.content[0].text}", {**data, "warning": note})
+    return run
 
 
 def _bump_access(meta: dict, ids) -> None:
@@ -803,51 +915,161 @@ def _fmt_status(statusmap: dict, supmap: dict, mid) -> str:
     return f" ⚠️SUPERSEDED{(' by ' + by[0]) if by else ''}"
 
 
-def _apply_meta(meta: dict, mid: str, tags, mtype, origin, source, conf) -> None:
-    """Write the sidecar maps for a freshly added memory id (no save -- the caller
-    persists once). Shared by add_memory and the batch add path so they stay
-    consistent. Only sets keys that have a value."""
-    if tags:
-        meta["tags"][mid] = tags
-    if mtype:
-        meta["types"][mid] = mtype
-    if origin or source:
-        meta["provenance"][mid] = {"origin": origin, "source": source}
-    if conf:
-        meta["confidence"][mid] = conf
+def _labels(tags=None, mtype="", origin="", source="", conf="", layer="", vf="", vt="",
+            sup_ids=(), sup_reason="") -> dict:
+    """The sidecar entries of a memory that is about to be added (see apply_labels), {}
+    when it has none. Shared by add_memory, the batch path and approved corrections."""
+    out = {"tags": tags, "types": mtype, "confidence": conf, "layers": layer,
+           "provenance": {"origin": origin, "source": source} if origin or source else None,
+           "validity": {k: v for k, v in (("from", vf), ("to", vt)) if v},
+           "supersedes": {"ids": list(sup_ids), "reason": sup_reason} if sup_ids else None}
+    return {k: v for k, v in out.items() if v}
 
 
-def _archive_version(meta: dict, mid: str, op: str) -> None:
-    """Append the CURRENT text of `mid` to the sidecar history before it is changed
-    or deleted (principle: never destroy without a backup), capped at
-    MEM0_HISTORY_DEPTH entries. Captures user_id too so a deleted memory can be
-    re-added under its original owner. No-op when history is disabled (depth <= 0)
-    or the text can't be read. Mutates `meta`; the caller persists."""
-    if _HISTORY_DEPTH <= 0:
-        return
+# ---- changing a memory's text -------------------------------------------------
+# Order on disk: journal (what is about to change, with the prior text) -> vector store
+# -> sidecar (history, labels) -> journal removed. See "journal" in mem0_store.
+#
+# mem0 writes the vector store first and its own history DB second, so an exception from
+# m.add/update/delete does not say whether the memory changed (e.g. the history DB is
+# locked). These wrappers look: they raise only when it did NOT change, or raise
+# _Unsure when even that could not be read.
+
+class _Unsure(RuntimeError):
+    def __init__(self, what: str, cause, check):
+        super().__init__(f"{cause}; and it could not be checked ({check}) whether {what}. Look it "
+                         "up (search_memories, memory_history) before sending it again")
+
+
+def _utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def _payload(mid: str) -> "dict | None":
+    """Stored payload of a memory (any user_id), None when there is no such memory.
+    Raises when the store cannot be read: that is not the same as "deleted"."""
     try:
         rec = m.vector_store.get(mid)
-        payload = getattr(rec, "payload", None) or {}
+    except IndexError:                      # mem0's way of saying "no such id"
+        return None
+    return None if rec is None else (getattr(rec, "payload", None) or {})
+
+
+def _find_added(uid: str, text: str, since: str, taken) -> "str | None":
+    """Id of a memory with exactly this text stored for uid since `since`, if any."""
+    got = m.vector_store.collection.get(
+        where={"$and": [{"user_id": uid}, {"hash": content_hash(text)}]}, include=["metadatas"])
+    rows = sorted(((md or {}).get("created_at") or "", mid)
+                  for mid, md in zip(got.get("ids") or [], got.get("metadatas") or [])
+                  if mid not in taken and (md or {}).get("data") == text)
+    return next((mid for created, mid in rows if created >= since), None)
+
+
+def _put_memory(uid: str, text: str) -> str:
+    """Store a new memory; returns its id."""
+    since = _utc_now()
+    try:
+        added = _results(m.add(text, user_id=uid, infer=False))
+    except Exception as e:
+        _store_changed()
+        try:
+            mid = _find_added(uid, text, since, ())
+        except Exception as e2:
+            raise _Unsure("the memory was stored", e, e2) from e
+        if mid is None:
+            raise
+        logger.warning("memory %s was stored although mem0 reported: %s", mid, e)
+        return mid
+    mid = added[0].get("id") if added else None
+    if not mid:
+        raise RuntimeError("mem0 stored nothing for this text")
+    return mid
+
+
+def _change_text(mid: str, text: str, before: dict) -> None:
+    try:
+        m.update(mid, text)
+    except Exception as e:
+        try:
+            now = _payload(mid)
+        except Exception as e2:
+            raise _Unsure("the text was replaced", e, e2) from e
+        if (now is None or now.get("data") != text
+                or now.get("updated_at") == before.get("updated_at")):
+            raise
+        logger.warning("memory %s was updated although mem0 reported: %s", mid, e)
+    finally:
+        _store_changed()
+
+
+def _drop_memory(mid: str) -> None:
+    try:
+        m.delete(mid)
+    except Exception as e:
+        try:
+            left = _payload(mid)
+        except Exception as e2:
+            raise _Unsure("the memory was deleted", e, e2) from e
+        if left is not None:
+            raise
+        logger.warning("memory %s was deleted although mem0 reported: %s", mid, e)
+    finally:
+        _store_changed()
+
+
+def _journaled(record: dict, change):
+    """Run change() with `record` on disk first. The journal goes when nothing changed;
+    otherwise it stays until the caller saved the sidecar."""
+    write_journal(META_PATH, record)
+    try:
+        return change()
+    except _Unsure:
+        raise
     except Exception:
-        payload = {}
+        clear_journal(META_PATH)
+        raise
+
+
+def _version_entry(mid: str, op: str, payload: dict) -> "dict | None":
+    """History entry holding the CURRENT text (principle: never destroy without a
+    backup), or None when history is off (MEM0_HISTORY_DEPTH <= 0) or there is no text.
+    Holds user_id too, so a deleted memory can be re-added under its original owner."""
     text = payload.get("data")
-    if text is None:
-        return
-    entry = {"text": text, "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "op": op,
-             "user_id": payload.get("user_id") or ""}
-    hist = meta["history"].get(mid) or []
-    hist.append(entry)
-    meta["history"][mid] = hist[-_HISTORY_DEPTH:]
+    if _HISTORY_DEPTH <= 0 or text is None:
+        return None
+    return {"text": text, "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "op": op,
+            "user_id": payload.get("user_id") or ""}
+
+
+def _existing(mid: str) -> dict:
+    payload = _payload(mid)
+    if payload is None:
+        raise ValueError(f"no memory with id '{mid}'")
+    return payload
+
+
+def _finish_change(meta: dict, core: bool = False) -> str:
+    """Save the sidecar after a text change that already happened, and refresh the core
+    file when `core`. A failure here does not undo the change, so it is returned as a
+    note for the answer ('' = all saved), never raised."""
+    notes = []
+    try:
+        _save_meta(meta)
+    except (StateUnreadable, StateWriteError) as e:
+        notes.append(f"⚠️ The memory itself was changed, but {e.path} could not be written "
+                     f"({e.reason}). Its history and labels are kept in "
+                     f"{journal_path(META_PATH)} and are completed by the next change that "
+                     "can be saved. Do not send this again.")
+    if core:
+        notes.append(_refresh_core(meta))
+    return "".join("\n" + n for n in notes if n)
 
 
 def _memory_text_and_created(memory_id: str) -> tuple:
-    """Read both fields together so approval can check validity without loading the corpus."""
-    try:
-        rec = m.vector_store.get(memory_id)
-        payload = getattr(rec, "payload", None) or {}
-        return payload.get("data"), payload.get("created_at")
-    except Exception:
-        return None, None
+    """Read both fields together so approval can check validity without loading the
+    corpus. (None, None) means the id does not exist; a failed read raises."""
+    payload = _payload(memory_id) or {}
+    return payload.get("data"), payload.get("created_at")
 
 
 def _memory_text(memory_id: str):
@@ -868,17 +1090,33 @@ def _core_items(meta: dict) -> list:
             items.append({"id": mid, "memory": text})
     if stale:
         meta["pinned"] = [i for i in meta["pinned"] if i not in stale]
-        _save_meta(meta)
+        try:
+            _save_meta(meta)
+        except (StateUnreadable, StateWriteError) as e:       # tidying up; not worth failing
+            logger.warning("dropped pins not saved: %s", e)
     return items
 
 
-def _sync_core_file(items: list) -> None:
+def _sync_core_file(items: list) -> str:
     """Mirror core memories to CORE_FILE so always-on rules files can include
-    them. Must be called after every mutation that can change core content."""
+    them. Must be called after every mutation that can change core content. Returns ''
+    or a note for the answer. The file is left alone while the pins cannot be read."""
+    if _meta_state["error"] is not None:
+        return f"⚠️ {CORE_FILE} was not updated: {_meta_state['error']}"
     try:
         atomic_write(CORE_FILE, render_core_file(items))
-    except OSError as e:
+    except (OSError, ValueError) as e:
         logger.warning("could not sync core memory file %s: %s", CORE_FILE, e)
+        return f"⚠️ {CORE_FILE} was not updated ({e}); it still shows the previous core memories."
+    return ""
+
+
+def _refresh_core(meta: dict) -> str:
+    try:
+        return _sync_core_file(_core_items(meta))
+    except Exception as e:
+        logger.warning("could not refresh the core file: %s", e)
+        return f"⚠️ {CORE_FILE} was not updated ({e}); it still shows the previous core memories."
 
 
 # ==== recall v2: scoped hybrid ranking, valid time, relations, feedback =======
@@ -998,20 +1236,24 @@ def _load_index_cache() -> int:
     try:
         with open(_INDEX_CACHE_PATH, encoding="utf-8") as f:
             data = json.load(f)
+        if not isinstance(data, dict) or data.get("fp") != _index_fingerprint():
+            return 0
+        msig0 = _msig_tuple(data.get("msig"))
+        docs = dict(data.get("docs") or {})
     except FileNotFoundError:
         return 0
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, TypeError, IndexError, RecursionError) as e:
         logger.info("recall index cache unreadable (%s); it will be rebuilt", e)
         return 0
-    if not isinstance(data, dict) or data.get("fp") != _index_fingerprint():
-        return 0
-    msig0 = _msig_tuple(data.get("msig"))
     n = 0
-    for h, ent in (data.get("docs") or {}).items():
+    for h, ent in docs.items():
         if h in _doc_cache or not isinstance(ent, list) or len(ent) != 3:
             continue
         toks, words, surf = ent
-        _doc_cache[h] = [list(toks), set(words), surf, msig0 if surf is not None else None]
+        if not (all(isinstance(x, list) and all(isinstance(t, str) for t in x)
+                    for x in (toks, words)) and isinstance(surf, (dict, type(None)))):
+            continue
+        _doc_cache[h] = [toks, set(words), surf, msig0 if surf is not None else None]
         n += 1
     _index_cache_dirty = False
     return n
@@ -1055,8 +1297,13 @@ def _store_added(uid: str, ids) -> None:
     cost ~0.4 s at ~2k memories, paid by the first read after EVERY write).
     Falls back to a rebuild whenever the append cannot be done exactly."""
     global _store_gen
-    _store_gen += 1
     c = _corpus_cache.get(uid)
+    # appending to a cache that a delete or edit already outdated would mark it current
+    # again, and with it the text that is gone
+    if c is not None and c.sig[0] != _store_gen:
+        del _corpus_cache[uid]
+        c = None
+    _store_gen += 1
     ids = [i for i in ids or [] if i and i != "N/A"]
     if c is None or not ids:
         return
@@ -2116,21 +2363,24 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                             f"{', '.join(missing)} to supersede. Re-check the ids "
                             f"(search_memories returns them).")
 
-            added = _results(m.add(text, user_id=uid, infer=False))
-            new_id = added[0].get("id", "N/A") if added else "N/A"
-            _store_added(uid, [new_id])
             norm = normalize_tags(tags)
-            if ((norm or norm_type or norm_origin or source or norm_conf or sup_ids
-                 or norm_layer or vf or vt) and new_id != "N/A"):
+            labels = _labels(norm, norm_type, norm_origin, source, norm_conf, norm_layer,
+                             vf, vt, sup_ids)
+            note = ""
+            if labels:
                 meta = _load_meta()
-                _apply_meta(meta, new_id, norm, norm_type, norm_origin, source, norm_conf)
-                if norm_layer:
-                    meta["layers"][new_id] = norm_layer
-                if vf or vt:
-                    meta["validity"][new_id] = {k: v for k, v in (("from", vf), ("to", vt)) if v}
-                if sup_ids:
-                    superseded = record_supersede(meta, new_id, sup_ids)
-                _save_meta(meta)
+                new_id = _journaled({"op": "add", "user": uid, "since": _utc_now(),
+                                     "items": [{"text": text, "labels": labels}]},
+                                    lambda: _put_memory(uid, text))
+                _store_added(uid, [new_id])
+                superseded = apply_labels(meta, new_id, labels)
+                note = _finish_change(meta)
+            else:
+                _meta_view()
+                if _meta_state["error"] is not None:      # refuse like every other change
+                    raise _meta_state["error"]
+                new_id = _put_memory(uid, text)
+                _store_added(uid, [new_id])
 
         typestr = f" [{norm_type}]" if norm_type else ""
         if norm_origin and source:
@@ -2143,7 +2393,7 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
             provstr = ""
         confstr = f" (conf: {norm_conf})" if norm_conf else ""
         tagstr = (" " + " ".join(f"#{t}" for t in norm)) if norm else ""
-        out = [f"✅ Stored (id: {new_id}){typestr}{provstr}{confstr}{tagstr}: {text}"]
+        out = [f"✅ Stored (id: {new_id}){typestr}{provstr}{confstr}{tagstr}: {text}{note}"]
         for w in (type_warning, origin_warning, conf_warning, *extra_warnings):
             if w:
                 out.append(w)
@@ -2175,59 +2425,71 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
         return f"❌ Save failed: {e}"
 
 
+_ITEM_FIELDS = ("text", "tags", "mem_type", "origin", "source", "confidence", "layer",
+                "valid_from", "valid_to")
+
+
+def _parse_item(it: dict) -> dict:
+    """One batch item, normalized. Lenient: an unknown value or field is dropped with a
+    warning, the memory is still stored."""
+    warnings = [f"unknown field '{k}' ignored" for k in it if k not in _ITEM_FIELDS]
+
+    def norm(fn, field, what):
+        value = fn(it.get(field))
+        if value is None:
+            warnings.append(f"unknown {what} '{it.get(field)}' ignored")
+        return value or ""
+    r = {"id": None, "text": (str(it.get("text") or "")).strip(), "warnings": warnings,
+         "dup": None, "tags": normalize_tags(it.get("tags")),
+         "type": norm(normalize_type, "mem_type", "type"),
+         "origin": norm(normalize_origin, "origin", "origin"),
+         "source": (str(it.get("source") or "")).strip(),
+         "conf": norm(normalize_confidence, "confidence", "confidence")}
+    layer = norm(normalize_layer, "layer", "layer")
+    vf, vt = normalize_when(it.get("valid_from")), normalize_when(it.get("valid_to"))
+    if vf is None or vt is None or check_validity(vf or "", vt or ""):
+        warnings.append("invalid validity ignored")
+        vf = vt = ""
+    r["labels"] = _labels(r["tags"], r["type"], r["origin"], r["source"], r["conf"], layer, vf, vt)
+    return r
+
+
 def _add_many(items: list, uid: str) -> list:
     """Add many memories under a SINGLE lock pass (one meta load/save). `items` is a
-    list of dicts: text (required) plus optional tags, mem_type, origin, source,
-    confidence. Returns a per-item result list [{id, text, type, origin, source,
-    conf, tags, warnings, dup}]. Lenient (principle: store + warn, never drop data):
-    an unknown type/origin/confidence is dropped with a warning but the memory is
-    still stored; an item with no text is skipped (id=None) with a warning. Shared
-    by the add_memories tool and the file-ingest CLI."""
-    out = []
+    list of dicts: text (required) plus the optional _ITEM_FIELDS. Returns one result
+    per item: {id, text, type, origin, source, conf, tags, warnings, dup}, plus `error`
+    when it was NOT stored; an item with no text is skipped (id=None, no error). One
+    failing item does not stop the others, and what was stored has its labels saved, so
+    a caller sends only the failed ones again. Raises only when nothing was stored.
+    Shared by the add_memories tool and the file-ingest CLI."""
+    out = [_parse_item(it) for it in items]
+    todo = [r for r in out if r["text"]]
+    for r in out:
+        if not r["text"]:
+            r["warnings"] = ["empty text — skipped"]
+    if not todo:
+        return out
     with _store_lock:
         meta = _load_meta()
-        for it in items:
-            text = (str(it.get("text") or "")).strip()
-            warnings = []
-            if not text:
-                out.append({"id": None, "text": "", "warnings": ["empty text — skipped"]})
+        write_journal(META_PATH, {"op": "add", "user": uid, "since": _utc_now(), "items": [
+            {"text": r["text"], "labels": r["labels"]} for r in todo]})
+        for r in todo:
+            try:
+                near = _dense_search(r["text"], uid, 1)
+                if near and near[0].get("score") is not None and \
+                        (1.0 - near[0]["score"]) >= _DUP_THRESHOLD:
+                    r["dup"] = near[0].get("id")
+                r["id"] = _put_memory(uid, r["text"])
+            except Exception as e:
+                r["error"] = str(e) or type(e).__name__
                 continue
-            norm = normalize_tags(it.get("tags"))
-            nt = normalize_type(it.get("mem_type"))
-            if nt is None:
-                warnings.append(f"unknown type '{it.get('mem_type')}' ignored")
-                nt = ""
-            no = normalize_origin(it.get("origin"))
-            if no is None:
-                warnings.append(f"unknown origin '{it.get('origin')}' ignored")
-                no = ""
-            src = (str(it.get("source") or "")).strip()
-            nc = normalize_confidence(it.get("confidence"))
-            if nc is None:
-                warnings.append(f"unknown confidence '{it.get('confidence')}' ignored")
-                nc = ""
-            near = _dense_search(text, uid, 1)
-            dup = None
-            if near and near[0].get("score") is not None and (1.0 - near[0]["score"]) >= _DUP_THRESHOLD:
-                dup = near[0].get("id")
-            added = _results(m.add(text, user_id=uid, infer=False))
-            mid = added[0].get("id") if added else None
-            _store_added(uid, [mid])
-            if mid:
-                _apply_meta(meta, mid, norm, nt, no, src, nc)
-                nl = normalize_layer(it.get("layer"))
-                if nl:
-                    meta["layers"][mid] = nl
-                elif nl is None:
-                    warnings.append(f"unknown layer '{it.get('layer')}' ignored")
-                vf, vt = normalize_when(it.get("valid_from")), normalize_when(it.get("valid_to"))
-                if vf is None or vt is None or check_validity(vf or "", vt or ""):
-                    warnings.append("invalid validity ignored")
-                elif vf or vt:
-                    meta["validity"][mid] = {k: v for k, v in (("from", vf), ("to", vt)) if v}
-            out.append({"id": mid, "text": text, "type": nt, "origin": no, "source": src,
-                        "conf": nc, "tags": norm, "warnings": warnings, "dup": dup})
-        _save_meta(meta)
+            _store_added(uid, [r["id"]])
+            apply_labels(meta, r["id"], r["labels"])
+        note = _finish_change(meta).strip()
+    if note:
+        for r in todo:
+            if r["id"] and r["labels"]:
+                r["warnings"].append(note.removeprefix("⚠️ "))
     return out
 
 
@@ -2270,12 +2532,16 @@ def add_memories(items_json: str, user_id: str = "") -> str:
     except Exception as e:
         return f"❌ Batch add failed: {e}"
     stored = [r for r in results if r.get("id")]
-    skipped = [r for r in results if not r.get("id")]
+    failed = [i for i, r in enumerate(results, 1) if r.get("error")]
+    skipped = len(results) - len(stored) - len(failed)
     dups = [r for r in stored if r.get("dup")]
-    head = (f"✅ Stored {len(stored)}/{len(results)} memories"
-            + (f" ({len(skipped)} skipped)" if skipped else "") + ":")
-    lines = [head]
+    counts = [f"{len(failed)} FAILED"] * bool(failed) + [f"{skipped} skipped"] * bool(skipped)
+    lines = [f"{('⚠️' if stored else '❌') if failed else '✅'} Stored {len(stored)}/{len(results)} "
+             "memories" + (f" ({', '.join(counts)})" if counts else "") + ":"]
     for i, r in enumerate(results, 1):
+        if r.get("error"):
+            lines.append(f"  {i}. ❌ NOT stored — {r['error']}: {r['text']}")
+            continue
         if not r.get("id"):
             lines.append(f"  {i}. ⏭️  skipped — {'; '.join(r.get('warnings') or [])}")
             continue
@@ -2283,6 +2549,9 @@ def add_memories(items_json: str, user_id: str = "") -> str:
         lines.append(f"  {i}. [id: {r['id']}]{label}: {r['text']}")
         for w in r.get("warnings") or []:
             lines.append(f"       ⚠️ {w}")
+    if failed:
+        lines.append(f"\n→ Send ONLY item(s) {', '.join(map(str, failed))} again; the others are "
+                     "stored with their labels.")
     if dups:
         lines.append(f"\n⚠️ {len(dups)} look like near-duplicates of existing memories "
                      f"(cosine ≥ {_DUP_THRESHOLD}); review and reconcile:")
@@ -2292,14 +2561,14 @@ def add_memories(items_json: str, user_id: str = "") -> str:
 
 
 def _apply_update(meta: dict, memory_id: str, text: str) -> None:
-    """Archive the current text, replace it in the store, and resync the core file
-    if the memory is pinned. Shared by update_memory and restore_memory. Mutates
-    `meta` (history); the caller persists."""
-    _archive_version(meta, memory_id, "update")
-    m.update(memory_id, text)
-    _store_changed()
-    if memory_id in meta["pinned"]:
-        _sync_core_file(_core_items(meta))
+    """Replace a memory's text, its prior text on disk first. Shared by update_memory,
+    restore_memory and consolidation. Adds the history entry to `meta`; the caller then
+    persists it (_finish_change). Raises when the text did not change."""
+    before = _existing(memory_id)
+    entry = _version_entry(memory_id, "update", before)
+    _journaled({"op": "update", "id": memory_id, "entry": entry},
+               lambda: _change_text(memory_id, text, before))
+    push_history(meta, memory_id, entry, _HISTORY_DEPTH)
 
 
 @_text_tool()
@@ -2313,13 +2582,14 @@ def update_memory(memory_id: str, text: str) -> str:
         with _store_lock:
             meta = _load_meta()
             _apply_update(meta, memory_id, text)
-            _save_meta(meta)
-        return f"✅ Updated memory '{memory_id}': {text}"
+            note = _finish_change(meta, memory_id in meta["pinned"])
+        return f"✅ Updated memory '{memory_id}': {text}{note}"
     except Exception as e:
         return f"❌ Update failed: {e}"
 
 
 @_text_tool()
+@_tells_degraded
 def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str = "",
                     origin: str = "", min_confidence: str = "",
                     since: str = "", until: str = "", changed_since: str = "",
@@ -2507,6 +2777,7 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
 
 
 @_text_tool()
+@_tells_degraded
 def list_memories(user_id: str = "", since: str = "", until: str = "") -> str:
     """List all memories of the user with ids and markers (📌 pinned, [type],
     «provenance», (conf), #tags); optional created-date window `since` / `until`
@@ -2571,37 +2842,27 @@ def delete_memory(memory_id: str) -> str:
     try:
         with _store_lock:
             meta = _load_meta()
-            _archive_version(meta, memory_id, "delete")
-            m.delete(memory_id)
-            _store_changed()
+            entry = _version_entry(memory_id, "delete", _existing(memory_id))
+            _journaled({"op": "delete", "id": memory_id, "entry": entry},
+                       lambda: _drop_memory(memory_id))
             was_pinned = memory_id in meta["pinned"]
-            if was_pinned:
-                meta["pinned"] = [i for i in meta["pinned"] if i != memory_id]
-            meta["access"].pop(memory_id, None)
-            meta["tags"].pop(memory_id, None)
-            meta["types"].pop(memory_id, None)
-            meta["provenance"].pop(memory_id, None)
-            meta["confidence"].pop(memory_id, None)
-            meta["layers"].pop(memory_id, None)
-            meta["validity"].pop(memory_id, None)
-            forget_supersede(meta, memory_id)
-            # meta["history"][memory_id] is intentionally KEPT (restore-after-delete).
-            _save_meta(meta)
-            if was_pinned:
-                _sync_core_file(_core_items(meta))
-        return f"✅ Deleted memory '{memory_id}'."
+            push_history(meta, memory_id, entry, _HISTORY_DEPTH)   # kept: restore-after-delete
+            forget_memory(meta, memory_id)
+            note = _finish_change(meta, was_pinned)
+        return f"✅ Deleted memory '{memory_id}'.{note}"
     except Exception as e:
         return f"❌ Delete failed: {e}"
 
 
 @_text_tool()
+@_tells_degraded
 def memory_history(memory_id: str) -> str:
     """Show a memory's change history — the prior versions archived by
     update_memory / delete_memory (most recent first), so an overwrite or delete is
     never silently lost. Restore one with restore_memory(id, n)."""
     try:
         with _store_lock:
-            meta = _meta_view()
+            meta = _meta_for_reading()          # finishes a change that was cut off first
             hist = list(meta["history"].get(memory_id) or [])
             current = _memory_text(memory_id)
         if not hist and current is None:
@@ -2614,6 +2875,8 @@ def memory_history(memory_id: str) -> str:
         for n, ent in enumerate(reversed(hist), 1):    # n=1 == most recent prior
             lines.append(f"  • n={n} [{ent.get('op', '?')} @ {ent.get('ts', '?')}]: "
                          f"{ent.get('text', '')}")
+        if len(hist) >= _HISTORY_DEPTH > 0:
+            lines.append(f"  (only the last {_HISTORY_DEPTH} versions are kept: MEM0_HISTORY_DEPTH)")
         if hist:
             lines.append("→ restore_memory(id, n) restores version n (n=1 = most recent prior).")
         return "\n".join(lines)
@@ -2640,22 +2903,22 @@ def restore_memory(memory_id: str, n: int = 1) -> str:
             text = entry.get("text", "")
             if _memory_text(memory_id) is not None:
                 _apply_update(meta, memory_id, text)
-                _save_meta(meta)
-                return f"♻️ Restored '{memory_id}' to version n={n}: {text}"
+                note = _finish_change(meta, memory_id in meta["pinned"])
+                return f"♻️ Restored '{memory_id}' to version n={n}: {text}{note}"
             uid = entry.get("user_id") or DEFAULT_USER
-            added = _results(m.add(text, user_id=uid, infer=False))
+            new_id = _put_memory(uid, text)
             _store_changed()
-            new_id = added[0].get("id", "N/A") if added else "N/A"
-            _save_meta(meta)
-            aux = _get_aux()
-            if aux and new_id != "N/A":
+            aux, note = _get_aux(), ""
+            if aux:
                 try:
                     aux.remap_memory(memory_id, new_id, _thash(text))
                 except Exception as e:
                     logger.warning("relation evidence remap failed: %s", e)
+                    note = f"\n⚠️ Its relations and feedback still point at the old id ({e})."
             return (f"♻️ '{memory_id}' had been deleted; re-added its version n={n} as a NEW "
                     f"memory (id: {new_id}): {text}\n"
-                    f"(tags/type/provenance/confidence were not carried over — re-apply if needed.)")
+                    f"(tags/type/provenance/confidence were not carried over — re-apply if needed.)"
+                    f"{note}")
     except Exception as e:
         return f"❌ Restore failed: {e}"
 
@@ -2855,10 +3118,11 @@ def pin_memory(memory_id: str) -> str:
             meta["pinned"].append(memory_id)
             _save_meta(meta)
             items.append({"id": memory_id, "memory": text})
-            _sync_core_file(items)
+            note = _sync_core_file(items)
         return (f"📌 Pinned to core ({used + len(text)}/{CORE_BUDGET} chars used): {text}\n"
                 f"Core file: {CORE_FILE} — reference it from an always-on rules file "
-                f"(AGENTS.md / CLAUDE.md / .cursorrules) so it loads every session.")
+                f"(AGENTS.md / CLAUDE.md / .cursorrules) so it loads every session."
+                + (f"\n{note}" if note else ""))
     except Exception as e:
         return f"❌ Pin failed: {e}"
 
@@ -2873,8 +3137,9 @@ def unpin_memory(memory_id: str) -> str:
                 return f"❌ Memory '{memory_id}' is not pinned."
             meta["pinned"] = [i for i in meta["pinned"] if i != memory_id]
             _save_meta(meta)
-            _sync_core_file(_core_items(meta))
-        return f"✅ Unpinned '{memory_id}' (still stored and searchable)."
+            note = _refresh_core(meta)
+        return (f"✅ Unpinned '{memory_id}' (still stored and searchable)."
+                + (f"\n{note}" if note else ""))
     except Exception as e:
         return f"❌ Unpin failed: {e}"
 
@@ -2889,6 +3154,7 @@ def _tool_result(text: str, data: dict) -> ToolResult:
 
 
 @mcp.tool(output_schema=schemas.RECALL_SCHEMA)
+@_tells_degraded
 def recall_context(query: str, project: str = "", token_budget: int = 0, user_id: str = "",
                    tags: str = "", mem_type: str = "", layer: str = "", as_of: str = "",
                    include_superseded: bool = False, max_items: int = 0,
@@ -2922,14 +3188,19 @@ def recall_context(query: str, project: str = "", token_budget: int = 0, user_id
     return _tool_result(text, data)
 
 
+_GET_MAX = 50
+
+
 @mcp.tool(output_schema=schemas.GET_MEMORIES_SCHEMA)
+@_tells_degraded
 def get_memories(ids: str, user_id: str = "", max_chars: int = 0) -> ToolResult:
     """Full text + metadata of memories by id (comma/space-separated), e.g. the
     items recall_context truncated or omitted. Only the given user's memories are
     returned; unknown ids (or another user's) are listed under `missing`.
     `max_chars` > 0 caps each text."""
     uid = user_id or DEFAULT_USER
-    want = [t for t in re.split(r"[,\s]+", str(ids or "").strip()) if t][:50]
+    want = list(dict.fromkeys(t for t in re.split(r"[,\s]+", str(ids or "").strip()) if t))
+    want, omitted = want[:_GET_MAX], want[_GET_MAX:]
     items, missing = [], []
     with _store_lock:
         meta = _meta_view()
@@ -2952,16 +3223,17 @@ def get_memories(ids: str, user_id: str = "", max_chars: int = 0) -> ToolResult:
     lines = [f"📄 {len(items)} memor{'y' if len(items) == 1 else 'ies'}"
              + (f" · missing: {', '.join(missing)}" if missing else "")]
     lines += [_render_item(it) for it in items]
-    return _tool_result("\n".join(lines), {"items": items, "missing": missing})
+    data = {"items": items, "missing": missing}
+    if omitted:
+        lines.append(f"… {len(omitted)} more id(s) NOT fetched (at most {_GET_MAX} per call), ask "
+                     f"for them in another call: {', '.join(omitted)}")
+        data["omitted"] = omitted
+    return _tool_result("\n".join(lines), data)
 
 
 def _memory_owner(mid: str):
-    try:
-        rec = m.vector_store.get(mid)
-        payload = getattr(rec, "payload", None) or {}
-        return payload.get("user_id"), payload.get("data")
-    except Exception:
-        return None, None
+    payload = _payload(mid) or {}
+    return payload.get("user_id"), payload.get("data")
 
 
 @mcp.tool(output_schema=schemas.FEEDBACK_SCHEMA)
@@ -2984,11 +3256,13 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
             msg = "withdraw needs feedback_id (returned when the feedback was recorded)"
             return _tool_result(f"❌ {msg}", {"ok": False, "action": "error", "message": msg})
         with _store_lock:
-            res = aux.withdraw_feedback(uid, int(feedback_id))
+            res, closed = aux.withdraw(uid, int(feedback_id))
         ok = res in ("withdrawn", "already")
         msg = {"withdrawn": f"feedback {feedback_id} withdrawn (no longer affects ranking)",
                "already": f"feedback {feedback_id} was already withdrawn",
                "not_found": f"no feedback {feedback_id} for this user"}[res]
+        if closed:
+            msg += f"; closed the pending proposal it had created: {', '.join(closed)}"
         return _tool_result(("↩️ " if ok else "❌ ") + msg,
                             {"ok": ok, "action": res, "feedback_id": int(feedback_id),
                              "message": msg})
@@ -3015,15 +3289,19 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
                                sorted(concept_keys(query, _gidx)) if query.strip() else [],
                                proj, note.strip(), _thash(text))
         pid = None
-        if sig in ("wrong", "outdated") and res["created"]:
-            pid = _proposal_id("retire_flagged", [(memory_id, _thash(text))])
-            aux.upsert_proposal(
+        # (also when the feedback was recorded before but its proposal never was)
+        flag_pid = _proposal_id("retire_flagged", [(memory_id, _thash(text))])
+        if sig in ("wrong", "outdated") and (res["created"] or not aux.get_proposal(flag_pid)):
+            pid = flag_pid
+            st = aux.upsert_proposal(
                 pid, uid, "retire_flagged", [memory_id], _thash(text),
                 {"reason": f"explicit '{sig}' feedback", "feedback_id": res["id"],
                  "note": note.strip()[:200]},
                 {"op": "set_status", "ids": [memory_id], "status": "retired"},
                 f"retire {memory_id[:8]} (flagged {sig}); or fix its text with update_memory, "
-                f"which also lifts the flag")
+                f"which also lifts the flag")["status"]
+            if st != "pending":                     # decided before: it is not asked again
+                pid = None
         if sig == "correction":
             # even when the feedback record already exists (its identity has no correction
             # text): a revised correction is a new proposal, and only the latest one sent
@@ -3043,7 +3321,7 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
                 aux.set_proposal(pid, status="pending")
                 st = "pending"
             if st == "pending":
-                for q in aux.list_proposals(uid, ("pending",), limit=1000):
+                for q in aux.list_proposals(uid, ("pending",), limit=-1):
                     if q["kind"] == "correction" and q["member_ids"] == [memory_id] \
                             and q["id"] != pid:
                         aux.set_proposal(q["id"], status="stale")
@@ -3127,7 +3405,8 @@ def project_aliases(project: str = "", aliases: str = "", shared_tags: str = "",
     `shared_tags` sets domain tags a project scope may include ('default' resets)."""
     try:
         with _store_lock:
-            data = _projects.data()
+            edit = bool(shared_tags or (project and (aliases or remove)))
+            data = _projects.editable() if edit else _projects.data()
             data.setdefault("projects", {})
             changed = []
             if project and remove:
@@ -3135,7 +3414,7 @@ def project_aliases(project: str = "", aliases: str = "", shared_tags: str = "",
                     changed.append(f"removed {project}")
             elif project and aliases:
                 als = sorted({a for a in normalize_tags(aliases)} - {project.strip().lower()})
-                data["projects"][project.strip().lower()] = {"aliases": als}
+                data["projects"].setdefault(project.strip().lower(), {})["aliases"] = als
                 changed.append(f"{project} aliases = {', '.join(als)}")
             if shared_tags:
                 if shared_tags.strip().lower() == "default":
@@ -3155,6 +3434,8 @@ def project_aliases(project: str = "", aliases: str = "", shared_tags: str = "",
         for p, spec in sorted(projs.items()):
             lines.append(f"  • {p}: aliases {', '.join(spec['aliases']) or '—'}")
         lines.append("  shared tags: " + (", ".join(shared) or "—"))
+        if _projects.error:
+            lines.insert(0, f"⚠️ {_projects.error}")
         msg = lines[0]
         return _tool_result("\n".join(lines), {"projects": projs, "shared_tags": shared,
                                                "file": PROJECTS_PATH, "message": msg})
@@ -3257,6 +3538,9 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
     with _store_lock:
         if analyze:
             meta = _meta_view()
+            if _meta_state["error"] is not None:
+                msg = f"no analysis: {_meta_state['error']} (analyze=False still lists)"
+                return _tool_result(f"❌ {msg}", {"proposals": [], "message": msg})
             c = _corpus(uid)
             dup_pairs, band = _similar_pairs(c, _CONFLICT_LOW, _DUP_THRESHOLD, _DUP_MAX_DOCS)
             # a merge proposal needs near-identical WORDING too: with e5, cosine alone
@@ -3296,7 +3580,7 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
                                         p["evidence"], p["action"], p["summary"])
                 created += int(r["new"])
             # a pending proposal whose members changed no longer matches the store
-            for p in aux.list_proposals(uid, ("pending",), limit=1000):
+            for p in aux.list_proposals(uid, ("pending",), limit=-1):
                 if p["kind"] in ("correction", "retire_flagged") or p["id"] in live:
                     continue
                 if want and p["kind"] not in want:
@@ -3306,18 +3590,21 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
                 aux.set_proposal(p["id"], status="stale", decision_note=reason)
                 stale += 1
         pending = aux.list_proposals(uid, ("pending",), limit=max(1, int(limit or 20)))
+        total = aux.count_proposals(uid)
     props = [{"id": p["id"], "kind": p["kind"], "status": p["status"], "summary": p["summary"],
               "member_ids": p["member_ids"], "evidence": p["evidence"], "action": p["action"],
               "created_at": p["created_at"]} for p in pending]
-    lines = [f"🧹 {len(props)} pending proposal(s)" + (f" ({created} new" if analyze else "")
-             + (f", {stale} went stale)" if analyze else "")]
+    lines = [f"🧹 {total} pending proposal(s)" + (f" ({created} new" if analyze else "")
+             + (f", {stale} went stale)" if analyze else "")
+             + (f"; the oldest {len(props)} are listed, raise limit= for the rest"
+                if total > len(props) else "")]
     for p in props:
         lines.append(f"  • {p['id']} [{p['kind']}] {p['summary']}")
     if props:
         lines.append("→ review_consolidation(proposal_id, 'approve' | 'reject'); "
                      "approved changes are logged and can be reverted.")
     return _tool_result("\n".join(lines), {"proposals": props, "created": created,
-                                           "pending": len(props), "stale": stale,
+                                           "pending": total, "stale": stale,
                                            "message": lines[0]})
 
 
@@ -3349,26 +3636,39 @@ def _snapshot(meta: dict, ids: list) -> dict:
     return snap
 
 
-def _apply_proposal(p: dict, meta: dict, merged_text: str) -> tuple:
-    """Apply an approved proposal through the normal non-destructive primitives.
-    Returns (changes, before, after); the caller persists meta."""
+def _applied_already(log: list, meta: dict) -> bool:
+    """An earlier approval was cut off after it saved its result but before the proposal
+    was marked: the logged "after" state is exactly what is there now."""
+    if not log or log[-1]["op"] != "apply":
+        return False
+    after = log[-1]["after"]
+    if "projects" in after:
+        return _projects.data() == after["projects"]
+    return _snapshot(meta, list(after)) == after
+
+
+def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
+    """Apply an approved proposal through the normal non-destructive primitives and save
+    it. log(before, after) records the change just before the save, so an applied change
+    always has its log. Returns (changes, note for the answer)."""
     act = p["action"]
     op = act.get("op")
     changes, ids = [], list(p["member_ids"])
     if op == "add_aliases":
-        before = {"projects": _projects.data()}
+        before = {"projects": _projects.editable()}
         data = _projects.data()
         data.setdefault("projects", {})
         spec = data["projects"].setdefault(act["project"], {"aliases": []})
         spec["aliases"] = sorted(set(spec.get("aliases") or []) | set(act["aliases"]))
+        data = clean_projects(data)             # as it will read back
+        log(before, {"projects": data})
         _projects.save(data)
-        _store_changed()
         changes.append(f"aliases of {act['project']} += {', '.join(act['aliases'])}")
-        return changes, before, {"projects": _projects.data()}
+        return changes, ""
     if op == "add_correction":
         ids = [act["replace"]]
     before = _snapshot(meta, ids)
-    now = _now_iso()
+    now, new_id = _now_iso(), None
     if op == "supersede":
         keep = act["keep"]
         pinned = set(meta.get("pinned") or [])
@@ -3395,34 +3695,48 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str) -> tuple:
             payload = getattr(m.vector_store.get(old), "payload", None) or {}
         except Exception:
             raise ValueError("could not read the original memory. Retry approval.") from None
-        owner = payload.get("user_id")
-        added = _results(m.add(act["text"], user_id=owner or DEFAULT_USER, infer=False))
-        new_id = added[0]["id"]
-        _store_changed()
         # Use the original's metadata at approval, including any tags or type cleared since.
-        if meta["tags"].get(old):
-            meta["tags"][new_id] = list(meta["tags"][old])
-        if meta["types"].get(old):
-            meta["types"][new_id] = meta["types"][old]
-        if old in meta["layers"]:
-            meta["layers"][new_id] = meta["layers"][old]
-        if meta["validity"].get(old):
-            meta["validity"][new_id] = dict(meta["validity"][old])
-        elif meta["layers"].get(old) == "working" and payload.get("created_at"):
+        labels = {key: meta[key][old] for key in ("tags", "types", "layers", "validity")
+                  if meta[key].get(old)}
+        if "validity" not in labels and labels.get("layers") == "working" \
+                and payload.get("created_at"):
             # Keep the original TTL start instead of restarting the clock at correction.
-            meta["validity"][new_id] = {"from": payload["created_at"]}
-        meta["provenance"][new_id] = {"origin": "explicit", "source": f"correction {p['id']}"}
-        record_supersede(meta, new_id, [old], "explicit correction feedback")
+            labels["validity"] = {"from": payload["created_at"]}
+        labels["provenance"] = {"origin": "explicit", "source": f"correction {p['id']}"}
+        labels["supersedes"] = {"ids": [old], "reason": "explicit correction feedback"}
+        labels = json.loads(json.dumps(labels))         # no lists shared between the two
+        uid = payload.get("user_id") or DEFAULT_USER
+        new_id = _journaled({"op": "add", "user": uid, "since": _utc_now(),
+                             "items": [{"text": act["text"], "labels": labels}]},
+                            lambda: _put_memory(uid, act["text"]))
+        _store_changed()
+        apply_labels(meta, new_id, labels)
         changes.append(f"added {new_id} (corrected fact), superseding {old}")
         ids = [old, new_id]
     else:
         raise ValueError(f"unknown proposal action '{op}'")
-    return changes, before, _snapshot(meta, ids)
+    try:
+        log(before, _snapshot(meta, ids))
+        _save_meta(meta)
+    except Exception as e:
+        if new_id:                       # never leave a second, unlabelled version behind
+            _drop_memory(new_id)
+            clear_journal(META_PATH)
+        done = (" The merged text was already written (prior text in memory_history)."
+                if op == "supersede" and merged_text.strip() else "")
+        raise ValueError(f"not applied: {e}.{done}") from e
+    keep = act.get("keep")
+    return changes, (_refresh_core(meta) if keep in meta["pinned"] and merged_text.strip() else "")
 
 
 def _restore_snapshot(meta: dict, snap: dict) -> list:
     """Put status/status_ts/layer/supersede relations (and text) back."""
     changes = []
+    for mid, st in snap.items():         # texts first, each one saved: they archive history
+        if st.get("text") is not None and _memory_text(mid) not in (None, st["text"]):
+            _apply_update(meta, mid, st["text"])
+            _save_meta(meta)
+            changes.append(f"restored text of {mid}")
     for mid, st in snap.items():
         for key, field in (("status", "status"), ("status_ts", "status_ts"), ("layers", "layer")):
             if st.get(field) is None:
@@ -3434,9 +3748,6 @@ def _restore_snapshot(meta: dict, snap: dict) -> list:
             meta["supersedes"].pop(n, None)
         for n, e in (st.get("supersedes") or {}).items():
             meta["supersedes"][n] = e
-        if st.get("text") is not None and _memory_text(mid) not in (None, st["text"]):
-            _apply_update(meta, mid, st["text"])
-            changes.append(f"restored text of {mid}")
         changes.append(f"restored {mid}")
     return changes
 
@@ -3480,6 +3791,11 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                 return res(False, p["status"], f"proposal is {p['status']}; only pending ones "
                                                "can be approved")
             meta = _load_meta()
+            if _applied_already(aux.oplog(proposal_id), meta):
+                aux.set_proposal(proposal_id, status="applied", decided_at=_now_iso(),
+                                 applied_at=_now_iso(), decision_note=note)
+                return res(True, "applied", "already applied (an earlier approval was cut off "
+                                            "before it was marked)")
             current, created = {}, {}
             for mid in p["member_ids"]:
                 current[mid], created[mid] = _memory_text_and_created(mid)
@@ -3552,15 +3868,17 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                                                "correction for the memory that replaced it "
                                                "(get_memories shows it); nothing was changed")
             try:
-                changes, before, after = _apply_proposal(p, meta, merged_text)
-            except ValueError as e:
+                changes, warn = _apply_proposal(
+                    p, meta, merged_text,
+                    lambda before, after: aux.add_oplog(proposal_id, "apply", before, after))
+            except (ValueError, StateUnreadable, StateWriteError) as e:
                 return res(False, "pending", str(e))
-            _save_meta(meta)
-            _store_changed()
-            aux.add_oplog(proposal_id, "apply", before, after)
+            finally:
+                _store_changed()
             aux.set_proposal(proposal_id, status="applied", decided_at=_now_iso(),
                              applied_at=_now_iso(), decision_note=note)
-            return res(True, "applied", "applied: " + "; ".join(changes), changes)
+            return res(True, "applied", "applied: " + "; ".join(changes)
+                       + (f"\n{warn}" if warn else ""), changes)
         # revert
         if p["status"] != "applied":
             return res(False, p["status"], f"proposal is {p['status']}; only applied ones "
@@ -3576,12 +3894,14 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                                              "applied (projects, aliases or shared tags); "
                                              "restoring it would drop those changes, so edit "
                                              "the aliases by hand (project_aliases)")
+            _projects.editable()                  # refuses while the file cannot be read
             _projects.save(entry["before"]["projects"])
             changes = ["restored projects.json"]
         else:
             now_state = _snapshot(meta, list(entry["after"]))
-            drift = [mid for mid in entry["after"]
-                     if now_state[mid] != entry["after"][mid]]
+            # (a revert that was cut off may have put the text back already)
+            drift = [mid for mid, was in entry["after"].items() if now_state[mid] not in (
+                was, {**was, "text": (entry["before"].get(mid) or was)["text"]})]
             if drift:
                 return res(False, "applied", "these memories changed after the proposal was "
                                              f"applied: {drift}; revert them by hand "
@@ -3593,6 +3913,9 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                 meta["status_ts"][mid] = _now_iso()
                 changes.append(f"retired {mid} (added by the proposal)")
             _save_meta(meta)
+            if set(entry["after"]) & set(meta["pinned"]):
+                warn = _refresh_core(meta)
+                changes += [warn] if warn else []
         _store_changed()
         aux.add_oplog(proposal_id, "revert", entry["after"], entry["before"])
         aux.set_proposal(proposal_id, status="reverted", reverted_at=_now_iso())
@@ -3663,6 +3986,7 @@ def remove_relation(relation_id: int, user_id: str = "") -> ToolResult:
 
 
 @mcp.tool(output_schema=schemas.EXPLORE_SCHEMA)
+@_tells_degraded
 def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: str = "",
                       as_of: str = "", limit: int = 20) -> ToolResult:
     """Walk the relation graph from an entity (name, identifier, project or alias)
@@ -3725,8 +4049,11 @@ def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: s
             frontier = nxt
             if len(edges) >= limit * 4:
                 break
-        edges = edges[:max(1, int(limit or 20)) * 3]
-        uniq = list(dict.fromkeys(mem_ids))[:max(1, int(limit or 20))]
+        cap = max(1, int(limit or 20))
+        uniq = list(dict.fromkeys(mem_ids))
+        more_edges, more_mems = max(0, len(edges) - cap * 3), max(0, len(uniq) - cap)
+        partial = hop < depth and bool(frontier)      # stopped before the asked depth
+        edges, uniq = edges[:cap * 3], uniq[:cap]
         mems = []
         for mid in uniq:
             i = c.pos[mid]
@@ -3738,13 +4065,18 @@ def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: s
         e["to"] = c.ent_names.get(e["to"], e["to"])
     lines = [f"🕸️ {entity} → {len(edges)} edge(s), {len(mems)} evidence memor"
              f"{'y' if len(mems) == 1 else 'ies'} (depth {depth})"]
-    for e in edges[:30]:
+    for e in edges:
         lines.append(f"  {'  ' * (e['hop'] - 1)}{e['from']} -{e['relation']}-> {e['to']}  "
                      f"[{', '.join(x[:8] for x in e['evidence'])}]")
-    return _tool_result("\n".join(lines), {"entity": entity,
-                                           "resolved": [c.ent_names.get(start_key, start_key)],
-                                           "edges": edges, "memories": mems,
-                                           "message": lines[0]})
+    data = {"entity": entity, "resolved": [c.ent_names.get(start_key, start_key)],
+            "edges": edges, "memories": mems, "message": lines[0]}
+    if more_edges or more_mems or partial:
+        data["omitted"] = {"edges": more_edges, "memories": more_mems, "deeper_hops": partial}
+        lines.append(f"… not shown (limit={cap}): {more_edges} edge(s), {more_mems} evidence "
+                     "memor" + ("y" if more_mems == 1 else "ies")
+                     + (f"; stopped at hop {hop}, deeper ones were not walked" if partial else "")
+                     + "; raise limit= to see them")
+    return _tool_result("\n".join(lines), data)
 
 
 # MEM0_TOOLSET=lean hides the management tools from the tool list (they cost
@@ -3763,6 +4095,7 @@ if os.environ.get("MEM0_TOOLSET", "full").strip().lower() == "lean":
 # proxy mirrors prompts/resources, so every connected client gets them too.
 
 @mcp.prompt()
+@_tells_degraded
 def load_context(query: str = "") -> str:
     """Pull relevant long-term memories into the conversation as context. Invoke at
     the START of a task -- optionally with a topic/query -- so the agent recalls what
@@ -3771,7 +4104,7 @@ def load_context(query: str = "") -> str:
     uid = DEFAULT_USER
     if query.strip() and _PIPELINE != "legacy":
         with _store_lock:
-            core = _core_items(_load_meta())
+            core = _core_items(_meta_for_reading())
         data = _recall_context_impl(query, token_budget=LOAD_CONTEXT_BUDGET, user_id=uid)
         core_ids = {it["id"] for it in core}
         lines = []
@@ -3786,7 +4119,7 @@ def load_context(query: str = "") -> str:
                       "with add_memory; fetch truncated ones with get_memories."]
         return "\n".join(lines)
     with _store_lock:
-        core = _core_items(_load_meta())
+        core = _core_items(_meta_for_reading())
         if query.strip():
             results = _semantic_search(query, uid, SEARCH_TOPK)
             _record_access([r.get("id") for r in results])
@@ -3815,6 +4148,7 @@ def load_context(query: str = "") -> str:
 
 
 @mcp.prompt()
+@_tells_degraded
 def curate_memories() -> str:
     """Run a maintenance pass over long-term memory, driven by YOU (the agent).
     Invoke periodically -- or whenever memory feels noisy -- to merge duplicates,
@@ -3823,14 +4157,17 @@ def curate_memories() -> str:
     uid = DEFAULT_USER
     with _store_lock:
         results = _get_all(uid)
-        meta = _load_meta()
+        meta = _meta_for_reading()
         existing = {r.get("id") for r in results}
         stale_stats = [mid for mid in list(meta["access"])
                        if mid not in existing and _memory_text(mid) is None]
         if stale_stats:
             for mid in stale_stats:
                 meta["access"].pop(mid, None)
-            _save_meta(meta)
+            try:
+                _save_meta(meta)
+            except (StateUnreadable, StateWriteError) as e:
+                logger.warning("stale usage stats not removed: %s", e)
         core_ids = {it["id"] for it in _core_items(meta)}
         clusters = _duplicate_clusters(uid, _DUP_THRESHOLD, _DUP_MAX_DOCS)
         conflicts = _conflict_candidates(uid, _CONFLICT_LOW, _DUP_THRESHOLD, _DUP_MAX_DOCS)
@@ -3898,9 +4235,6 @@ def curate_memories() -> str:
         "'used' count is a hint); unpin_memory core entries that no longer earn their "
         "always-on slot. Stay within the budget.",
         "8. Low usage alone is NOT a reason to delete: keep facts that are still true and durable.",
-        "9. For a reviewable, revertible pass, call propose_consolidation and approve/reject "
-        "its proposals with review_consolidation (supersede-based, nothing deleted).",
-        "Finish with a short summary of what changed.",
     ]
     return "\n".join(lines)
 
@@ -3944,6 +4278,7 @@ def _answer_context(question: str, uid: str = "") -> str:
 
 
 @mcp.prompt()
+@_tells_degraded
 def answer(question: str) -> str:
     """Answer a question grounded ONLY in stored long-term memory. The server
     retrieves the most relevant memories and frames them; YOU (the calling LLM)
@@ -3954,6 +4289,7 @@ def answer(question: str) -> str:
 
 
 @mcp.resource("memory://all")
+@_tells_degraded
 def memory_all() -> str:
     """All stored memories for the default user, as readable text (with IDs)."""
     uid = DEFAULT_USER
@@ -3965,16 +4301,18 @@ def memory_all() -> str:
 
 
 @mcp.resource("memory://core")
+@_tells_degraded
 def memory_core() -> str:
     """Core (always-on) memories: the pinned set, also mirrored to the core file."""
     with _store_lock:
-        items = _core_items(_load_meta())
+        items = _core_items(_meta_for_reading())
     if not items:
         return "Core memory is empty. Pin identity-level durable facts with pin_memory(id)."
     return "\n".join(f"[id: {it['id']}] {it['memory']}" for it in items)
 
 
 @mcp.resource("memory://search/{query}")
+@_tells_degraded
 def memory_search(query: str) -> str:
     """Hybrid-ranked memories relevant to {query}; read memory://search/<your terms>."""
     uid = DEFAULT_USER
@@ -4014,6 +4352,8 @@ if __name__ == "__main__":
             logger.debug("corpus warm-up skipped: %s", e)
     if _PIPELINE != "legacy":
         threading.Thread(target=_warm_corpus, name="corpus-warmup", daemon=True).start()
+    transport = os.environ.get("MEM0_MCP_TRANSPORT", "stdio")
+
     def _on_term(signum, frame):
         # uvicorn captures SIGTERM, drains requests, then RE-RAISES it after its own
         # shutdown -- which would kill the process before any lifespan/atexit code.
@@ -4025,7 +4365,6 @@ if __name__ == "__main__":
             _save_index_cache(c)
         raise SystemExit(0)
     signal.signal(signal.SIGTERM, _on_term)
-    transport = os.environ.get("MEM0_MCP_TRANSPORT", "stdio")
     if transport == "http":
         _idle_enabled = True   # enable idle auto-shutdown for the shared backend
         mcp.run(

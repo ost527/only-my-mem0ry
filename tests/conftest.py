@@ -12,6 +12,11 @@ import tempfile
 
 import pytest
 
+# Read once, when the libraries are imported -- which a test module may do (importorskip)
+# before the fixture below runs.
+os.environ["MEM0_TELEMETRY"] = "False"
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
 
 @pytest.fixture(scope="session")
 def srv():
@@ -22,8 +27,6 @@ def srv():
     os.environ["MEM0_CHROMA_PATH"] = os.path.join(tmp, "chroma")
     os.environ["MEM0_IDLE_TIMEOUT"] = "0"
     os.environ["MEM0_DIR"] = os.path.join(tmp, "mem0home")
-    os.environ["MEM0_TELEMETRY"] = "False"
-    os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.makedirs(os.environ["MEM0_DIR"], exist_ok=True)
     import mem0_mcp_server as s
     try:

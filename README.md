@@ -838,7 +838,9 @@ always want in context.
 `~/.only-my-mem0ry/CORE_MEMORY.md` (pinned-core mirror),
 `~/.only-my-mem0ry/memory_meta.json` (pins, metadata, usage stats),
 `memory_aux.sqlite3` (feedback/proposals/relations), `projects.json` (aliases), and
-`mem0_history.db`. Uninstalling keeps them.
+`mem0_history.db`. Uninstalling keeps them. Files the server creates are readable by your
+account only. Modes of existing files and folders are left alone; to tighten an older
+install once: `chmod -R go-rwx ~/.only-my-mem0ry`.
 
 **Can I run several clients at once?** Yes — they all share the one backend
 (single Chroma writer).
@@ -862,6 +864,12 @@ always want in context.
   (`launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server`) before starting another.
   (During a normal restart the new backend briefly retries while the old one
   exits, so this only persists if a backend is genuinely still running.)
+- **An answer says a file "cannot be read … nothing was changed"** → `memory_meta.json` or
+  `projects.json` is damaged or not readable. The server never overwrites such a file:
+  searching keeps working (with the last good copy, or with a warning line when there is
+  none) and changes are refused. Fix the file or its permissions, or put a backup back; no
+  restart is needed. A `memory_meta.json.journal` next to it is a change that was cut off;
+  the server completes it, so leave it there.
 - **First write is slow / needs internet** → the embedder downloads once. After
   it is cached, embedding runs locally; when the cache is complete the server uses
   Hugging Face offline mode by default, and FastMCP update checks are off. If the

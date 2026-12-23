@@ -21,11 +21,13 @@ import os
 import json
 import argparse
 
-from mem0_store import expand as _expand, load_meta as _load_sidecar
+from mem0_store import expand as _expand, open_private
 # Reuse the viewer's Chroma reader + payload builder (single source of truth for
 # how a memory + its sidecar metadata become one record). chromadb is imported
 # lazily inside load_memories, so importing this module stays cheap (and testable).
-from build_memory_viewer import load_memories, build_payload
+from build_memory_viewer import (
+    load_memories, build_payload, read_sidecar, note_other_users,
+)
 
 
 def render_markdown(payload: dict) -> str:
@@ -43,6 +45,13 @@ def render_markdown(payload: dict) -> str:
         bits = []
         if r.get("pinned"):
             bits.append("📌 core")
+        if r.get("status"):
+            by = ", ".join(r.get("superseded_by") or [])
+            bits.append(f"⚠️ {r['status'].upper()}" + (f" by {by}" if by else ""))
+        if r.get("valid_from") or r.get("valid_to"):
+            bits.append(f"(valid {r.get('valid_from') or '…'} → {r.get('valid_to') or '…'})")
+        if r.get("layer"):
+            bits.append(f"(layer: {r['layer']})")
         if r.get("type"):
             bits.append(f"[{r['type']}]")
         origin, src = r.get("origin", ""), r.get("source", "")
@@ -92,17 +101,18 @@ def main():
     out_path = _expand(args.out) if args.out else os.path.join(
         state_dir, "MEMORY.md" if args.format == "md" else "memory-export.json")
 
-    memories = load_memories(chroma_path, args.collection, args.user)
-    meta = _load_sidecar(meta_path)
+    meta, stats = read_sidecar(meta_path), {}
+    memories = load_memories(chroma_path, args.collection, args.user, stats)
     payload = build_payload(
         memories, set(meta.get("pinned") or []), meta.get("access") or {},
         meta.get("tags") or {}, meta.get("types") or {}, meta.get("provenance") or {},
-        meta.get("confidence") or {}, args.user)
+        meta.get("confidence") or {}, args.user, meta)
     text = render_json(payload) if args.format == "json" else render_markdown(payload)
-    with open(out_path, "w", encoding="utf-8") as f:
+    with open_private(out_path) as f:
         f.write(text)
     print("✅ Exported %d memories (%d pinned) -> %s"
           % (payload["total"], payload["pinnedCount"], out_path))
+    note_other_users(stats, args.user)
 
 
 if __name__ == "__main__":

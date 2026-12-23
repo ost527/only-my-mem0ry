@@ -24,6 +24,8 @@ import sqlite3
 import threading
 import contextlib
 
+from mem0_store import make_private_dir
+
 SCHEMA_VERSION = 1
 
 _SCHEMA = """
@@ -76,9 +78,10 @@ DUPLICATE_VALIDITY_MISMATCH = "duplicate memories have different validity window
 APART_IN_TIME = ("these memories do not hold together (one starts later, or the one that would "
                  "stay ends first, has expired or is no longer active)")
 WITHDRAWN = "the analysis no longer proposes this"
+FEEDBACK_WITHDRAWN = "the feedback behind this proposal was withdrawn"
 # Notes on a stale proposal that nobody decided and whose reason can pass (validity is not
 # part of the id): it is asked again when the analysis finds it again.
-REOPENABLE = (DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN)
+REOPENABLE = (DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN, FEEDBACK_WITHDRAWN)
 
 
 class AuxUnavailable(RuntimeError):
@@ -93,8 +96,11 @@ class AuxStore:
     def __init__(self, path: str):
         self.path = path
         self._lock = threading.RLock()
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        existed = os.path.exists(path) and os.path.getsize(path) > 0
+        make_private_dir(os.path.dirname(path) or ".")
+        # created here with mode 0600; SQLite gives -wal and -shm the mode of the DB file
+        with contextlib.suppress(FileExistsError):
+            os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
+        existed = os.path.getsize(path) > 0
         try:
             self.db = sqlite3.connect(path, timeout=10, isolation_level=None,
                                       check_same_thread=False)
@@ -172,16 +178,47 @@ class AuxStore:
 
     def withdraw_feedback(self, user_id, feedback_id, reason="withdrawn by client") -> str:
         """'withdrawn' | 'already' | 'not_found' (also for another user's record)."""
+        return self.withdraw(user_id, feedback_id, reason)[0]
+
+    def withdraw(self, user_id, feedback_id, reason="withdrawn by client") -> tuple:
+        """Withdraw one feedback and, in the same transaction, close the PENDING proposals
+        that exist only because of it. Returns (result, [closed proposal ids]). A retire
+        proposal is shared by every wrong/outdated feedback on the same text: it stays
+        while another one is active. Decided proposals are never touched."""
         with self.tx() as db:
-            row = db.execute("SELECT withdrawn_at FROM feedback WHERE id=? AND user_id=?",
+            row = db.execute("SELECT * FROM feedback WHERE id=? AND user_id=?",
                              (feedback_id, user_id)).fetchone()
             if not row:
-                return "not_found"
-            if row["withdrawn_at"]:
-                return "already"
-            db.execute("UPDATE feedback SET withdrawn_at=?, withdrawn_reason=? WHERE id=?",
-                       (_now(), reason, feedback_id))
-            return "withdrawn"
+                return "not_found", []
+            result = "already" if row["withdrawn_at"] else "withdrawn"
+            if result == "withdrawn":
+                db.execute("UPDATE feedback SET withdrawn_at=?, withdrawn_reason=? WHERE id=?",
+                           (_now(), reason, feedback_id))
+            closed = []
+            if row["signal"] not in ("wrong", "outdated", "correction"):
+                return result, closed
+            other = None
+            if row["signal"] != "correction":
+                other = db.execute(
+                    "SELECT id, signal, note FROM feedback WHERE user_id=? AND memory_id=? AND "
+                    "text_hash=? AND signal IN ('wrong','outdated') AND withdrawn_at IS NULL "
+                    "ORDER BY id DESC", (user_id, row["memory_id"], row["text_hash"])).fetchone()
+            kind = "correction" if row["signal"] == "correction" else "retire_flagged"
+            for p in db.execute("SELECT id, evidence FROM proposals WHERE user_id=? AND kind=? AND "
+                                "status='pending'", (user_id, kind)).fetchall():
+                evidence = json.loads(p["evidence"])
+                if evidence.get("feedback_id") != feedback_id:
+                    continue
+                if other:
+                    evidence.update(reason=f"explicit '{other['signal']}' feedback",
+                                    feedback_id=other["id"], note=other["note"][:200])
+                    db.execute("UPDATE proposals SET evidence=?, updated_at=? WHERE id=?",
+                               (json.dumps(evidence, ensure_ascii=False), _now(), p["id"]))
+                    continue
+                db.execute("UPDATE proposals SET status='stale', decision_note=?, updated_at=? "
+                           "WHERE id=?", (FEEDBACK_WITHDRAWN, _now(), p["id"]))
+                closed.append(p["id"])
+            return result, closed
 
     def active_feedback(self, user_id, memory_ids) -> list:
         ids = list(memory_ids)
@@ -249,7 +286,12 @@ class AuxStore:
         rows = self._q("SELECT * FROM proposals WHERE id=?", (pid,))
         return self._decode(rows[0]) if rows else None
 
+    def count_proposals(self, user_id, status="pending") -> int:
+        return self._q("SELECT COUNT(*) AS n FROM proposals WHERE user_id=? AND status=?",
+                       (user_id, status))[0]["n"]
+
     def list_proposals(self, user_id, statuses=("pending",), limit=50) -> list:
+        """Oldest first; limit=-1 lists all of them."""
         sql = "SELECT * FROM proposals WHERE user_id=?"
         args = [user_id]
         if statuses:

@@ -53,16 +53,6 @@ class TestMeta:
     def test_missing_file_returns_defaults(self, tmp_path):
         assert load_meta(str(tmp_path / "nope.json")) == DEFAULTS
 
-    def test_corrupt_file_returns_defaults(self, tmp_path):
-        p = tmp_path / "bad.json"
-        p.write_text("{not valid json", encoding="utf-8")
-        assert load_meta(str(p)) == DEFAULTS
-
-    def test_non_dict_json_returns_defaults(self, tmp_path):
-        p = tmp_path / "list.json"
-        p.write_text("[1, 2, 3]", encoding="utf-8")
-        assert load_meta(str(p)) == DEFAULTS
-
     def test_roundtrip_preserves_unicode_and_keys(self, tmp_path):
         p = str(tmp_path / "m.json")
         meta = {

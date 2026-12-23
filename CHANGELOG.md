@@ -120,6 +120,39 @@ same-machine measurements, not a guarantee.
   `MEM0_DIR` isolated too.
 
 ### Fixed
+- **A metadata file that cannot be read is no longer taken for an empty one.**
+  With a damaged, empty or unreadable `memory_meta.json` or `projects.json`, the
+  next write (even a usage-stat flush) replaced it and dropped every tag, pin,
+  status, history entry or alias. Now only a missing file is a new store; an
+  unreadable one is never written, by the server or the offline tools. Reads go
+  on with the last good copy, or say that metadata is missing; changes are
+  refused with the file, the reason and what to do; a repaired file is picked up
+  without a restart and waiting usage stats are added to it.
+- A failed save of tags, status, pins, history, layers or supersede relations is
+  reported as a failure instead of success.
+- **The prior text is on disk before a memory is changed or deleted**
+  (`memory_meta.json.journal`). A process killed in between lost the only copy of
+  the old text, or the labels of a new memory. The next start or change completes
+  what happened and drops what did not. Also covers restore, consolidation
+  approval and revert, and batches.
+- When mem0's history DB fails after the store changed (for example "database is
+  locked"), `add_memory`, `update_memory` and `delete_memory` check the store and
+  answer with what really happened; they used to report a failure for a change
+  that was made.
+- `add_memories` no longer gives up halfway without saying what it stored: each
+  item reports its id or its error, stored items have their labels, and the
+  answer names the items to send again.
+- An `add_memory` right after a delete or an edit marked the outdated recall
+  index as current, so search kept returning the deleted or old text until the
+  next restart or edit.
+- `get_memories` names the ids past its limit of 50 (`omitted`); consolidation,
+  relation and history answers say when their list is cut.
+- Withdrawing feedback closes the pending proposal that only it had caused.
+- State files, folders, exports and SQLite side files are created readable by
+  the owner only (existing modes are kept).
+- An interrupted `migrate_cosine.py`/`migrate_reembed.py` run is reported with the
+  command that puts the backup back, instead of serving the partial store; the
+  Markdown export and the viewer mark superseded and retired memories.
 - Relation walk is bounded (bridges per entity, rarest entities per bridge,
   frontier size, specific entities only): on entity-rich notes the unbounded
   walk reached ~every memory and cost 0.2-0.8 s per recall at ~2k memories;
