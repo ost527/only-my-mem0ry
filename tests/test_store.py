@@ -1,5 +1,6 @@
 """Unit tests for the shared store/meta helpers (no embedder / Chroma needed)."""
 import os
+import plistlib
 import socket
 
 import pytest
@@ -9,6 +10,7 @@ from mem0_store import (
     render_core_file, core_used, is_backend_up,
     normalize_tags, normalize_type, MEMORY_TYPES,
     normalize_origin, PROVENANCE_ORIGINS, prune_old_backups,
+    installed_server_env, apply_installed_server_env,
     normalize_confidence, CONFIDENCE_LEVELS, parse_date, date_of,
     acquire_single_writer_lock, SingleWriterLockError, WRITER_LOCKFILE,
     recreate_collection_cosine,
@@ -28,6 +30,30 @@ class TestExpand:
     def test_expands_tilde(self):
         out = expand("~/foo")
         assert "~" not in out and os.path.isabs(out)
+
+
+class TestInstalledServerEnv:
+    def test_explicit_process_values_win_over_the_installed_plist(self, tmp_path, monkeypatch):
+        plist = tmp_path / "server.plist"
+        plist.write_bytes(plistlib.dumps({"EnvironmentVariables": {
+            "MEM0_CHROMA_PATH": "/installed/chroma", "MEM0_MCP_PORT": "9001",
+            "PATH": "/not-copied"}}))
+        monkeypatch.setenv("MEM0_CHROMA_PATH", "/explicit/chroma")
+        monkeypatch.delenv("MEM0_MCP_PORT", raising=False)
+        got = installed_server_env(str(plist))
+        assert got == {"MEM0_CHROMA_PATH": "/installed/chroma", "MEM0_MCP_PORT": "9001"}
+        apply_installed_server_env(str(plist))
+        assert os.environ["MEM0_CHROMA_PATH"] == "/explicit/chroma"
+        assert os.environ["MEM0_MCP_PORT"] == "9001"
+
+    def test_missing_install_is_empty(self, tmp_path):
+        assert installed_server_env(str(tmp_path / "missing.plist")) == {}
+
+    def test_supersede_sidecar_defaults_beside_the_selected_store(self, tmp_path):
+        from migrate_supersede import sidecar_path
+        chroma = tmp_path / "custom" / "chroma"
+        assert sidecar_path(str(chroma)) == str(tmp_path / "custom" / "memory_meta.json")
+        assert sidecar_path(str(chroma), str(tmp_path / "given.json")) == str(tmp_path / "given.json")
 
 
 class TestAtomicWrite:
@@ -114,6 +140,12 @@ class TestNormalizeTags:
         assert normalize_tags("") == []
         assert normalize_tags(None) == []
         assert normalize_tags([]) == []
+
+    def test_visually_identical_unicode_has_one_nfc_spelling(self):
+        nfd = "회의록".encode().decode("utf-8")
+        import unicodedata
+        nfd = unicodedata.normalize("NFD", nfd)
+        assert nfd != "회의록" and normalize_tags([nfd, "회의록"]) == ["회의록"]
 
 
 class TestNormalizeType:
@@ -239,6 +271,14 @@ class TestPruneOldBackups:
             "chroma.bak.1000000001", "chroma.bak.1000000002"]
         assert sorted(p.name for p in tmp_path.glob("chroma.bak.*")) == [
             "chroma.bak.1000000003", "chroma.bak.1000000004"]
+
+    def test_never_removes_hand_named_or_protected_backups(self, tmp_path):
+        store = self._mk(tmp_path, "1000000001", "1000000002", "before-upgrade")
+        newest = str(tmp_path / "chroma.bak.1000000002")
+        removed = prune_old_backups(store, 1, protect=(newest,))
+        assert [os.path.basename(r) for r in removed] == ["chroma.bak.1000000001"]
+        assert (tmp_path / "chroma.bak.1000000002").is_dir()
+        assert (tmp_path / "chroma.bak.before-upgrade").is_dir()
 
     def test_keep_more_than_exist_removes_nothing(self, tmp_path):
         store = self._mk(tmp_path, "1", "2")

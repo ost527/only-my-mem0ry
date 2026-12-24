@@ -79,6 +79,18 @@ def test_first_install_uses_the_defaults(mac):
     assert not mac.backups() and "launchctl load -w" in mac.log.read_text()
 
 
+def test_an_old_venv_is_moved_before_the_current_python_recreates_it(mac):
+    old = mac.repo / ".venv" / "bin"
+    old.mkdir(parents=True)
+    (old / "python3").write_text("#!/bin/bash\necho 3.9\n")
+    (old / "python3").chmod(0o755)
+    r = mac.install()
+    assert r.returncode == 0, r.stderr
+    backups = list(mac.repo.glob(".venv.bak.*"))
+    assert len(backups) == 1 and "existing Python 3.9 venv moved" in r.stdout
+    assert (mac.repo / ".venv" / "bin/python3").exists()
+
+
 def test_running_it_again_keeps_every_setting(mac):
     assert mac.install(MEM0_MCP_PORT="8800", MEM0_IDLE_TIMEOUT="900", MEM0_MAX_FILES="4096",
                        MEM0_EMBEDDER_MODEL="a/b&c|d", MEM0_EMBEDDER_DIMS="768").returncode == 0
@@ -173,3 +185,9 @@ def test_a_linked_definition_stays_a_link(mac, tmp_path):
     assert mac.install(MEM0_MCP_PORT="8801").returncode == 0
     assert mac.plist.is_symlink()
     assert plistlib.loads(real.read_bytes())["EnvironmentVariables"]["MEM0_MCP_PORT"] == "8801"
+
+
+def test_uninstall_does_not_name_kill_unrelated_processes_and_lists_full_state():
+    text = open(os.path.join(ROOT, "uninstall.sh"), encoding="utf-8").read()
+    assert "pkill -f" not in text and "DATA_DIR=" in text and "(memories, metadata" in text
+    assert "plist.bak.*" in text

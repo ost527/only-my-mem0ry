@@ -18,10 +18,13 @@ Options mirror the server env vars (MEM0_CHROMA_PATH, MEM0_COLLECTION,
 MEM0_DEFAULT_USER, MEM0_META_FILE).
 """
 import os
+import sys
 import json
 import argparse
 
-from mem0_store import expand as _expand, open_private
+from mem0_store import (
+    expand as _expand, open_private, apply_installed_server_env, StateUnreadable,
+)
 # Reuse the viewer's Chroma reader + payload builder (single source of truth for
 # how a memory + its sidecar metadata become one record). chromadb is imported
 # lazily inside load_memories, so importing this module stays cheap (and testable).
@@ -85,8 +88,11 @@ def render_json(payload: dict) -> str:
 
 
 def main():
+    try:
+        apply_installed_server_env()
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
     default_chroma = _expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
-    state_dir = os.path.dirname(default_chroma)
     ap = argparse.ArgumentParser(description="Export all mem0 memories to Markdown or JSON.")
     ap.add_argument("--format", choices=["md", "json"], default="md", help="output format (default: md)")
     ap.add_argument("--out", default=None,
@@ -94,17 +100,20 @@ def main():
     ap.add_argument("--chroma", default=default_chroma, help="Chroma persist dir")
     ap.add_argument("--collection", default=os.environ.get("MEM0_COLLECTION", "mem0"))
     ap.add_argument("--user", default=os.environ.get("MEM0_DEFAULT_USER", "developer_workspace"))
-    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE",
-                    os.path.join(state_dir, "memory_meta.json")))
+    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE"))
     args = ap.parse_args()
 
     chroma_path = _expand(args.chroma)
-    meta_path = _expand(args.meta)
+    state_dir = os.path.dirname(chroma_path)
+    meta_path = _expand(args.meta or os.path.join(state_dir, "memory_meta.json"))
     out_path = _expand(args.out) if args.out else os.path.join(
         state_dir, "MEMORY.md" if args.format == "md" else "memory-export.json")
 
     meta, stats = read_sidecar(meta_path), {}
-    memories = load_memories(chroma_path, args.collection, args.user, stats)
+    try:
+        memories = load_memories(chroma_path, args.collection, args.user, stats)
+    except (FileNotFoundError, RuntimeError) as e:
+        sys.exit(f"ERROR: {e}")
     payload = build_payload(
         memories, set(meta.get("pinned") or []), meta.get("access") or {},
         meta.get("tags") or {}, meta.get("types") or {}, meta.get("provenance") or {},

@@ -193,9 +193,16 @@ def _acquire_single_writer_lock(retry_seconds: float = 10.0) -> None:
     logger.info("acquired single-writer lock on %s (pid %d)", CHROMA_PATH, os.getpid())
 
 
-DEFAULT_USER = os.environ.get("MEM0_DEFAULT_USER", "developer_workspace")
+DEFAULT_USER = os.environ.get("MEM0_DEFAULT_USER", "developer_workspace").strip() or "developer_workspace"
+
+
+def _user_id(value="") -> str:
+    """The one spelling used for a user at every store, cache and query boundary."""
+    return str(value or DEFAULT_USER).strip()
+
+
 # How many nearest existing memories add_memory surfaces for reconciliation.
-RELATED_TOPK = int(os.environ.get("MEM0_RELATED_TOPK", "3"))
+RELATED_TOPK = max(0, int(os.environ.get("MEM0_RELATED_TOPK", "3")))
 
 # Idle auto-shutdown: the HTTP backend exits after this many seconds with no MCP
 # activity, so RAM is freed once every client (proxy) has disconnected. The
@@ -203,6 +210,7 @@ RELATED_TOPK = int(os.environ.get("MEM0_RELATED_TOPK", "3"))
 IDLE_TIMEOUT = float(os.environ.get("MEM0_IDLE_TIMEOUT", "600"))
 _idle_enabled = False           # set True for the HTTP backend in __main__
 _last_activity = time.monotonic()
+_active_calls = 0
 
 
 def _touch() -> None:
@@ -215,18 +223,21 @@ class _ActivityMiddleware(Middleware):
     arrival and completion, so a long-running operation can't let the idle timer
     expire while it is still in flight."""
     async def __call__(self, context, call_next):
+        global _active_calls
+        _active_calls += 1
         _touch()
         try:
             return await call_next(context)
         finally:
             _touch()
+            _active_calls -= 1
 
 
 async def _idle_watchdog() -> None:
     interval = min(30.0, max(5.0, IDLE_TIMEOUT / 4))
     while True:
         await asyncio.sleep(interval)
-        if time.monotonic() - _last_activity <= IDLE_TIMEOUT:
+        if time.monotonic() - _last_activity <= IDLE_TIMEOUT or _active_calls:
             continue
         # Data-loss safety: never *start* idle-exit while a store operation is in
         # flight. A non-blocking acquire that fails means a tool holds the lock
@@ -384,6 +395,16 @@ def _install_log_filter() -> None:
 
 _install_log_filter()
 
+
+_FALSE_ENV = ("0", "false", "no", "off", "none", "")
+
+
+def _env_enabled(value, default=True) -> bool:
+    if value is None:
+        return default
+    return str(value).strip().lower() not in _FALSE_ENV
+
+
 # Plain-text tools: FastMCP wraps each `-> str` result as structuredContent
 # {"result": <the same text>} under a declared outputSchema. That stays the DEFAULT:
 # MCP clients cache a tool's outputSchema from tools/list and reject results that
@@ -404,7 +425,7 @@ def _results(resp):
 
 
 # How many results search_memories returns.
-SEARCH_TOPK = int(os.environ.get("MEM0_SEARCH_TOPK", "10"))
+SEARCH_TOPK = max(1, int(os.environ.get("MEM0_SEARCH_TOPK", "10")))
 # Token budget (estimate) for the memory texts in a search_memories answer; long
 # memories are cut to key sentences with a marker. 0 = unlimited (pre-budget output).
 _SEARCH_BUDGET = int(os.environ.get("MEM0_SEARCH_BUDGET", "1500"))
@@ -505,7 +526,7 @@ def _dense_search(query: str, uid: str, limit: int):
 # Pure dense (semantic) retrieval often misses exact tokens; a lexical BM25 signal
 # nails them. The pure tokenizer/BM25/fusion primitives live in mem0_retrieval;
 # the env-driven knobs below configure them. All local, deterministic, no extra dep.
-_HYBRID = os.environ.get("MEM0_HYBRID_SEARCH", "1") not in ("0", "false", "False", "")
+_HYBRID = _env_enabled(os.environ.get("MEM0_HYBRID_SEARCH", "1"))
 _RRF_K = int(os.environ.get("MEM0_RRF_K", "60"))
 # Fusion mode: "rescue" (default, non-regressing -- dense order is preserved and
 # lexical only appends exact matches dense missed) or "rrf" (aggressive Reciprocal
@@ -1151,10 +1172,10 @@ def _core_later(meta: dict) -> list:
 
 
 def _core_items(meta: dict) -> list:
-    """The pinned memories that hold now: [{id, memory, until?}] (`until`: when one with a
-    set end stops holding). Ids whose memory was deleted out-of-band are dropped (and
-    persisted away); one that no longer holds, or not yet, keeps its pin but is left out
-    (_core_note tells)."""
+    """The pinned memories that hold now. Missing ids are cleaned only in the default
+    collection. With another collection open they may belong to the usual collection, so their
+    pins stay in the sidecar until that collection is opened again. A memory that no longer
+    holds, or not yet, also keeps its pin but is left out (`_core_note` tells)."""
     items, stale, links = [], [], links_of(meta)
     for mid in meta.get("pinned", []):
         text, created = _memory_text_and_created(mid)
@@ -1163,11 +1184,12 @@ def _core_items(meta: dict) -> list:
         elif not not_current(mid, meta, {mid: created}, links=links):
             end = parse_when((meta["validity"].get(mid) or {}).get("to"))
             items.append({"id": mid, "memory": text, **({"until": _clock(end)} if end else {})})
-    if stale:
-        meta["pinned"] = [i for i in meta["pinned"] if i not in stale]
+    collection = config["vector_store"]["config"]["collection_name"]
+    if stale and collection == "mem0":
+        meta["pinned"] = [mid for mid in meta["pinned"] if mid not in stale]
         try:
             _save_meta(meta)
-        except (StateUnreadable, StateWriteError) as e:       # tidying up; not worth failing
+        except (StateUnreadable, StateWriteError) as e:
             logger.warning("dropped pins not saved: %s", e)
     return items
 
@@ -1383,10 +1405,15 @@ def _doc_derived(text: str, h: str, msig) -> tuple:
 # state dir as the memories, file mode 0600, never in the repo), keyed by text hash
 # and by a fingerprint of the tokenizer/glossary code, so a code or glossary change
 # simply rebuilds. A missing, damaged or foreign file is ignored and rewritten.
-_INDEX_CACHE_PATH = _expand(os.environ.get("MEM0_INDEX_CACHE", "") or os.path.join(
-    _STATE_DIR, "cache", "recall-index-v1.json"))
-_INDEX_CACHE_ON = os.environ.get("MEM0_INDEX_CACHE", "").strip().lower() not in (
-    "off", "0", "false", "none")
+def _index_cache_setting(raw: str, state_dir: str) -> tuple:
+    raw, value = str(raw or "").strip(), str(raw or "").strip().lower()
+    path = (os.path.join(state_dir, "cache", "recall-index-v1.json")
+            if value in (*_FALSE_ENV, "1", "true", "yes", "on") else raw)
+    return (True if value == "" else _env_enabled(value)), _expand(path)
+
+
+_INDEX_CACHE_ON, _INDEX_CACHE_PATH = _index_cache_setting(
+    os.environ.get("MEM0_INDEX_CACHE", ""), _STATE_DIR)
 _index_cache_dirty = False
 
 
@@ -2584,7 +2611,7 @@ def _recall_context_impl(query: str, project: str = "", token_budget: int = 0,
                          explain: bool = False, budget_scope: str = "text") -> dict:
     """recall_context without the MCP wrapper (also used by the prompts, the
     benchmark and the tests). Returns the structured result."""
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     budget = int(token_budget) if token_budget and int(token_budget) > 0 else RECALL_BUDGET
     budget = max(40, min(budget, 20000))
     max_items = int(max_items) if max_items and int(max_items) > 0 else RECALL_MAX_ITEMS
@@ -2684,7 +2711,7 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
     warning; the memory is still stored. `user_id` defaults to the default user."""
     if not text.strip():
         return "❌ Nothing stored: the text is empty."
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     extra_warnings = []
     norm_layer = normalize_layer(layer)
     if norm_layer is None:
@@ -2851,7 +2878,8 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
             dup = related[0]
             out.append(f"\n⚠️ LIKELY DUPLICATE of [id: {dup.get('id', 'N/A')}]{dup['mark']} "
                        f"(cosine {top_sim:.2f}): {dup.get('memory', '(empty)')}")
-            out.append("→ Stored anyway because you passed force=True. If it actually "
+            reason = "you passed force=True" if force else "the near-duplicate gate is disabled"
+            out.append(f"→ Stored anyway because {reason}. If it actually "
                        "replaces that memory, run supersede_memory(new_id, that id).")
         if related:
             out.append("\n🔎 Nearest existing memories (cosine) — if your new fact "
@@ -2973,7 +3001,7 @@ def add_memories(items_json: str, user_id: str = "") -> str:
         return "❌ items_json must be a non-empty JSON array of objects."
     if any(not isinstance(it, dict) for it in items):
         return "❌ each item must be a JSON object with at least a 'text' field."
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     try:
         results = _add_many(items, uid)
     except Exception as e:
@@ -3068,7 +3096,7 @@ def search_memories(query: str, user_id: str = "", tags: str = "", mem_type: str
     "[+N chars: get_memories(id)]", results past the budget are listed by id;
     `full_text=True` returns every text in full (the pre-budget output)."""
     try:
-        uid = user_id or DEFAULT_USER
+        uid = _user_id(user_id)
         want = set(normalize_tags(tags))
         want_type = normalize_type(mem_type)
         if want_type is None:
@@ -3252,7 +3280,7 @@ def list_memories(user_id: str = "", since: str = "", until: str = "") -> str:
             if val is None:
                 return f"❌ Invalid {label} date '{raw}'. Use YYYY-MM-DD."
         with _store_lock:
-            results = _get_all(user_id or DEFAULT_USER)
+            results = _get_all(_user_id(user_id))
             meta = _meta_view()
             pinned = set(meta["pinned"])
             tagmap = meta.get("tags", {})
@@ -3445,7 +3473,7 @@ def restore_memory(memory_id: str, n: int = 1) -> str:
                 _apply_update(meta, memory_id, text)
                 note = _finish_change(meta) + _core_after_edit(meta, memory_id)
                 return f"♻️ Restored '{memory_id}' to version n={n}: {text}{note}"
-            uid = entry.get("user_id") or DEFAULT_USER
+            uid = _user_id(entry.get("user_id"))
             state = hist[-1].get("state") if hist[-1].get("op") == "delete" else None
             labels = _revival(state or {})
             new_id = _journaled({"op": "add", "user": uid, "since": _utc_now(),
@@ -3766,7 +3794,7 @@ def get_memories(ids: str, user_id: str = "", max_chars: int = 0) -> ToolResult:
     items recall_context truncated or omitted. Only the given user's memories are
     returned; unknown ids (or another user's) are listed under `missing`.
     `max_chars` > 0 caps each text."""
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     want = list(dict.fromkeys(t for t in re.split(r"[,\s]+", str(ids or "").strip()) if t))
     want, omitted = want[:_GET_MAX], want[_GET_MAX:]
     items, missing = [], []
@@ -3812,7 +3840,7 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
     fact; creates a proposal, nothing changes until approved), withdraw
     (`feedback_id`). Bounded: re-orders relevant results, never surfaces an
     irrelevant memory."""
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     sig = (signal or "").strip().lower()
     aux, err = _aux_or_error()
     if err:
@@ -3899,8 +3927,7 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
     if pid:
         msg += f"; pending proposal {pid} -- " + (
             "approve with review_consolidation" if _TOOLSET == "full" else
-            "to approve it, run the server with the full tool set (MEM0_TOOLSET=lean hides "
-            "review_consolidation)")
+            "review it after starting the server with the full tool set")
     return _tool_result(f"🗳️ {msg} (id {res['id']})",
                         {"ok": True, "action": "recorded" if res["created"] else "unchanged",
                          "feedback_id": res["id"], "memory_id": memory_id, "signal": sig,
@@ -4112,7 +4139,7 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
     facts, and project renames (alias suggestions); each proposal carries its
     evidence. Review one with review_consolidation(proposal_id, approve|reject).
     `kinds` restricts the analyzers (comma-separated); analyze=False only lists."""
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     aux, err = _aux_or_error()
     if err:
         return _tool_result(f"❌ {err}", {"proposals": [], "message": err})
@@ -4426,7 +4453,7 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
         labels["provenance"] = {"origin": "explicit", "source": f"correction {p['id']}"}
         labels["supersedes"] = {"ids": [old], "reason": "explicit correction feedback"}
         labels = json.loads(json.dumps(labels))         # no lists shared between the two
-        uid = payload.get("user_id") or DEFAULT_USER
+        uid = _user_id(payload.get("user_id"))
         new_id = _journaled({"op": "add", "user": uid, "since": _utc_now(),
                              "items": [{"text": act["text"], "labels": labels}],
                              "proposal": p["id"], "before": before},
@@ -4495,7 +4522,7 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
     changed since it was made (stale). Nothing is ever deleted and pins are never
     touched; merges are supersede relations (+ optional `merged_text` for the
     kept memory, prior text archived)."""
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     dec = (decision or "").strip().lower()
     aux, err = _aux_or_error()
 
@@ -4692,7 +4719,7 @@ def add_relation(subject: str, predicate: str, object: str, evidence_ids: str,
     `evidence_ids` (memory ids stating it) is required. recall_context follows
     relations and co-mentions for up to 2 hops; a relation counts only while its
     evidence memory is visible and unchanged."""
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     aux, err = _aux_or_error()
 
     def res(ok, msg, rid=None, created=False):
@@ -4730,7 +4757,7 @@ def add_relation(subject: str, predicate: str, object: str, evidence_ids: str,
 def remove_relation(relation_id: int, user_id: str = "") -> ToolResult:
     """Retract an explicit relation (by the id add_relation returned). The memory
     it cited is untouched."""
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     aux, err = _aux_or_error()
     if err:
         return _tool_result(f"❌ {err}", {"ok": False, "message": err})
@@ -4751,7 +4778,7 @@ def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: s
     up to `depth` hops (max 3): explicit relations and entities co-mentioned in
     memories, each edge with the memory ids that support it. Only visible
     evidence counts (this user, `project` scope, current or `as_of` validity)."""
-    uid = user_id or DEFAULT_USER
+    uid = _user_id(user_id)
     depth = max(1, min(3, int(depth or 2)))
     try:
         view = _view(as_of)
@@ -5056,7 +5083,7 @@ def _answer_context(question: str, uid: str = "") -> str:
     citations) instead of guessing. Pure retrieval + framing -- there is NO
     server-side LLM call (the client is the brain). Kept as a plain function so it
     is unit-testable independently of the MCP prompt wrapper."""
-    uid = uid or DEFAULT_USER
+    uid = _user_id(uid)
     weak, left_out = False, ""
     if _PIPELINE != "legacy":
         data = _recall_context_impl(question, user_id=uid, token_budget=LOAD_CONTEXT_BUDGET)
@@ -5200,7 +5227,9 @@ if __name__ == "__main__":
             try:
                 _flush_access_locked()
                 c = _corpus_cache.get(DEFAULT_USER)
-                if c is not None and _index_cache_dirty:
+                # The cache is derived and can be rebuilt. On stdio, saving it here can delay
+                # SIGTERM behind a large JSON write; only durable usage stats must finish.
+                if transport == "http" and c is not None and _index_cache_dirty:
                     _save_index_cache(c)
             except Exception as e:
                 logger.warning("state not saved on SIGTERM: %s", e)

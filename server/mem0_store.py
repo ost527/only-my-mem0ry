@@ -19,6 +19,8 @@ import shutil
 import socket
 import hashlib
 import logging
+import plistlib
+import unicodedata
 import datetime
 import contextlib
 
@@ -50,6 +52,34 @@ class StateWriteError(OSError):
     def __init__(self, path: str, reason):
         self.path, self.reason = path, str(reason)
         super().__init__(f"cannot write {path} ({self.reason})")
+
+
+def installed_server_env(path: str = "") -> dict:
+    """The installed launchd server's environment, or {} when it is not installed.
+    A present but unreadable plist is an error: silently using the default store would make
+    offline tools read or write a different database while reporting success."""
+    path = expand(path or os.environ.get(
+        "MEM0_SERVER_PLIST", "~/Library/LaunchAgents/com.only-my-mem0ry.server.plist"))
+    if not os.path.lexists(path):
+        return {}
+    try:
+        with open(path, "rb") as f:
+            data = plistlib.load(f)
+        env = data.get("EnvironmentVariables") if isinstance(data, dict) else None
+        if not isinstance(env, dict):
+            raise ValueError("EnvironmentVariables is not a dictionary")
+        return {str(k): str(v) for k, v in env.items() if str(k).startswith("MEM0_")}
+    except (OSError, ValueError, TypeError, plistlib.InvalidFileException) as e:
+        raise StateUnreadable(path, e, "Fix or remove the installed plist before running an "
+                              "offline memory tool; no store was opened") from e
+
+
+def apply_installed_server_env(path: str = "") -> dict:
+    """Fill absent MEM0_* values from the installed plist. Explicit process env wins."""
+    installed = installed_server_env(path)
+    for key, value in installed.items():
+        os.environ.setdefault(key, value)
+    return installed
 
 
 def private_umask() -> None:
@@ -379,7 +409,7 @@ def normalize_tags(tags) -> list:
         parts.extend(re.split(r"[,\s]+", str(it)))
     seen = set()
     for p in parts:
-        t = p.strip().lstrip("#").strip().lower()
+        t = unicodedata.normalize("NFC", p).strip().lstrip("#").strip().lower()
         if t:
             seen.add(t)
     return sorted(seen)
@@ -801,16 +831,20 @@ def backup_store(path: str) -> str:
     return backup
 
 
-def prune_old_backups(path: str, keep: int) -> list:
-    """Delete all but the newest `keep` '<path>.bak.<ts>' backups, returning the
-    removed paths. No-op when keep is falsy or <= 0 (the default behaviour: keep
-    everything). Opt-in; the migration scripts call it via MEM0_BACKUP_KEEP."""
+def prune_old_backups(path: str, keep: int, protect=()) -> list:
+    """Delete old timestamp backups, never hand-named folders or `protect` (normally the
+    backup just made). `keep` counts timestamp backups including the protected newest one.
+    No-op when keep is falsy or <= 0."""
     if not keep or keep <= 0:
         return []
-    # 10-digit unix timestamps -> lexical sort == chronological (oldest first).
-    backups = sorted(glob.glob(f"{path}.bak.*"))
+    backups = sorted(b for b in glob.glob(f"{path}.bak.*")
+                     if re.fullmatch(re.escape(path) + r"\.bak\.\d{10}", b))
+    protected = set(protect)
+    kept = set(backups[-keep:]) | protected
     removed = []
-    for b in backups[:-keep]:
+    for b in backups:
+        if b in kept:
+            continue
         try:
             shutil.rmtree(b)
             removed.append(b)

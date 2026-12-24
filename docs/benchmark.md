@@ -43,13 +43,13 @@ used the updated glossary on the same questions.
 
 | | |
 |---|---|
-| Versions | `main` at measurement time = `b8463e2c27d8`; `a057eab427d7` = recall v2 as pushed, before the latency work; v0.10.0 = the released code, `server/` tree `15efd1a333c5`; for the times, candidate = the frozen revision `2803a33efe45`, whose `server/` tree is the one in the first v0.10.0 commit `69c177b76ebc` |
+| Versions | `main` at measurement time = `b8463e2c27d8`; `a057eab427d7` = recall v2 as pushed, before the latency work; v0.10.0 answer/token rows = reviewed candidate `server/` tree `15efd1a333c5`; the final release adds later state, consolidation, transport and maintenance safety fixes. For the times, candidate = frozen revision `2803a33efe45`, whose `server/` tree is the one in the first v0.10.0 commit `69c177b76ebc` |
 | Machine | Apple M1 Max (8 performance + 2 efficiency cores), 64 GB, arm64; macOS 27.2.1 (times: 27.2) |
 | Software, answers and tokens | Python 3.13.3, fastmcp 3.4.16, mcp 1.30.0, mem0ai 2.0.4, chromadb 1.5.9, sentence-transformers 5.7.0, transformers 5.27.1, torch 2.16.0, numpy 2.5.5 |
 | Software, times | Python 3.14.4, fastmcp 3.4.2, mcp 1.27.2, mem0ai 2.0.4, chromadb 1.5.9, sentence-transformers 5.5.1, transformers 5.10.2, torch 2.12.0, numpy 2.4.6 |
 | Embedder | `intfloat/multilingual-e5-small` @ `614241f622f5`, on MPS, identical for all versions |
 | Path measured | a real HTTP backend (`mem0_mcp_server.py`, `MEM0_MCP_TRANSPORT=http`) on a free localhost port, reached through each version's own per-client stdio proxy (`mem0_proxy.py`) by a FastMCP client: the same path an MCP client uses |
-| Configuration | Each version's defaults ("as shipped"), plus `MEM0_TELEMETRY=False` for all (main does not default it off). Cold start is reported twice: as shipped with the network available, and with `HF_HUB_OFFLINE=1` for every version. Answers and tokens: `HF_HUB_OFFLINE=1` for every version, which does not change them |
+| Configuration | Each version's defaults at measurement time, plus `MEM0_TELEMETRY=False` for all (main does not default it off). The timed candidate therefore used `MEM0_PROXY_REUSE_SESSION=1`; the reviewed release defaults this to `0` after concurrent oversized-request testing, so the proxy latency/concurrency figures are an opt-in session-reuse measurement, not the final safe default. Cold start is reported twice: as shipped with the network available, and with `HF_HUB_OFFLINE=1` for every version. Answers and tokens: `HF_HUB_OFFLINE=1` for every version, which does not change them |
 | Run order of the times | One run at a time, interleaved `main, a057eab, candidate, candidate, a057eab, main`. Each run starts from a fresh copy of the same store |
 | Host load during the times | Not an idle host: macOS background services kept 1-minute load averages at about 4–8 (recorded per run in the result files). Interleaving spreads that across versions, so read the times as comparative |
 
@@ -143,7 +143,11 @@ Concurrency: 4 clients × 8 calls (search / recall) plus 1 writer × 10
 
 The exceptions in `main` and `a057eab` come from the MCP streamable-HTTP
 transport while proxies open and close a session for every call. In those runs
-they did not fail any call. The candidate's proxy keeps one session.
+they did not fail any call. The timed candidate reused one session. A later review
+found that an oversized concurrent request could poison the other calls sharing
+that session, so the release defaults to independent per-call sessions; set
+`MEM0_PROXY_REUSE_SESSION=1` only for non-overlapping calls to reproduce these
+proxy timings.
 
 ## Retrieval quality
 

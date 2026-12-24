@@ -7,15 +7,13 @@ This walks those corrections and records the relation properly, so search return
 current truth. Nothing is deleted and no vector is touched: it only writes the
 sidecar's `status` / `supersedes` maps, exactly like supersede_memory would.
 
-The pairs are NOT guessed here. Feed it a reviewed list (`--pairs`), which is how
-the judgement stays with a human: build candidates with supersede_report.py, drop
-the ones that are mere cross-references, then apply what is left.
+The pairs are NOT guessed here. Feed it a reviewed JSON list (`--pairs`), so the
+judgement stays with a human. Its shape is:
 
-    # 1. propose (writes nothing)
-    .venv/bin/python server/supersede_report.py --json /tmp/report.json
-    # 2. review /tmp/pairs.json  -> [{"new": "<id>", "old": ["<id>", ...],
-    #                                "reason": "why"}]
-    # 3. dry run, then apply
+    [{"new": "<current-id>", "old": ["<outdated-id>", ...], "reason": "why"}]
+
+    # 1. review and write /tmp/pairs.json yourself
+    # 2. dry run, then apply
     .venv/bin/python server/migrate_supersede.py --pairs /tmp/pairs.json
     .venv/bin/python server/migrate_supersede.py --pairs /tmp/pairs.json --apply
 
@@ -32,11 +30,8 @@ import sys
 from mem0_store import (
     expand, is_backend_up, load_meta, save_meta, record_supersede, status_of, journal_path,
     acquire_single_writer_lock, SingleWriterLockError, StateUnreadable, StateWriteError,
+    apply_installed_server_env,
 )
-
-STATE = expand("~/.only-my-mem0ry")
-HOST = os.environ.get("MEM0_MCP_HOST", "127.0.0.1")
-PORT = int(os.environ.get("MEM0_MCP_PORT", "8765"))
 
 
 def load_texts(chroma_path: str, collection: str, user: str) -> dict:
@@ -54,23 +49,34 @@ def load_texts(chroma_path: str, collection: str, user: str) -> dict:
     return out
 
 
+def sidecar_path(chroma: str, given: str = "") -> str:
+    return expand(given or os.path.join(os.path.dirname(expand(chroma)), "memory_meta.json"))
+
+
 def main() -> int:
+    try:
+        apply_installed_server_env()
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
+    default_chroma = expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
     ap = argparse.ArgumentParser()
     ap.add_argument("--pairs", required=True,
                     help='JSON: [{"new": id, "old": [ids], "reason": str}]')
-    ap.add_argument("--meta", default=os.environ.get(
-        "MEM0_META_FILE", os.path.join(STATE, "memory_meta.json")))
-    ap.add_argument("--chroma", default=os.environ.get(
-        "MEM0_CHROMA_PATH", os.path.join(STATE, "chroma")))
+    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE"))
+    ap.add_argument("--chroma", default=default_chroma)
     ap.add_argument("--collection", default=os.environ.get("MEM0_COLLECTION", "mem0"))
     ap.add_argument("--user", default=os.environ.get(
         "MEM0_DEFAULT_USER", "developer_workspace"))
     ap.add_argument("--apply", action="store_true",
                     help="write the changes (default is a dry run)")
     a = ap.parse_args()
+    a.chroma = expand(a.chroma)
+    a.meta = sidecar_path(a.chroma, a.meta or "")
+    host = os.environ.get("MEM0_MCP_HOST", "127.0.0.1")
+    port = int(os.environ.get("MEM0_MCP_PORT", "8765"))
 
-    if a.apply and is_backend_up(HOST, PORT):
-        sys.exit(f"Backend is running on {HOST}:{PORT}. Stop it first:\n"
+    if a.apply and is_backend_up(host, port):
+        sys.exit(f"Backend is running on {host}:{port}. Stop it first:\n"
                  f"  launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server")
 
     if a.apply:

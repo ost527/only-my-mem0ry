@@ -72,6 +72,18 @@ def _local(dt):
         return dt.replace(tzinfo=datetime.datetime.now().astimezone().tzinfo)
 
 
+def _day_start(day: datetime.date):
+    """First representable local time of `day`. Some zones start daylight saving at
+    midnight; older Python/macOS combinations map that nonexistent 00:00 to 23:00 on the
+    previous day. Move forward through the gap without changing the requested date."""
+    base = datetime.datetime.combine(day, datetime.time())
+    for minutes in range(0, 6 * 60 + 1, 30):
+        local = _local(base + datetime.timedelta(minutes=minutes))
+        if local.date() == day:
+            return local
+    return _local(base)
+
+
 def parse_when(value) -> "tuple | None":
     """Parse 'YYYY-MM-DD' or an ISO-8601 datetime into (aware datetime, date_only).
     Naive datetimes and dates are local time. Returns None for empty/invalid."""
@@ -85,7 +97,7 @@ def parse_when(value) -> "tuple | None":
             d = datetime.date.fromisoformat(s)
         except ValueError:
             return None
-        return _local(datetime.datetime(d.year, d.month, d.day)), True
+        return _day_start(d), True
     try:
         dt = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:
@@ -110,7 +122,7 @@ def moment(dt) -> str:
     and it is not the start of it (the day alone would read as over, or as not begun)."""
     dt = _local(dt)
     day = dt.date()
-    if day == datetime.date.today() and dt != _local(datetime.datetime.combine(day, datetime.time())):
+    if day == datetime.date.today() and dt != _day_start(day):
         return dt.strftime("%Y-%m-%d %H:%M")
     return day.isoformat()
 
@@ -146,9 +158,7 @@ def query_window(as_of) -> "tuple | None":
     dt, date_only = p
     try:
         if date_only:                   # up to the next local midnight (a day can have 23 h)
-            # (that starts at 01:00 where summer time begins at midnight)
-            return dt, _local(datetime.datetime.combine(
-                dt.date() + datetime.timedelta(days=1), datetime.time()))
+            return dt, _day_start(dt.date() + datetime.timedelta(days=1))
         return dt, dt + datetime.timedelta(microseconds=1)
     except OverflowError:
         raise ValueError(f"as_of '{as_of}' is out of range") from None
@@ -160,7 +170,7 @@ def _ts(value):
 
 
 def _today_start():
-    return _local(datetime.datetime.combine(datetime.date.today(), datetime.time()))
+    return _day_start(datetime.date.today())
 
 
 # ---- what replaced what -------------------------------------------------------------

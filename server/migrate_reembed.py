@@ -33,16 +33,23 @@ import sys
 from mem0_store import (
     expand, is_backend_up, backup_store, prune_old_backups, recreate_collection_cosine,
     acquire_single_writer_lock, SingleWriterLockError, private_umask,
-    begin_migration, end_migration, interrupted_migration,
+    begin_migration, end_migration, interrupted_migration, apply_installed_server_env,
+    StateUnreadable,
 )
 
 private_umask()
+_TARGET_MODEL = os.environ.get("MEM0_EMBEDDER_MODEL")
+_TARGET_DIMS = os.environ.get("MEM0_EMBEDDER_DIMS")
+try:
+    apply_installed_server_env()
+except StateUnreadable as e:
+    sys.exit(f"ERROR: {e}")
 PATH = expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
 NAME = os.environ.get("MEM0_COLLECTION", "mem0")
 HOST = os.environ.get("MEM0_MCP_HOST", "127.0.0.1")
 PORT = int(os.environ.get("MEM0_MCP_PORT", "8765"))
-NEW_MODEL = os.environ.get("MEM0_EMBEDDER_MODEL")
-NEW_DIMS = os.environ.get("MEM0_EMBEDDER_DIMS")
+NEW_MODEL = _TARGET_MODEL
+NEW_DIMS = _TARGET_DIMS
 
 if not NEW_MODEL:
     sys.exit("Set MEM0_EMBEDDER_MODEL to the target model, e.g.\n"
@@ -103,7 +110,8 @@ if NEW_DIMS and int(NEW_DIMS) != dim:
 backup = backup_store(PATH)
 print("backup:", backup)
 # Opt-in: keep only the newest MEM0_BACKUP_KEEP backups (0/unset = keep all).
-for _old in prune_old_backups(PATH, int(os.environ.get("MEM0_BACKUP_KEEP", "0") or "0")):
+for _old in prune_old_backups(
+        PATH, int(os.environ.get("MEM0_BACKUP_KEEP", "0") or "0"), protect=(backup,)):
     print("pruned old backup:", _old)
 
 # Recreate the collection (cosine) and re-add with the new embeddings, preserving

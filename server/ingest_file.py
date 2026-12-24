@@ -29,7 +29,7 @@ import argparse
 from mem0_store import (
     is_backend_up, expand as _expand,
     acquire_single_writer_lock, SingleWriterLockError, private_umask, StateUnreadable,
-    StateWriteError,
+    StateWriteError, apply_installed_server_env,
 )
 
 _TEXT_EXTS = {".txt", ".text", ".md", ".markdown", ".rst", ".log", ".csv", ".tsv"}
@@ -174,6 +174,11 @@ def main():
             preview = c[:200].replace("\n", " ")
             print(f"  chunk {i} ({len(c)} chars): {preview}{'…' if len(c) > 200 else ''}")
         return
+
+    try:
+        apply_installed_server_env()
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
 
     # Writing requires exclusive store access -- refuse while the backend is up
     # (concurrent Chroma writers risk corruption; same rule as the migrations).

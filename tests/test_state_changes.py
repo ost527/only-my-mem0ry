@@ -78,7 +78,10 @@ def test_a_project_renamed_twice_keeps_its_memories_and_relations(srv):
             assert in_scope(new) and in_scope("gull-shop")
             for name in (new, "gull-shop"):
                 assert (new, "pays_with", "quartz-pay") in relation(name)
-        assert srv._projects.projects()["skua-shop"]["aliases"] == ["gull-shop", "tern-shop"]
+        carried = {alias for project in ("gull-shop", "tern-shop", "skua-shop")
+                   for alias in (before.get("projects", {}).get(project) or {}).get("aliases", [])}
+        expected = sorted(carried | {"gull-shop", "tern-shop"})
+        assert srv._projects.projects()["skua-shop"]["aliases"] == expected
         assert "tern-shop" not in srv._projects.projects()
         assert _proposals(srv, uid, "project_alias") == []
         assert _review(srv, uid, p["id"], "revert")["ok"]

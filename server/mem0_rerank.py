@@ -25,6 +25,7 @@ Env:
   MEM0_RERANKER_PRELOAD    1 = load in the background at server start
 """
 import os
+import math
 import time
 import logging
 import threading
@@ -65,6 +66,9 @@ class Reranker:
         self.load_seconds = None
         self._model = None
         self._lock = threading.Lock()
+        self._future_lock = threading.Lock()
+        self._load_future = None
+        self._score_future = None
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=1,
                                                            thread_name_prefix="rerank")
 
@@ -109,7 +113,7 @@ class Reranker:
                     kw["revision"] = self.revision
                 self._model = CrossEncoder(self.model_name, **kw)
                 self.load_seconds = round(time.perf_counter() - t0, 2)
-                self.state = "ready"
+                self.state, self.error = "ready", ""
                 logger.info("reranker %s ready on %s in %.1fs", self.model_name, self.device,
                             self.load_seconds)
                 return True
@@ -123,23 +127,73 @@ class Reranker:
             logger.warning("reranker disabled: %s", self.error)
             return False
 
+    def _start_load(self):
+        with self._future_lock:
+            if self._load_future is None:
+                future = concurrent.futures.Future()
+                self._load_future = future
+
+                def run():
+                    try:
+                        future.set_result(self.load())
+                    except BaseException as e:
+                        future.set_exception(e)
+
+                threading.Thread(target=run, name="rerank-load", daemon=True).start()
+                return future, True
+            return self._load_future, False
+
+    def _ready(self) -> bool:
+        if self.state == "ready":
+            return True
+        if self.state == "failed" or not self.enabled:
+            return False
+        future, started = self._start_load()
+        if not started and not future.done():
+            self.error = "model load is still running (kept light ranking)"
+            return False
+        try:
+            return bool(future.result(timeout=self.timeout if started else 0))
+        except concurrent.futures.TimeoutError:
+            self.error = f"model load timeout after {self.timeout}s (kept light ranking)"
+            return False
+        except Exception as e:
+            self.error = f"load error: {e.__class__.__name__}: {e}"
+            return False
+
     def preload_async(self) -> None:
         if self.enabled:
-            threading.Thread(target=self.load, name="rerank-preload", daemon=True).start()
+            self._start_load()
 
     def score(self, query: str, texts: list) -> "list | None":
-        """Relevance probabilities in [0, 1] for (query, text) pairs, or None when
-        the reranker is off / unavailable / too slow (caller falls back)."""
-        if not texts or not self.load():
+        """Finite scalar relevance scores for every (query, text) pair, or None when the
+        reranker is off, unavailable, malformed or too slow. A timed-out inference keeps
+        running in its one worker thread; calls made meanwhile fall back immediately instead
+        of queuing behind it."""
+        if not texts or not self._ready():
             return None
-        fut = self._pool.submit(self._model.predict, [(query, t) for t in texts], batch_size=16,
-                                show_progress_bar=False)
+        with self._future_lock:
+            if self._score_future is not None and not self._score_future.done():
+                self.error = "previous inference is still running (kept light ranking)"
+                return None
+            future = self._pool.submit(
+                self._model.predict, [(query, t) for t in texts], batch_size=16,
+                show_progress_bar=False)
+            self._score_future = future
         try:
-            out = fut.result(timeout=self.timeout)
+            out = future.result(timeout=self.timeout)
         except concurrent.futures.TimeoutError:
             self.error = f"timeout after {self.timeout}s (kept light ranking)"
             return None
         except Exception as e:
             self.error = f"inference error: {e.__class__.__name__}: {e}"
             return None
-        return [float(x) for x in out]
+        try:
+            values = [float(x) for x in out]
+            if len(values) != len(texts) or not all(math.isfinite(x) for x in values):
+                raise ValueError(f"expected {len(texts)} finite scalar scores, got {len(values)}")
+        except Exception as e:
+            self.error = f"invalid scores: {e.__class__.__name__}: {e}"
+            return None
+        self.error = ""
+        return values

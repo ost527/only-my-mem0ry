@@ -19,6 +19,7 @@ import os
 import re
 import json
 import functools
+import unicodedata
 
 # ---- glossary --------------------------------------------------------------------
 # Each group is ONE concept: every surface form expands to every other one. Groups
@@ -410,7 +411,7 @@ def norm_word(tok: str, strict: bool = False) -> str:
 def norm_key(s: str) -> str:
     """Separator/case-insensitive key for matching tag and project names:
     'Only-My_Mem0ry' -> 'onlymymem0ry'."""
-    return re.sub(r"[^0-9a-z가-힣]+", "", (s or "").lower())
+    return re.sub(r"[^0-9a-z가-힣]+", "", unicodedata.normalize("NFC", s or "").lower())
 
 
 def word_pieces(text: str) -> list:

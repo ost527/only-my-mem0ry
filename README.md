@@ -115,7 +115,10 @@ independent result.
 ‡ `main` uses Chroma's approximate index: hit@1 was 6/11 in both runs here and
 7/11 (0.64) in an earlier matrix on the same data.
 
-Regressions and limits: the default still returns text-tool answers both as
+Regressions and limits: the latency/concurrency rows above were measured before the
+review fixes with upstream session reuse enabled; the release defaults to independent
+per-call sessions for correctness, so those proxy numbers require
+`MEM0_PROXY_REUSE_SESSION=1` and non-overlapping calls. The default still returns text-tool answers both as
 text and wrapped `structuredContent` for open-session compatibility; with HF
 offline for every version the candidate's first answer is about 0.6 s behind
 `main`; tool definitions cost 1,175 o200k tokens more than `main` (though less
@@ -204,11 +207,15 @@ backup:
 
 ```bash
 launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server 2>/dev/null || true
-cp -R -p ~/.only-my-mem0ry ~/.only-my-mem0ry.bak.$(date +%Y%m%d-%H%M%S)
+BACKUP="$HOME/.only-my-mem0ry.bak.$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BACKUP" && cp -R -p "$HOME/.only-my-mem0ry/." "$BACKUP/"
 cd /ABS/PATH/only-my-mem0ry
 git pull --ff-only
 ./install.sh
 ```
+
+If `MEM0_CHROMA_PATH` points elsewhere, back up that store's parent directory instead;
+`install.sh` prints the selected path and its source.
 
 `install.sh` refreshes dependencies and the launchd definition and keeps your settings:
 each one comes from an environment variable you pass now, else from the installed plist
@@ -235,8 +242,7 @@ Stores created before the 0.2.0 embedder change need the migration choice in
   client session is open across the switch.
 - **Code:** stop the backend, check out the prior source version, and re-run
   `./install.sh`. The installer of a version before 0.10.0 writes the defaults, so pass your
-  port, embedder etc. again or put the `.bak` plist back. Older code ignores the v2 sidecar keys/files, so data restoration
-  is normally unnecessary; use the backup only if something actually went wrong.
+  port, embedder etc. again or put the `.bak` plist back. Older code ignores the v2 sidecar keys/files, so the data remains for a later upgrade, but **while the old code is running it can show expired, future, retired or superseded memories as current facts** because it does not understand their validity/status metadata. Data restoration is normally unnecessary; use the backup only if something actually went wrong.
 
 The detailed operational apply/rollback runbook is
 [docs/recall-v2.ko.md §7–8](docs/recall-v2.ko.md#7-적용-절차-운영) (Korean).
@@ -317,7 +323,7 @@ the agent does not have to *remember* to search:
 |------|------|--------------|
 | Prompt | `load_context(query?)` | Pull relevant memories into the conversation — invoke at the start of a task so the agent can use what is stored instead of asking again. Without a query, it lists all memories. |
 | Prompt | `curate_memories()` | Maintenance pass: full inventory + usage stats, with instructions for the agent to merge duplicates, drop stale facts, rewrite, and re-balance core. |
-| Prompt | `answer(query)` | Answer a question grounded **only** in stored memory — the server retrieves and packages relevant memories; the agent answers from them with `[id]` citations. No server-side LLM is involved. |
+| Prompt | `answer(question)` | Answer a question grounded **only** in stored memory — the server retrieves and packages relevant memories; the agent answers from them with `[id]` citations. No server-side LLM is involved. |
 | Resource | `memory://all` | All stored memories (with IDs). |
 | Resource | `memory://core` | The pinned **core** set. |
 | Resource | `memory://search/{query}` | Hybrid-ranked memories for `query`. |
@@ -602,10 +608,14 @@ old and a new fact, so the proposal asks which one holds and shows the words tha
   .venv/bin/python server/export_memory.py                # -> ~/.only-my-mem0ry/MEMORY.md
   .venv/bin/python server/export_memory.py --format json  # -> ~/.only-my-mem0ry/memory-export.json
   ```
-  Current limitation: the viewer and export do not yet expose all v2 metadata and
-  state; in particular, layer and validity-period fields are not rendered. Export
-  is an inspection/interchange file, not a full backup of feedback, proposals,
-  relations, aliases, or history. Copy `~/.only-my-mem0ry` for backup.
+  These offline tools inherit absent `MEM0_*` settings from the installed launchd
+  plist, so a custom store/model/user is the same one the backend uses. An environment
+  variable passed to the command still wins. A present but unreadable plist stops the
+  tool instead of silently opening the default store.
+
+  Current limitation: the viewer and export do not expose feedback, proposals,
+  explicit relation records, aliases, or version history. Export is an inspection/
+  interchange file, not a full backup. Copy `~/.only-my-mem0ry` for backup.
 
 ---
 
@@ -769,7 +779,7 @@ launchd file limit): it is written to the launchd agent and kept by later runs. 
 | `MEM0_SERVER_LABEL` | `com.only-my-mem0ry.server` | launchd label to start on demand |
 | `MEM0_PROXY_KEEPALIVE` | `clamp(IDLE/3, 5, 120)` | seconds between keepalive pings |
 | `MEM0_BACKEND_READY_TIMEOUT` | `40` | seconds to wait for the backend to come up |
-| `MEM0_PROXY_REUSE_SESSION` | `1` | keep one upstream session (reopened when the backend's `/health` boot id changes); `0` = new session per call |
+| `MEM0_PROXY_REUSE_SESSION` | `0` | fresh upstream session per call (isolates concurrent failures); `1` reuses one session for lower latency when calls do not overlap |
 | `MEM0_PROXY_VALIDATE` | `0` | `1` = re-validate each result in the proxy too (the client validates anyway) |
 
 ---

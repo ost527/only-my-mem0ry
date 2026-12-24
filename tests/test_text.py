@@ -33,6 +33,10 @@ class TestNormalize:
     def test_norm_key_is_separator_and_case_insensitive(self):
         assert norm_key("Only-My_Mem0ry") == norm_key("only my mem0ry") == "onlymymem0ry"
 
+    def test_norm_key_treats_macos_decomposed_hangul_as_the_same(self):
+        import unicodedata
+        assert norm_key(unicodedata.normalize("NFD", "회의록")) == norm_key("회의록") == "회의록"
+
 
 class TestDocTokens:
     def test_identifier_kept_whole_and_split(self):

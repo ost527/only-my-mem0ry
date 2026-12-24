@@ -25,6 +25,7 @@ from datetime import datetime
 from mem0_lifecycle import links_of, not_current
 from mem0_store import (
     expand as _expand, load_meta as _load_sidecar, open_private, StateUnreadable,
+    apply_installed_server_env, interrupted_migration,
 )
 
 
@@ -34,6 +35,12 @@ def load_memories(chroma_path: str, collection: str, user: str, stats: dict = No
     the number of memories left out because they belong to someone else."""
     import chromadb
 
+    db = os.path.join(chroma_path, "chroma.sqlite3")
+    if not os.path.isfile(db):
+        raise FileNotFoundError(f"no Chroma store at {chroma_path} (missing chroma.sqlite3)")
+    partial = interrupted_migration(chroma_path)
+    if partial:
+        raise RuntimeError(partial)
     client = chromadb.PersistentClient(path=chroma_path)
     col = client.get_collection(collection)
     res = col.get(include=["metadatas"])  # no limit => all records
@@ -288,12 +295,13 @@ TEMPLATE = r"""<!DOCTYPE html>
   function fmtDay(s){ return s ? (String(s).length > 10 ? fmtDate(s) : String(s)) : '—'; }
   function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function highlight(text, q){
-    var safe = esc(text);
-    if(!q) return safe;
+    if(!q) return esc(text);
     var rx;
     try{ rx = new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'); }
-    catch(e){ return safe; }
-    return safe.replace(rx, '<mark>$1</mark>');
+    catch(e){ return esc(text); }
+    return String(text).split(rx).map(function(part, i){
+      return i % 2 ? '<mark>'+esc(part)+'</mark>' : esc(part);
+    }).join('');
   }
 
   function render(){
@@ -412,31 +420,43 @@ TEMPLATE = r"""<!DOCTYPE html>
 """
 
 
+def render_html(payload: dict) -> str:
+    """Put JSON in the inert data script without letting memory text end or open HTML tags."""
+    data_json = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
+    return TEMPLATE.replace("__DATA_JSON__", data_json)
+
+
 def main():
+    try:
+        apply_installed_server_env()
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
     default_chroma = _expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
-    state_dir = os.path.dirname(default_chroma)
     ap = argparse.ArgumentParser(description="Generate a read-only HTML card view of mem0 memories.")
-    ap.add_argument("--out", default=os.path.join(state_dir, "memory-viewer.html"),
+    ap.add_argument("--out", default=None,
                     help="output HTML path (default: <store parent>/memory-viewer.html)")
     ap.add_argument("--chroma", default=default_chroma, help="Chroma persist dir")
     ap.add_argument("--collection", default=os.environ.get("MEM0_COLLECTION", "mem0"))
     ap.add_argument("--user", default=os.environ.get("MEM0_DEFAULT_USER", "developer_workspace"))
-    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE", os.path.join(state_dir, "memory_meta.json")))
+    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE"))
     ap.add_argument("--open", action="store_true", help="open the file in the default browser when done")
     args = ap.parse_args()
 
     chroma_path = _expand(args.chroma)
-    meta_path = _expand(args.meta)
-    out_path = _expand(args.out)
+    state_dir = os.path.dirname(chroma_path)
+    meta_path = _expand(args.meta or os.path.join(state_dir, "memory_meta.json"))
+    out_path = _expand(args.out) if args.out else os.path.join(state_dir, "memory-viewer.html")
 
     sidecar, stats = read_sidecar(meta_path), {}
-    memories = load_memories(chroma_path, args.collection, args.user, stats)
+    try:
+        memories = load_memories(chroma_path, args.collection, args.user, stats)
+    except (FileNotFoundError, RuntimeError) as e:
+        sys.exit(f"ERROR: {e}")
     pinned, access, tags, types, provenance, confidence = load_meta(meta_path)
     payload = build_payload(memories, pinned, access, tags, types, provenance, confidence,
                             args.user, sidecar)
 
-    data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-    html_out = TEMPLATE.replace("__DATA_JSON__", data_json)
+    html_out = render_html(payload)
     with open_private(out_path) as f:
         f.write(html_out)
 

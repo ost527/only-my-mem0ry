@@ -87,3 +87,30 @@ def test_when_the_proxy_gives_a_call_up(monkeypatch, at, alive, answers, lost):
     else:
         with pytest.raises(Enough):
             asyncio.run(up.wait_until_lost({"at": at}))
+
+
+def test_proxy_uses_an_independent_upstream_session_by_default():
+    import mem0_proxy
+    assert not mem0_proxy._reuse_setting(None)
+    assert not mem0_proxy._reuse_setting("off")
+    assert mem0_proxy._reuse_setting("1")
+
+
+def test_waiting_for_a_backend_retries_a_kickstart(monkeypatch):
+    import asyncio
+    import mem0_proxy
+    answers, kicked, tick = iter((False, False, False, True)), [], [0.0]
+
+    def clock():
+        tick[0] += 1.1
+        return tick[0]
+
+    async def no_wait(_):
+        return None
+
+    monkeypatch.setattr(mem0_proxy, "_listening", lambda: next(answers))
+    monkeypatch.setattr(mem0_proxy, "_kickstart", lambda: kicked.append(1))
+    monkeypatch.setattr(mem0_proxy.time, "monotonic", clock)
+    monkeypatch.setattr(mem0_proxy.asyncio, "sleep", no_wait)
+    assert asyncio.run(mem0_proxy._wait_ready(20, restart=True))
+    assert len(kicked) >= 2

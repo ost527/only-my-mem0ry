@@ -22,10 +22,10 @@ Env vars (all optional):
   MEM0_IDLE_TIMEOUT        backend idle timeout in s; sizes the keepalive (default: 600)
   MEM0_PROXY_KEEPALIVE     override keepalive interval in s (default: clamp(IDLE/3, 5, 120))
   MEM0_BACKEND_READY_TIMEOUT  seconds to wait for the backend to listen (default: 40)
-  MEM0_PROXY_REUSE_SESSION    1 (default): keep ONE upstream MCP session and reuse it
-                           for every call, reconnecting when the backend restarted
-                           (checked per call via its /health boot id); 0: open a
-                           fresh session per call (the pre-reuse behaviour)
+  MEM0_PROXY_REUSE_SESSION    0 (default): open a fresh upstream MCP session per call so a
+                           failed or oversized request cannot poison concurrent calls;
+                           1: reuse one upstream session for lower latency when callers are
+                           known not to overlap
   MEM0_PROXY_VALIDATE      0 (default): the proxy forwards tool results without
                            re-validating them (the backend produced them against
                            the schema and the client validates what it receives);
@@ -54,7 +54,11 @@ LABEL = os.environ.get("MEM0_SERVER_LABEL", "com.only-my-mem0ry.server")
 IDLE_TIMEOUT = float(os.environ.get("MEM0_IDLE_TIMEOUT", "600"))
 KEEPALIVE = float(os.environ.get("MEM0_PROXY_KEEPALIVE", str(max(5.0, min(IDLE_TIMEOUT / 3, 120.0)))))
 READY_TIMEOUT = float(os.environ.get("MEM0_BACKEND_READY_TIMEOUT", "40"))
-REUSE = os.environ.get("MEM0_PROXY_REUSE_SESSION", "1").strip().lower() not in ("0", "false", "no")
+def _reuse_setting(value) -> bool:
+    return str(value or "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+REUSE = _reuse_setting(os.environ.get("MEM0_PROXY_REUSE_SESSION"))
 HEALTH_URL = f"{BASE}/health"
 LOOPBACK = HOST in ("localhost", "::1") or HOST.startswith("127.")
 WATCH_EVERY = 1.0        # seconds between looks at the backend while a call is running
@@ -86,11 +90,14 @@ def _kickstart() -> None:
         _log(f"kickstart failed: {e}")
 
 
-async def _wait_ready(timeout: float) -> bool:
-    t0 = time.monotonic()
+async def _wait_ready(timeout: float, restart: bool = False) -> bool:
+    t0, next_restart = time.monotonic(), 0.0
     while time.monotonic() - t0 < timeout:
         if _listening():
             return True
+        if restart and time.monotonic() >= next_restart:
+            _kickstart()          # the previous try may have raced a still-exiting process
+            next_restart = time.monotonic() + 2.0
         await asyncio.sleep(0.5)
     return _listening()
 
@@ -249,8 +256,7 @@ async def main() -> None:
         async def __call__(self, context, call_next):
             if not _listening():
                 _log("backend down; kickstarting before forwarding")
-                _kickstart()
-                await _wait_ready(READY_TIMEOUT)
+                await _wait_ready(READY_TIMEOUT, restart=True)
             call = {"at": None}
             token = _CALL.set(call)
 
@@ -276,8 +282,7 @@ async def main() -> None:
 
     if not _listening():
         _log(f"backend not up; kickstarting {LABEL}")
-        _kickstart()
-    if not await _wait_ready(READY_TIMEOUT):
+    if not await _wait_ready(READY_TIMEOUT, restart=True):
         _log(f"WARNING: backend {URL} not ready after {READY_TIMEOUT}s; serving anyway")
 
     # what the backend serves decides what the instructions may mention
@@ -292,6 +297,9 @@ async def main() -> None:
         await proxy.run_async(transport="stdio", show_banner=False)
     finally:
         ka.cancel()
+        await upstream._drop()
+        if upstream.http is not None:
+            await upstream.http.aclose()
 
 
 if __name__ == "__main__":

@@ -13,7 +13,9 @@ runtime. Full Korean documentation, measurements and apply/rollback steps:
 `docs/recall-v2.ko.md`.
 
 Existing stores open in place; the new metadata is additive and old code ignores
-the new files/keys, so a code rollback does not require a data migration. The
+the new files/keys, so a code rollback does not require a data migration. While the
+old code is running, however, it can show expired, future, retired or superseded
+memories as current facts because it does not understand those fields. The
 reproducible comparison in `docs/benchmark.md` measures public `main` (`b8463e2`),
 the first public v2 snapshot (`a057eab`) and this release on the same synthetic
 2,314-memory store, machine and workload. Against public `main`, `search_memories`
@@ -23,7 +25,7 @@ release: text block 3,934 → 1,532 o200k tokens and total returned content
 7,876 → 3,073. Token figures are measured MCP payload size, not billed LLM usage.
 Tool definitions rise from 3,639 o200k tokens (16 tools) in `main` to 4,814
 (27 tools); `MEM0_TOOLSET=lean` is 3,455 (19 tools). Times were measured once, with
-the release candidate, before the review fixes; against public `main`:
+the release candidate and its then-default upstream session reuse, before the review fixes; against public `main`:
 `search_memories` warm p50 289–291 → 52–53 ms, start → first valid answer
 12.5–13.6 → 8.2–8.3 s, and 4 clients + writer p50 1,219–1,260 → 306–312 ms. These
 are synthetic same-machine measurements, not a guarantee.
@@ -88,11 +90,26 @@ are synthetic same-machine measurements, not a guarantee.
   optional `project`, `as_of`, `layer`); tags expand to aliases; clearly
   irrelevant hits are dropped. `MEM0_RECALL_PIPELINE=legacy` restores the exact
   previous path. `load_context`/`answer`/`memory://search` use v2 as well.
-- **Proxy reuses one upstream MCP session** and detects a backend restart via
-  `GET /health` (boot id) before sending the next call; calls are never
-  retried. Redundant per-call jsonschema re-validation in the relay is skipped
-  (`MEM0_PROXY_REUSE_SESSION`, `MEM0_PROXY_VALIDATE`). Backends or proxies from
-  the previous version still interoperate using per-call sessions.
+- **Proxy opens an independent upstream MCP session per call by default** and
+  detects backend restarts via `GET /health` (boot id); calls are never retried.
+  This prevents one oversized/failed concurrent request from poisoning the replies
+  of other writes. `MEM0_PROXY_REUSE_SESSION=1` is a lower-latency opt-in for
+  non-overlapping calls. Redundant per-call jsonschema re-validation in the relay
+  is skipped (`MEM0_PROXY_VALIDATE`). Previous-version backends and proxies still
+  interoperate.
+- **Runtime failure isolation:** the idle watchdog waits for every in-flight MCP call;
+  backend startup retries a launchd kickstart that raced a still-exiting process;
+  malformed, non-finite, short or slow reranker output falls back to light ranking
+  without breaking recall or prompts.
+- **Offline tools follow the installed store:** ingest, viewer, export and supersede
+  migration inherit absent `MEM0_*` settings from the launchd plist. They refuse
+  missing or interrupted stores instead of creating/exporting a partial one. The
+  viewer escapes every `<` in embedded JSON and highlights raw text before HTML
+  escaping. Tags normalize macOS NFD Hangul to NFC.
+- **Safer maintenance:** migration backup retention protects the backup just made and
+  ignores hand-named backup folders; an already-cosine store makes no new backup.
+  Re-running the installer with another supported Python moves the incompatible venv
+  aside before recreating it.
 - **Sidecar read once**: readers share one parsed copy, reloaded when the file
   changes; usage stats are flushed within `MEM0_ACCESS_FLUSH_SECONDS` (2), before
   any other sidecar write and on SIGTERM/shutdown instead of rewriting the file

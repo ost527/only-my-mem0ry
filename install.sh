@@ -21,6 +21,11 @@ echo "    mode:        direct store (no LLM); agent-driven memory"
 
 # ---- prerequisites ----
 command -v python3 >/dev/null || { echo "ERROR: python3 not found (need Python 3.10+)"; exit 1; }
+PY_MINOR="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' || {
+  echo "ERROR: Python $PY_MINOR is too old; install Python 3.10+ and run this installer again."
+  exit 1
+}
 
 # ---- settings: decided (and refused, if the installed plist is unreadable) before any change ----
 PLIST="$LA/$SERVER_LABEL.plist"
@@ -31,6 +36,14 @@ mkdir -p "$HOME/Library/Logs" "$LA"
 
 # ---- python venv + deps ----
 echo "==> creating venv + installing deps (downloads torch etc; may take several minutes)..."
+if [ -e "$REPO/.venv" ]; then
+  VENV_MINOR="$("$REPO/.venv/bin/python3" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
+  if [ "$VENV_MINOR" != "$PY_MINOR" ]; then
+    VENV_BACKUP="$REPO/.venv.bak.$(date +%Y%m%d-%H%M%S)-$$"
+    mv "$REPO/.venv" "$VENV_BACKUP"
+    echo "    existing Python ${VENV_MINOR:-unknown} venv moved to: $VENV_BACKUP"
+  fi
+fi
 python3 -m venv "$REPO/.venv"
 "$REPO/.venv/bin/python3" -m pip install -q -U pip
 "$REPO/.venv/bin/python3" -m pip install -q -r "$REPO/requirements.txt"
