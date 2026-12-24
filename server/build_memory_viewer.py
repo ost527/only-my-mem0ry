@@ -33,14 +33,14 @@ def load_memories(chroma_path: str, collection: str, user: str, stats: dict = No
     """All memories for `user` ('' = every user) straight from Chroma metadata (text lives
     in metadata['data']; Chroma 'documents' is None for mem0). stats["other_users"] gets
     the number of memories left out because they belong to someone else."""
-    import chromadb
-
     db = os.path.join(chroma_path, "chroma.sqlite3")
     if not os.path.isfile(db):
         raise FileNotFoundError(f"no Chroma store at {chroma_path} (missing chroma.sqlite3)")
     partial = interrupted_migration(chroma_path)
     if partial:
         raise RuntimeError(partial)
+
+    import chromadb
     client = chromadb.PersistentClient(path=chroma_path)
     col = client.get_collection(collection)
     res = col.get(include=["metadatas"])  # no limit => all records
