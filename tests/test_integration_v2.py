@@ -576,6 +576,31 @@ def test_a_third_preference_does_not_cost_the_value(srv):
     assert _proposed(srv, uid) == []
 
 
+# Another word that begins like the first one, or has to do with it (both are close for the model).
+_NEIGHBOURS = """
+    The employer pays for the health insurance | The employee pays for the health insurance
+    The office uses wire headsets | The office uses wireless headsets
+    The ticket costs seven dollars | The ticket costs seventy dollars
+    고객은 이메일로 받는다 | 고객사는 이메일로 받는다
+    주간 회의록 작성은 민지가 맡는다 | 주간 회의록 작성은 민서가 맡는다
+    배포 승인은 개발팀이 한다 | 배포 승인은 개발팀장이 한다
+    The user prefers fast animations | The user prefers slow animations
+    사용자는 빠른 애니메이션을 선호한다 | 사용자는 느린 애니메이션을 선호한다""".strip().split("\n    ")
+
+
+@pytest.mark.parametrize("pair", _NEIGHBOURS)
+def test_a_similar_word_is_asked_with_both_words(srv, pair):
+    one, other = pair.split(" | ")
+    for n, texts in enumerate(((one, other), (other, one))):
+        uid = f"v2_neighbour_{_NEIGHBOURS.index(pair)}_{n}"
+        ids = [_id(srv.add_memory(t, user_id=uid)) for t in texts]
+        p, = _proposed(srv, uid)
+        assert p["kind"] == "resolve_conflict" and p["action"]["keep"] == ids[1]
+        old, new = (next(w for w in t.split() if w not in other_text.split())
+                    for t, other_text in (texts, texts[::-1]))
+        assert f"{old} → {new}" in p["summary"], p
+
+
 @pytest.mark.parametrize("kind", ["merge_duplicates", "merge_preferences"])
 @pytest.mark.parametrize("case", _LEFT_OUT)
 def test_pending_merge_that_would_lose_a_value_is_refused(srv, case, kind):
@@ -594,16 +619,15 @@ def test_pending_merge_that_would_lose_a_value_is_refused(srv, case, kind):
     def review(uid, pid, decision, **kw):
         return srv.review_consolidation(pid, decision, user_id=uid, **kw).structured_content
     uid = f"v2_left_out_pending_{case}_{kind}"
-    pid, ids = left(uid, keep=1)
-    before = srv._snapshot(srv._load_meta(), ids)
-    res = review(uid, pid, "approve", merged_text="Must not be written")
-    assert not res["ok"] and res["status"] == "stale" and not res["changes"], res
-    assert not aux.oplog(pid) and srv._snapshot(srv._load_meta(), ids) == before
-    assert _proposed(srv, uid) == [] and aux.get_proposal(pid)["status"] == "stale"
-    # the one that names the value stays: nothing to lose, so the approval still counts --
-    # unless the newer one says something else instead of leaving it out (a unix socket)
-    pid, ids = left(uid + "_kept", keep=0)
-    assert review(uid + "_kept", pid, "approve")["ok"] == (case != "another_fact")
+    for keep in (1, 0):                      # also when the one that names the value would stay
+        pid, ids = left(f"{uid}_{keep}", keep)
+        before = srv._snapshot(srv._load_meta(), ids)
+        res = review(f"{uid}_{keep}", pid, "approve", merged_text="Must not be written")
+        assert not res["ok"] and res["status"] == "stale" and not res["changes"], res
+        assert " → " in res["message"], res                      # the words that differ
+        assert not aux.oplog(pid) and srv._snapshot(srv._load_meta(), ids) == before
+        assert _proposed(srv, f"{uid}_{keep}") == []
+        assert aux.get_proposal(pid)["status"] == "stale"
     # an answered question is not asked again
     pid, ids = left(uid + "_rejected", keep=1)
     assert review(uid + "_rejected", pid, "reject")["ok"]
@@ -744,7 +768,7 @@ _STANDING = {
                        "For the code editor the user prefers a dark color theme",
                        "User now wants the dark color theme in the code editor"),
 }
-_ONCE_MORE = "The user wants dark color themes in the code editor"     # one_preference again
+_ONCE_MORE = "The user likes the dark color theme in the code editor"     # one_preference again
 
 
 def _standing(srv, uid, pair, older=(), newer=()):

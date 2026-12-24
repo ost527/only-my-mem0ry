@@ -153,7 +153,7 @@ from mem0_consolidate import (  # noqa: E402
     text_hash as _thash, analyze as _consolidation_analyze, proposal_id as _proposal_id,
     expired_working as _expired_working, duplicates as _duplicates, disagreeing as _disagreeing,
     named_values as _named_values, loses_value as _loses_value, difference as _difference,
-    may_replace as _may_replace, both_preferences as _both_preferences,
+    same_statement as _same_statement, both_preferences as _both_preferences,
     stands_in as _stands_in, joined_labels as _joined_labels, HOLD_TOGETHER as _HOLD_TOGETHER,
 )
 import mem0_schemas as schemas  # noqa: E402
@@ -4139,8 +4139,9 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
                         and not is_conflict_pair(c.texts[i], c.texts[j]):
                     apart.add((i, j))
                     continue
-                same = (recall.jaccard(c.tsets[i], c.tsets[j]) >= _CONSOLIDATE_JACCARD
-                        and not is_conflict_pair(c.texts[i], c.texts[j]))
+                same = not is_conflict_pair(c.texts[i], c.texts[j]) and (
+                    recall.jaccard(c.tsets[i], c.tsets[j]) >= _CONSOLIDATE_JACCARD
+                    or _same_statement(c.texts[i], c.texts[j]))      # 비운다/비웁니다
                 (keep_dup if same else band).append((i, j, s_))
             dup_pairs = keep_dup
             configured = {p: set(s["aliases"]) for p, s in _projects.projects().items()}
@@ -4234,20 +4235,16 @@ def _too_many_note(n: int) -> str:
             "contradictions and repeated preferences were not looked for.")
 
 
-def _merge_costs(p: dict, texts: dict, meta: dict, uid: str) -> str:
-    """What approving this merge would hide ('' for nothing): the words in which the memory to
-    keep differs from one that it may not replace by the rules of the analysis. Proposals
+def _merge_costs(p: dict, texts: dict, meta: dict) -> str:
+    """What approving this merge could hide ('' for nothing): the words in which the memory to
+    keep differs from one that does not say the same by the rules of the analysis. Proposals
     made before these rules are read by them as well."""
-    c = _corpus(uid)
-    docs = {mid: {"id": mid, "text": texts[mid], "pinned": mid in meta["pinned"],
-                  "type": meta["types"].get(mid) or "",
-                  "created": c.created.get(mid) or "", "updated": c.updated.get(mid) or ""}
+    docs = {mid: {"text": texts[mid], "type": meta["types"].get(mid) or ""}
             for mid in p["member_ids"]}
     keep = docs[p["action"]["keep"]]
-    return "; ".join(
-        f"{mid[:8]}: {_difference(texts[mid], keep['text']) or 'worded differently'}"
-        for mid in p["action"]["supersede"]
-        if not _may_replace(keep, docs[mid], loose=_both_preferences(keep, docs[mid])))
+    return "; ".join(f"{mid[:8]}: {_difference(texts[mid], keep['text'])}"
+                     for mid in p["action"]["supersede"] if not _same_statement(
+                         keep["text"], texts[mid], _both_preferences(keep, docs[mid])))
 
 
 def _snapshot(meta: dict, ids: list) -> dict:
@@ -4595,14 +4592,14 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                                                "or yes/no), so a merge would hide one; run "
                                                "propose_consolidation again for a "
                                                "resolve_conflict proposal; nothing was changed")
-            # a merge proposal made before the kept memory had to say all the others say
-            costs = _merge_costs(p, current, meta, uid) if p["kind"] in (
+            # a merge proposal made before the memories had to say the same
+            costs = _merge_costs(p, current, meta) if p["kind"] in (
                 "merge_duplicates", "merge_preferences") else ""
             if costs:
                 aux.set_proposal(proposal_id, status="stale", decision_note=passing)
-                return res(False, "stale", "the memory to keep does not say all that the others "
-                                           f"say (replaced → kept, {costs}), so this may hide a "
-                                           "fact that still holds; run propose_consolidation "
+                return res(False, "stale", "the memory to keep does not say the same as the "
+                                           f"others (replaced → kept, {costs}), so this may hide "
+                                           "a fact that still holds; run propose_consolidation "
                                            "again; nothing was changed")
             if p["kind"] in _HOLD_TOGETHER:
                 now, keep = datetime.datetime.now().astimezone(), p["action"]["keep"]
