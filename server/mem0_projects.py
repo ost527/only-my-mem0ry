@@ -65,6 +65,29 @@ def clean_projects(data) -> dict:
     return {**data, "projects": clean}
 
 
+def with_aliases(data: dict, project: str, aliases, absorb=()) -> dict:
+    """`data` (projects.json) with `aliases` added to `project`, or to the project that has
+    that name as an alias. The projects in `absorb` were renamed to it: their entries move
+    into it. ValueError when an alias belongs to yet another project."""
+    projects = {p: dict(spec) for p, spec in data.get("projects", {}).items()}
+    owner = {norm_key(n): p for p, spec in projects.items() for n in (p, *spec["aliases"])}
+    target = owner.get(norm_key(project), project.strip().lower())
+    gone = [p for p in projects if p != target and norm_key(p) in set(map(norm_key, absorb))]
+    names = set(aliases).union(gone, *(projects[p]["aliases"] for p in gone))
+    for name in sorted(names):
+        if owner.get(norm_key(name)) not in (None, target, *gone):
+            raise ValueError(f"'{name}' belongs to the project '{owner[norm_key(name)]}' now "
+                             "(project_aliases)")
+    spec = {}
+    for p in (*gone, target):                    # keep settings we do not know
+        spec.update(projects.pop(p, {}))
+    known = {norm_key(target)}
+    spec["aliases"] = list((data.get("projects", {}).get(target) or {}).get("aliases") or [])
+    known |= set(map(norm_key, spec["aliases"]))
+    spec["aliases"] += [n for n in sorted(names) if norm_key(n) not in known]
+    return clean_projects({**data, "projects": {**projects, target: spec}})
+
+
 class Projects:
     """Loaded projects.json, re-read when the file changes."""
 

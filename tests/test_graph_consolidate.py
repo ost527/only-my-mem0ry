@@ -1,5 +1,6 @@
 """Unit tests for entity mentions, multi-hop spreading and consolidation analyzers."""
 from mem0_graph import mention_keys, mention_surfaces, spread, hubs_of
+from mem0_projects import with_aliases
 from mem0_consolidate import (
     analyze, covers, difference, duplicates, conflicts, preferences, expired_working, runlogs,
     rename_pairs, aliases, proposal_id, text_hash,
@@ -286,6 +287,65 @@ class TestConsolidate:
                                     "aliases": ["local-recall-mcp", "recall-mcp"]}
         assert aliases(docs, {"nova-recall": {"local-recall-mcp", "recall-mcp"}}) == []
 
+    A_B, B_C = "Renamed ferry-api to barge-api.", "Renamed barge-api to tug-api."
+
+    def _aliases(self, docs, configured):
+        out = aliases(docs, configured)
+        data = {"projects": {p: {"aliases": sorted(a)} for p, a in configured.items()}}
+        for p in out:
+            act = p["action"]
+            data = with_aliases(data, act["project"], act["aliases"], act.get("absorb", ()))
+        now = {p: set(spec["aliases"]) for p, spec in data["projects"].items()}
+        assert aliases(docs, now) == []                      # nothing left to ask
+        return out, now
+
+    def test_a_project_renamed_twice_goes_under_its_last_name(self):
+        both = [_doc(1, self.A_B), _doc(2, self.B_C)]
+        whole = {"tug-api": {"ferry-api", "barge-api"}}
+        for docs, configured in ((both, {}), (both, {"barge-api": {"ferry-api"}}),
+                                 (both[1:], {"barge-api": {"ferry-api"}}),
+                                 (both, {"barge-api": {"ferry-api"}, "tug-api": set()})):
+            out, now = self._aliases(docs, configured)
+            assert len(out) == 1 and now == whole, (configured, now)
+        assert out[0]["action"]["absorb"] == ["barge-api"] and "barge-api" in out[0]["summary"]
+
+    def test_a_new_name_that_is_an_alias_leads_to_its_project(self):
+        out, now = self._aliases([_doc(1, self.A_B)], {"harbor": {"barge-api"}, "other": set()})
+        assert out[0]["action"]["project"] == "harbor"
+        assert now == {"harbor": {"barge-api", "ferry-api"}, "other": set()}
+        out, now = self._aliases([_doc(1, self.B_C)], {"harbor": {"barge-api"}})
+        assert now == {"harbor": {"barge-api", "tug-api"}}   # an alias that was renamed itself
+        # the spelling that is configured is the one that is used
+        out, now = self._aliases([_doc(1, "Renamed ferry-api to barge_api.")], {"barge-api": set()})
+        assert now == {"barge-api": {"ferry-api"}}
+
+    def test_a_name_taken_back_ends_the_chain(self):
+        back = [_doc(1, self.A_B), _doc(2, "Renamed barge-api to ferry-api.")]
+        assert self._aliases(back, {})[1] == {"ferry-api": {"barge-api"}}
+        assert self._aliases(back, {"barge-api": {"ferry-api"}})[0] == []        # one project already
+
+    def test_a_name_of_another_project_is_left_there(self):
+        assert self._aliases([_doc(1, self.A_B)], {"other": {"ferry-api"}, "barge-api": set()})[0] == []
+
+    def test_copies_marked_differently_are_not_one(self):
+        def merged(a, b, kind="merge_duplicates", pin=False):
+            docs = [_doc(1, "배포는 금요일에 한다", **a), _doc(2, "배포는 금요일에 한다.", **b)]
+            return [p["kind"] for p in analyze(docs, [(0, 1, 0.99)], [], {})] == [kind]
+        for key, one, other in (("type", "decision", "fact"), ("origin", "explicit", "inferred"),
+                                ("confidence", "high", "low"),
+                                ("explicit_layer", "semantic", "procedural")):
+            assert not merged({key: one}, {key: other}), key
+            for a, b in (({key: one}, {key: one}), ({key: one}, {}), ({}, {key: one})):
+                assert merged(a, b), (key, a, b)
+        # a one-off record is kept out of ordinary recall, so it does not stand in for a fact
+        assert not merged({}, {"explicit_layer": "episodic", "layer": "episodic"})
+        assert not merged({"type": "event", "layer": "episodic"}, {})
+        # a third copy must not bring two different marks together
+        docs = [_doc(1, "배포는 금요일에 한다", type="fact"), _doc(2, "배포는 금요일에 한다!"),
+                _doc(3, "배포는 금요일에 한다.", type="decision")]
+        p, = analyze(docs, [(0, 1, 0.99), (0, 2, 0.99), (1, 2, 0.99)], [], {})
+        assert p["member_ids"] == ["m2", "m3"]
+
     def test_proposal_id_is_stable_and_version_bound(self):
         a = proposal_id("k", [("m1", "h1"), ("m2", "h2")])
         assert a == proposal_id("k", [("m2", "h2"), ("m1", "h1")])
@@ -501,9 +561,14 @@ class TestWhatMayBeCalledAMerge:
             assert p["kind"] == "merge_duplicates" and p["action"]["keep"] == "m2", (old, new)
 
     def test_a_pinned_memory_replaces_a_newer_one_only_for_its_spelling(self):
-        for old, new, _ in self.OTHER:
-            assert self._asked(old, new, pinned=True) == [], (old, new)
-        assert self._asked("백업은 밤에 돈다", "백업은 밤마다 돈다", pinned=True) == []
+        for old, new, _ in (*self.OTHER, ("백업은 밤에 돈다", "백업은 밤마다 돈다", "")):
+            assert not [p for p in self._asked(old, new, pinned=True)
+                        if p["kind"] != "resolve_conflict"], (old, new)
+        # a contradiction with it is asked about, and the question says that it is pinned
+        for texts in (self.OTHER[0][:2], ("세션 만료 시간은 30분이다", "세션 만료 시간은 45분이다")):
+            p, = self._asked(*texts, pinned=True)
+            assert p["kind"] == "resolve_conflict" and p["action"]["keep"] == "m2"
+            assert p["evidence"]["pinned"] == ["m1"] and "m1 is pinned" in p["summary"]
         p, = self._asked("배포 승인은 두 사람이 한다", "배포 승인은 두 사람이 한다.", pinned=True)
         assert p["kind"] == "merge_duplicates" and p["action"]["keep"] == "m1"
 

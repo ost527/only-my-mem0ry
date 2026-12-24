@@ -79,9 +79,11 @@ APART_IN_TIME = ("these memories do not hold together (one starts later, or the 
                  "stay ends first, has expired or is no longer active)")
 WITHDRAWN = "the analysis no longer proposes this"
 FEEDBACK_WITHDRAWN = "the feedback behind this proposal was withdrawn"
+MEMBER_CHANGED = "its memory was edited, deleted or left normal recall after the feedback"
 # Notes on a stale proposal that nobody decided and whose reason can pass (validity is not
 # part of the id): it is asked again when the analysis finds it again.
-REOPENABLE = (DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN, FEEDBACK_WITHDRAWN)
+REOPENABLE = (DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN, FEEDBACK_WITHDRAWN,
+              MEMBER_CHANGED)
 
 
 class AuxUnavailable(RuntimeError):
@@ -404,6 +406,34 @@ class AuxStore:
             db.execute("UPDATE feedback SET memory_id=? WHERE memory_id=? AND text_hash=?",
                        (new_id, old_id, text_hash))
             return moved
+
+    def current_id(self, mid) -> str:
+        """The id a memory has now, after any number of deletions and restores."""
+        seen = set()
+        while mid not in seen:
+            seen.add(mid)
+            rows = self._q("SELECT new_id FROM id_remap WHERE old_id=?", (mid,))
+            mid = rows[0]["new_id"] if rows else mid
+        return mid
+
+    def evidence_of(self, mid) -> list:
+        """[[relation id, text hash]] of the live relations that cite a memory."""
+        return [[r["relation_id"], r["text_hash"]] for r in self._q(
+            "SELECT e.relation_id, e.text_hash FROM relation_evidence e JOIN relations r "
+            "ON r.id=e.relation_id WHERE e.memory_id=? AND r.removed_at IS NULL "
+            "ORDER BY e.relation_id", (mid,))]
+
+    def change_evidence(self, mid, old, new) -> None:
+        """Turn the relations `mid` is cited for from `old` into `new` (evidence_of);
+        what is in neither stays. Doing it twice changes nothing more."""
+        old, new = {tuple(x) for x in old}, {tuple(x) for x in new}
+        with self.tx() as db:
+            for rid, h in old - new:
+                db.execute("DELETE FROM relation_evidence WHERE relation_id=? AND memory_id=? AND "
+                           "text_hash=?", (rid, mid, h))
+            for rid, h in new - old:
+                db.execute("INSERT OR IGNORE INTO relation_evidence(relation_id, memory_id, "
+                           "text_hash, created_at) VALUES (?,?,?,?)", (rid, mid, h, _now()))
 
     def stats(self) -> dict:
         out = {}

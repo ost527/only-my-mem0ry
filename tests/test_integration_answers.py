@@ -513,7 +513,9 @@ def test_a_changed_fact_is_asked_about_not_called_a_duplicate(srv, case):
     # pinned, the older one replaces nothing -- nor through a proposal an earlier build left
     srv.pin_memory(ids[0])
     try:
-        assert srv.propose_consolidation(user_id=uid).structured_content["proposals"] == []
+        p, = srv.propose_consolidation(user_id=uid).structured_content["proposals"]
+        assert p["kind"] == "resolve_conflict" and p["action"]["keep"] == ids[1]
+        assert f"{ids[0][:8]} is pinned" in p["summary"]
         members = [(mid, srv._thash(srv._memory_text(mid))) for mid in ids]
         pid = srv._proposal_id("merge_duplicates", members)
         srv._get_aux().upsert_proposal(

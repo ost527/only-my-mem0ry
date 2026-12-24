@@ -108,6 +108,25 @@ def stands_in(keep: dict, other: dict) -> bool:
     return not (starts and ends) or max(starts) < min(ends)
 
 
+def joined_labels(docs: list) -> "dict | None":
+    """The type, origin, confidence and layer the survivor of a merge gets, or None when two
+    of the memories were given different ones: a search by what is lost would miss the fact.
+    Marks the survivor lacks are handed on, but not a layer that expires it or takes it out
+    of ordinary recall."""
+    if len({(d.get("explicit_layer") or ("episodic" if d.get("type") == "event" else ""))
+            == "episodic" for d in docs}) > 1:
+        return None
+    out = {}
+    for key in ("type", "origin", "confidence", "explicit_layer"):
+        given = {d[key] for d in docs if d.get(key)}
+        if len(given) > 1:
+            return None
+        out[key] = "".join(given)
+    if out["explicit_layer"] == "working":
+        out["explicit_layer"] = ""
+    return out
+
+
 def disagreeing(texts) -> bool:
     """True when two of `texts` disagree on a number, day, boolean or negation
     (is_conflict_pair). Such memories are never merged as duplicates, even when a
@@ -660,18 +679,22 @@ def conflicts(docs: list, band_pairs: list, changed=()) -> list:
             continue
         seen.add((i, j))
         older, newer = _older_newer(a, b)
-        if older.get("pinned") or not stands_in(newer, older):
+        if not stands_in(newer, older):
             continue
+        pinned = [d["id"] for d in (older, newer) if d.get("pinned")]
+        note = (f"; {older['id'][:8]} is pinned, so after an approval pin {newer['id'][:8]} instead"
+                if older["id"] in pinned else "")
         diff = difference(older["text"], newer["text"])
         out.append(_proposal(
             "resolve_conflict", [older, newer],
             {"cosine": round(s, 3), "reason": "the same wording with other words" if words else
              "same subject, disagreeing number/day/boolean",
-             "older": older["id"], "newer": newer["id"], "differs": diff},
+             "older": older["id"], "newer": newer["id"], "differs": diff,
+             **({"pinned": pinned} if pinned else {})},
             {"op": "supersede", "keep": newer["id"], "supersede": [older["id"]]},
-            (f"same wording except {diff}: if this changed, approve and the newer one "
+            (f"same wording except {diff}{note}: if this changed, approve and the newer one "
              f"({newer['id'][:8]}) supersedes {older['id'][:8]}; if both are true, reject" if words
-             else f"possible contradiction ({diff}); if the newer one ({newer['id'][:8]}) is right, "
+             else f"possible contradiction ({diff}){note}; if the newer one ({newer['id'][:8]}) is right, "
                   f"it supersedes {older['id'][:8]} -- confirm before approving")))
     return out
 
@@ -731,7 +754,8 @@ def _groups(docs: list, pairs: list, apart=(), **how) -> list:
                 i = todo.pop()
                 if i in left and stands_in(docs[keep], docs[i]) \
                         and (min(i, keep), max(i, keep)) not in apart \
-                        and (i == keep or may_replace(docs[keep], docs[i], **how)):
+                        and (i == keep or may_replace(docs[keep], docs[i], **how)) \
+                        and joined_labels([docs[k] for k in (*group, i)]) is not None:
                     left.remove(i)
                     group.append(i)
                     todo += links[i]
@@ -806,42 +830,55 @@ def rename_pairs(text: str) -> list:
 
 
 def aliases(docs: list, configured: dict) -> list:
-    """configured: canonical project -> set of aliases already in projects.json."""
-    edges, evidence = {}, {}
-    for d in docs:
-        if not _active(d):
-            continue
-        for old, new in rename_pairs(d["text"]):
-            edges[old] = new
-            evidence.setdefault((old, new), []).append(d)
-
-    def final(name, hops=0):
-        return final(edges[name], hops + 1) if name in edges and hops < 10 else name
-
+    """configured: canonical project -> set of aliases already in projects.json. A rename is
+    followed to the last name, and from there to the project that has that name. A configured
+    project that was itself renamed moves under its new name with its aliases (`absorb`)."""
+    edges, spelled, evidence = {}, {}, {}        # by norm_key: old -> new; the name; its memories
+    for d in sorted(docs, key=lambda d: (d.get("created") or "", d["id"])):
+        for old, new in rename_pairs(d["text"]) if _active(d) else ():
+            o, n = norm_key(old), norm_key(new)
+            spelled.update({o: old, n: new})
+            back = n                                # renamed back: the later statement holds
+            while back in edges and back != o:
+                back = edges[back]
+            if back == o:
+                edges.pop(n, None)
+            edges[o] = n
+            evidence.setdefault((o, n), []).append(d)
+    owner = {norm_key(a): p for p, als in configured.items() for a in (p, *als)}
     groups = {}
     for old in edges:
-        groups.setdefault(final(old), set()).add(old)
+        last = old
+        while last in edges:
+            last = edges[last]
+        groups.setdefault(last, []).append(old)
     out = []
-    known = {norm_key(a) for als in configured.values() for a in als} | {
-        norm_key(p) for p in configured}
-    for canon, olds in sorted(groups.items()):
-        new_aliases = sorted(o for o in olds if norm_key(o) not in known)
-        if not new_aliases:
+    for last, olds in sorted(groups.items()):
+        renamed = {owner[o] for o in olds if o in owner and norm_key(owner[o]) == o}
+        target, new = owner.get(last), set(olds)
+        if target is None:
+            others = {owner[o] for o in olds if o in owner} - renamed
+            target = spelled[last]
+            if not renamed and len(others) == 1:    # an alias of it was renamed: one more name
+                target = others.pop()
+                new.add(last)
+        absorb = sorted(renamed - {target})
+        names = {spelled[o] for o in new if o not in owner}.union(
+            absorb, *(configured[p] for p in absorb))
+        if not names:
             continue
-        ev_docs, seen = [], set()
-        for (old, new), ds in evidence.items():
-            if old in olds:
-                for d in ds:
-                    if d["id"] not in seen:
-                        seen.add(d["id"])
-                        ev_docs.append(d)
+        ev_docs = {d["id"]: d for (o, n), ds in evidence.items()
+                   if o in olds and edges[o] == n for d in ds}
+        names = sorted(names)
         out.append(_proposal(
-            "project_alias", ev_docs,
+            "project_alias", list(ev_docs.values()),
             {"reason": "rename statement(s) found", "renames": sorted(
-                f"{o} -> {edges[o]}" for o in olds)},
-            {"op": "add_aliases", "project": canon, "aliases": new_aliases},
-            f"treat {', '.join(new_aliases)} as former name(s) of {canon} "
-            f"(adds aliases to projects.json; memories are not retagged)"))
+                f"{spelled[o]} -> {spelled[edges[o]]}" for o in olds)},
+            {"op": "add_aliases", "project": target, "aliases": names,
+             **({"absorb": absorb} if absorb else {})},
+            f"treat {', '.join(names)} as {'other' if last in new else 'former'} name(s) of {target} "
+            + (f"(the project {', '.join(absorb)} moves under that name with its aliases" if absorb
+               else "(adds aliases to projects.json") + "; memories are not retagged)"))
     return out
 
 

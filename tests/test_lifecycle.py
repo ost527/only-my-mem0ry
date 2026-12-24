@@ -1,5 +1,6 @@
 """Unit tests for memory layers and valid-time intervals (as_of semantics)."""
 import datetime
+import json
 import time
 
 import pytest
@@ -9,7 +10,10 @@ from mem0_lifecycle import (
     query_window, interval, overlaps, valid_now, SETTABLE_LAYERS,
     bring_back, cannot_replace, in_gap, links_of, local_day, not_current, state_mark,
 )
-from mem0_store import forget_supersede, load_meta, record_supersede
+from mem0_store import (
+    apply_labels, change_status, forget_memory, forget_supersede, load_meta, record_supersede,
+    relations_of,
+)
 
 
 def _meta():
@@ -135,6 +139,10 @@ def _days_ago(n):
     return datetime.datetime.now().astimezone() - datetime.timedelta(days=n)
 
 
+def _stamp(n):
+    return _days_ago(n).isoformat(timespec="seconds")
+
+
 class _Facts:
     """Memories stored on given days; replaced and taken up again at given times."""
 
@@ -240,6 +248,35 @@ class TestWhenAFactHeld:
         assert local_day(late.astimezone(datetime.timezone.utc).isoformat()) == "2026-12-31"
         assert local_day("2026-12-31") == "2026-12-31" and local_day(None) == ""
 
+    def test_a_start_or_end_later_or_earlier_today_shows_the_time(self):
+        f = _Facts(a=9)
+        now = datetime.datetime.now().astimezone()
+        soon, ago = now + datetime.timedelta(minutes=2), now - datetime.timedelta(minutes=2)
+        for moment, key, word in ((soon, "from", "NOT VALID BEFORE"), (ago, "to", "EXPIRED")):
+            if moment.date() != now.date():
+                pytest.skip("two minutes from midnight")
+            f.meta["validity"]["a"] = {key: moment.astimezone(datetime.timezone.utc).isoformat()}
+            mark = state_mark("a", f.meta, f.created)
+            assert mark.endswith(f"{word} {moment:%Y-%m-%d %H:%M}"), mark
+        f.meta["validity"]["a"] = {"to": f"{now:%Y-%m-%d}"}                 # a date is a day
+        assert state_mark("a", f.meta, f.created) == f"⌛EXPIRED {now:%Y-%m-%d}"
+        f.meta["validity"]["a"] = {"from": "2999-01-01T11:41:00"}           # and so is another day
+        assert state_mark("a", f.meta, f.created) == "⏳NOT VALID BEFORE 2999-01-01"
+
+    @pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs tzset")
+    def test_a_day_that_starts_at_one_ends_at_midnight(self, monkeypatch):
+        monkeypatch.setenv("TZ", "Africa/Cairo")
+        time.tzset()
+        try:
+            for year in range(2024, 2030):          # summer time begins at midnight on a Friday
+                day = datetime.date(year, 4, 24)
+                for d in (day + datetime.timedelta(days=n) for n in range(8)):
+                    end = query_window(d.isoformat())[1]
+                    assert end == query_window((d + datetime.timedelta(days=1)).isoformat())[0], d
+        finally:
+            monkeypatch.undo()
+            time.tzset()
+
     @pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs tzset")
     def test_a_date_has_the_offset_of_its_own_day(self, monkeypatch):
         monkeypatch.setenv("TZ", "America/New_York")
@@ -253,3 +290,88 @@ class TestWhenAFactHeld:
         finally:
             monkeypatch.undo()
             time.tzset()
+
+
+class TestTheTimeAFactStoppedHolding:
+    """Whatever is done to a memory later, as_of keeps saying when it held."""
+
+    def _ends(self, f, mid):
+        return interval(mid, f.meta, f.created)[1]
+
+    def test_retiring_what_was_replaced_keeps_the_time_it_was_replaced(self):
+        f = _Facts(old=9, new=5)
+        record_supersede(f.meta, "new", ["old"])
+        bring_back("old", f.meta, f.created)                     # A -> B -> A
+        record_supersede(f.meta, "old", ["new"])
+        f.meta["status_ts"]["new"] = _stamp(2)
+        before = interval("new", f.meta, f.created)
+        assert before[1] == parse_when(_stamp(2))[0]
+        change_status(f.meta, "new", "retired")
+        assert f.meta["status"]["new"] == "retired"
+        assert interval("new", f.meta, f.created)[:2] == before[:2]
+        change_status(f.meta, "new", "superseded")               # and back
+        assert interval("new", f.meta, f.created)[:2] == before[:2]
+
+    def test_replacing_what_was_retired_keeps_the_time_it_was_retired(self):
+        f = _Facts(old=9)
+        change_status(f.meta, "old", "retired")
+        f.meta["status_ts"]["old"] = _stamp(6)
+        f.created["new"] = _stamp(1)
+        record_supersede(f.meta, "new", ["old"])
+        assert f.meta["status"]["old"] == "superseded"
+        assert self._ends(f, "old") == parse_when(_stamp(6))[0]
+        change_status(f.meta, "old", "retired")                  # over and over
+        record_supersede(f.meta, "new", ["old"])
+        assert self._ends(f, "old") == parse_when(_stamp(6))[0]
+        bring_back("old", f.meta, f.created)
+        gap, = links_of(f.meta)[1]["old"]
+        assert gap[0] == parse_when(_stamp(6))[0]
+        assert not {"at", "retired"} & set(f.meta["supersedes"]["new"])
+        assert self._ends(f, "old") is None
+
+    def test_a_deleted_memory_leaves_no_time_behind(self):
+        f = _Facts(old=9, new=5)
+        record_supersede(f.meta, "new", ["old"])
+        change_status(f.meta, "old", "retired")
+        assert f.meta["supersedes"]["new"]["at"]
+        forget_supersede(f.meta, "old")
+        assert f.meta["supersedes"] == {}
+
+    def test_relations_come_back_under_a_new_id(self):
+        def renamed(value, old, new):
+            return json.loads(json.dumps(value).replace(f'"{old}"', f'"{new}"'))
+        for gone in ("a", "b", "c"):
+            f = _Facts(a=9, b=5, c=3)
+            record_supersede(f.meta, "b", ["a"])
+            bring_back("a", f.meta, f.created)
+            record_supersede(f.meta, "a", ["b"])
+            record_supersede(f.meta, "c", ["a"], "moved")
+            change_status(f.meta, "b", "retired")
+            was = {k: renamed(f.meta[k], gone, "x") for k in ("status", "status_ts", "supersedes")}
+            labels = {"status": f.meta["status"].get(gone), "status_ts": f.meta["status_ts"].get(gone),
+                      "relations": relations_of(f.meta, gone)}
+            forget_memory(f.meta, gone)
+            assert repr(gone) not in repr(f.meta)
+            apply_labels(f.meta, "x", labels)
+            now = {k: f.meta[k] for k in was}
+            assert now["status"] == was["status"] and now["status_ts"] == was["status_ts"]
+            assert {k: {**v, "replaces": sorted(v["replaces"])} for k, v in now["supersedes"].items()} \
+                == {k: {**v, "replaces": sorted(v["replaces"])} for k, v in was["supersedes"].items()}
+
+    def test_a_restored_replacement_does_not_hide_what_holds_again(self):
+        f = _Facts(old=9, new=5)
+        record_supersede(f.meta, "new", ["old"])
+        relations = relations_of(f.meta, "new")
+        forget_memory(f.meta, "new")
+        bring_back("old", f.meta, f.created)
+        apply_labels(f.meta, "x", {"relations": relations})
+        assert f.meta["status"] == {} and f.meta["supersedes"] == {}
+
+    def test_a_null_entry_reads_as_an_absent_one(self, tmp_path):
+        path = tmp_path / "meta.json"
+        path.write_text('{"supersedes": {"a": null, "b": {"replaces": ["c"]}}, "tags": {"a": null}, '
+                        '"status": {"a": null}}')
+        meta = load_meta(str(path))
+        assert meta["supersedes"] == {"b": {"replaces": ["c"]}}
+        assert meta["tags"] == {} == meta["status"]
+        assert record_supersede(meta, "a", ["d"]) == ["d"]

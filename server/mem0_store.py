@@ -12,6 +12,7 @@ import re
 import json
 import glob
 import shlex
+import copy
 import time
 import fcntl
 import shutil
@@ -221,6 +222,8 @@ def load_meta(path: str) -> dict:
         if not isinstance(meta[key], kind):
             raise StateUnreadable(path, f"'{key}' is not a JSON "
                                         f"{'array' if kind is list else 'object'}")
+        if kind is dict:                # a null entry reads as an absent one
+            meta[key] = {k: v for k, v in meta[key].items() if v is not None}
     meta["pinned"] = [mid for mid in meta["pinned"] if isinstance(mid, str)]
     return meta
 
@@ -313,13 +316,17 @@ def forget_memory(meta: dict, mid: str) -> None:
     forget_supersede(meta, mid)
 
 
+_RELATION_LABELS = ("supersedes", "relations")      # labels that are not a map of their own
+
+
 def apply_labels(meta: dict, mid: str, labels: dict) -> list:
     """Write the sidecar entries of a freshly added memory: {map: value} plus
-    "supersedes": {"ids": [...], "reason": ""}. Only keys with a value are set.
-    Returns the ids it superseded."""
+    "supersedes": {"ids": [...], "reason": ""} and "relations" (relink). Only keys with a
+    value are set. Returns the ids it superseded."""
     for key, value in labels.items():
-        if key != "supersedes" and value:
+        if key not in _RELATION_LABELS and value:
             meta[key][mid] = value
+    relink(meta, mid, labels.get("relations") or {})
     sup = labels.get("supersedes") or {}
     return record_supersede(meta, mid, sup.get("ids") or [], sup.get("reason") or "")
 
@@ -342,7 +349,7 @@ def settle_journal(meta: dict, rec: dict, depth: int, text_of, find_added) -> st
                 taken.append(mid)
                 # a label it has by now is newer (an older version ran in between)
                 apply_labels(meta, mid, {k: v for k, v in it["labels"].items()
-                                         if k == "supersedes" or mid not in meta[k]})
+                                         if k in _RELATION_LABELS or mid not in meta[k]})
         return f"labelled {len(taken)} of {len(rec['items'])} added memory(ies)"
     mid, entry = rec["id"], rec.get("entry")
     text = text_of(mid)
@@ -538,6 +545,7 @@ def forget_supersede(meta: dict, mid: str) -> None:
                 if not entry.get("replaces"):
                     del supmap[owner]
                     continue
+        drop_times(entry, mid)
         replaces = entry.get("replaces") if isinstance(entry, dict) else entry
         if not replaces or mid not in replaces:
             continue
@@ -549,6 +557,63 @@ def forget_supersede(meta: dict, mid: str) -> None:
                 supmap[owner] = left
         else:
             supmap.pop(owner, None)
+
+
+def drop_times(entry, mid: str) -> None:
+    """Forget when `mid` was replaced and retired (record_supersede, change_status)."""
+    for key in ("at", "retired") if isinstance(entry, dict) else ():
+        if mid in (entry.get(key) or {}):
+            del entry[key][mid]
+            if not entry[key]:
+                del entry[key]
+
+
+def relations_of(meta: dict, mid: str) -> dict:
+    """The part of the supersedes map that is about `mid`, for relink(): "own" (what it
+    replaced) and "by" (its share in the entries of what replaced it)."""
+    own, by = {}, {}
+    for new_id, entry in (meta.get("supersedes") or {}).items():
+        if not isinstance(entry, dict):                       # hand-edited sidecar
+            entry = {"replaces": list(entry)}
+        if new_id == mid:
+            own = copy.deepcopy(entry)
+            continue
+        part = {k: copy.deepcopy(entry[k][mid]) for k in ("undone", "at", "retired")
+                if mid in (entry.get(k) or {})}
+        if mid in (entry.get("replaces") or ()):
+            part["replaces"] = True
+        if part:
+            by[new_id] = {**part, "ts": entry.get("ts") or "", "reason": entry.get("reason") or ""}
+    return {k: v for k, v in (("own", own), ("by", by)) if v}
+
+
+def relink(meta: dict, mid: str, rel: dict) -> None:
+    """Give a restored memory back the relations it had (relations_of). What it replaced is
+    left alone when it holds again or something else has replaced it since."""
+    supmap = meta["supersedes"]
+    own = rel.get("own") or {}
+    if own and mid not in supmap:
+        taken = {x for e in supmap.values() for x in
+                 ((e.get("replaces") or ()) if isinstance(e, dict) else e)}
+        olds = [x for x in own.get("replaces") or () if x not in taken
+                and status_of(meta["status"], x) != "active"]
+        entry = {**own, "replaces": olds}
+        for key in ("at", "retired"):
+            entry[key] = {k: v for k, v in (own.get(key) or {}).items() if k in olds}
+        entry = {k: v for k, v in entry.items() if v or k in ("replaces", "reason")}
+        if olds or entry.get("undone"):
+            supmap[mid] = entry
+    for new_id, part in (rel.get("by") or {}).items():
+        entry = supmap.get(new_id) or {"replaces": [], "reason": part.get("reason") or "",
+                                       "ts": part.get("ts") or _now_iso()}
+        if not isinstance(entry, dict):
+            entry = {"replaces": list(entry), "reason": ""}
+        supmap[new_id] = entry
+        if part.get("replaces") and mid not in entry["replaces"]:
+            entry["replaces"] = sorted([*entry["replaces"], mid])
+        for key in ("undone", "at", "retired"):
+            if part.get(key):
+                entry.setdefault(key, {}).setdefault(mid, part[key])
 
 
 def _now_iso() -> str:
@@ -566,12 +631,14 @@ def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list
     supmap = meta.setdefault("supersedes", {})
     stamps = meta.setdefault("status_ts", {})
     now = _now_iso()
-    changed = []
+    changed, retired = [], {}
     for oid in old_ids:
         if not oid or oid == new_id:
             continue
         if statusmap.get(oid) == "superseded":
             continue
+        if statusmap.get(oid) == "retired" and stamps.get(oid):
+            retired[oid] = stamps[oid]          # it had stopped holding before
         statusmap[oid] = "superseded"
         stamps[oid] = now
         changed.append(oid)
@@ -584,9 +651,27 @@ def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list
         merged = sorted(set(entry.get("replaces") or []) | set(changed))
         entry["replaces"] = merged
         entry["ts"] = now
+        if retired:
+            entry["retired"] = {**retired, **(entry.get("retired") or {})}
         if reason:
             entry["reason"] = reason
     return changed
+
+
+def change_status(meta: dict, mid: str, status: str) -> None:
+    """Mark `mid` 'superseded' or 'retired' without naming a replacement. The time it stopped
+    holding is not overwritten: when it was replaced stays with the relation ("at"), and a
+    retired memory that is called superseded keeps the time it was retired."""
+    was, stamp = status_of(meta["status"], mid), meta["status_ts"].get(mid)
+    if was == status:
+        return
+    if was == "superseded" and stamp:
+        for entry in meta["supersedes"].values():
+            if isinstance(entry, dict) and mid in (entry.get("replaces") or ()):
+                entry.setdefault("at", {}).setdefault(mid, stamp)
+    meta["status"][mid] = status
+    if was != "retired" or not stamp:
+        meta["status_ts"][mid] = _now_iso()
 
 
 # ---- temporal filtering (day-grained, deterministic) -------------------------
@@ -635,12 +720,16 @@ def date_of(ts) -> str:
 
 # ---- core (always-on) memory mirror ------------------------------------------
 
-def render_core_file(items: list) -> str:
+def render_core_file(items: list, later: list = ()) -> str:
     """Render the always-on CORE_MEMORY.md mirror from resolved core items
     ([{id, memory, until?}]). Pure (no I/O) so it is easy to test. The file does not
-    change when time passes, so an entry that ends says when."""
+    change when time passes, so an entry that ends says when, and a pinned memory that does
+    not hold yet (`later`: [{id, since}]) is named without its text."""
     body = ("\n".join(f"- {it['memory']}  (id: {it['id']}{core_until(it)})" for it in items)
             if items else "(core memory is empty -- pin_memory adds entries)")
+    if later:
+        body += "\n\nPinned, not true yet (read with get_memories):\n" + "\n".join(
+            f"- holds from {it['since']}  (id: {it['id']})" for it in later)
     ends = ("<!-- An entry with \"holds until\" is no longer true from that date/time on. -->\n"
             if any(it.get("until") for it in items) else "")
     return (

@@ -1,5 +1,5 @@
 """Memory layers and valid time (when a fact is TRUE, as opposed to when it was
-STORED). Pure stdlib; all state lives in the sidecar maps passed in.
+STORED). No I/O; all state lives in the sidecar maps passed in.
 
 Layers (CoALA-style) are derived from what the store already knows, so an
 existing store gets them with no migration:
@@ -28,6 +28,8 @@ Valid time is the half-open interval [valid_from, valid_to):
 """
 import os
 import datetime
+
+from mem0_store import drop_times
 
 MEMORY_LAYERS = ("core", "semantic", "episodic", "procedural", "working")
 SETTABLE_LAYERS = ("semantic", "episodic", "procedural", "working")
@@ -103,6 +105,16 @@ def local_day(value) -> str:
         return dt.date().isoformat()
 
 
+def moment(dt) -> str:
+    """The local day of an aware datetime, for display; with the time when that day is today
+    and it is not the start of it (the day alone would read as over, or as not begun)."""
+    dt = _local(dt)
+    day = dt.date()
+    if day == datetime.date.today() and dt != _local(datetime.datetime.combine(day, datetime.time())):
+        return dt.strftime("%Y-%m-%d %H:%M")
+    return day.isoformat()
+
+
 def normalize_when(value) -> "str | None":
     """Canonical string for storage: '' (empty), 'YYYY-MM-DD', or an ISO datetime
     with offset. None when non-empty but unparseable."""
@@ -134,7 +146,9 @@ def query_window(as_of) -> "tuple | None":
     dt, date_only = p
     try:
         if date_only:                   # up to the next local midnight (a day can have 23 h)
-            return dt, _local(dt.replace(tzinfo=None) + datetime.timedelta(days=1))
+            # (that starts at 01:00 where summer time begins at midnight)
+            return dt, _local(datetime.datetime.combine(
+                dt.date() + datetime.timedelta(days=1), datetime.time()))
         return dt, dt + datetime.timedelta(microseconds=1)
     except OverflowError:
         raise ValueError(f"as_of '{as_of}' is out of range") from None
@@ -175,13 +189,15 @@ def _replaced_at(mid: str, meta: dict, created: dict, links: tuple, seen=frozens
     earliest start of what replaced it, directly or further down the chain. None when no
     replacement is recorded."""
     by, gaps = links
-    marked = _ts((meta.get("status_ts") or {}).get(mid))       # when that was recorded
+    stamp = (meta.get("status_ts") or {}).get(mid)
     back = gaps[mid][-1][1] if gaps.get(mid) else None
     stored = _ts(created.get(mid))
     times = []
     for new_id in by.get(mid, ()):
         if new_id in seen:
             continue
+        entry = meta["supersedes"][new_id]                    # when that was recorded
+        marked = _ts(((entry.get("at") or {}) if isinstance(entry, dict) else {}).get(mid) or stamp)
         given = _ts(((meta.get("validity") or {}).get(new_id) or {}).get("from"))
         start = given or _ts(created.get(new_id))
         if start is None or (back is not None and start <= back) or (
@@ -215,9 +231,15 @@ def interval(mid: str, meta: dict, created: dict, links: "tuple | None" = None) 
     elif effective_layer(mid, meta) == "working" and start is not None and WORKING_TTL_DAYS > 0:
         ends.append((start + datetime.timedelta(days=WORKING_TTL_DAYS), "working-ttl"))
     if status != "active":
-        replaced = _replaced_at(mid, meta, created, links or links_of(meta))
+        links = links or links_of(meta)
+        replaced = _replaced_at(mid, meta, created, links)
         if replaced is not None:
             ends.append((replaced, "superseded"))
+        for new_id in links[0].get(mid, ()):          # retired before it was replaced
+            entry = meta["supersedes"][new_id]
+            retired = _ts(((entry.get("retired") or {}) if isinstance(entry, dict) else {}).get(mid))
+            if retired is not None:
+                ends.append((retired, "retired"))
         if status == "retired" or replaced is None:
             ends.append((_ts((meta.get("status_ts") or {}).get(mid)) or _today_start(),
                          "retired" if status == "retired" else "superseded(untimed)"))
@@ -257,8 +279,8 @@ def state_mark(mid: str, meta: dict, created: dict, links: "tuple | None" = None
         return "🛑RETIRED"
     if state:
         start, end, _ = interval(mid, meta, created, links)
-        return (f"⌛EXPIRED {local_day(iso(end))}" if state == "expired" else
-                f"⏳NOT VALID BEFORE {local_day(iso(start))}")
+        return (f"⌛EXPIRED {moment(end)}" if state == "expired" else
+                f"⏳NOT VALID BEFORE {moment(start)}")
     return ""
 
 
@@ -294,13 +316,13 @@ def cannot_replace(mid: str, olds, meta: dict, created: dict, dates: bool = True
         return f"'{mid}' is retired. If it holds again, set_status('{mid}', 'active') first"
     start, end, _ = interval(mid, meta, created, links)
     if state == "expired":
-        return (f"'{mid}' stopped being valid on {local_day(iso(end))}. If it holds again, "
+        return (f"'{mid}' stopped being valid on {moment(end)}. If it holds again, "
                 + ("correct that with set_validity first" if dates else "store it with add_memory"))
     if state:
-        day = local_day(iso(start))
-        return (f"'{mid}' is not valid before {day}; until then the older fact holds. "
-                + (f"Give that one an end instead: set_validity(old id, valid_to='{day}')" if dates
-                   else "Call this again on that day"))
+        given = meta["validity"][mid]["from"]
+        return (f"'{mid}' is not valid before {moment(start)}; until then the older fact holds. "
+                + (f"Give that one an end instead: set_validity(old id, valid_to='{given}')" if dates
+                   else "Call this again then"))
     return ""
 
 
@@ -316,6 +338,7 @@ def bring_back(mid: str, meta: dict, created: dict) -> list:
         if not isinstance(entry, dict):                   # hand-edited sidecar
             entry = meta["supersedes"][new_id] = {"replaces": list(entry), "reason": ""}
         entry["replaces"] = [x for x in entry.get("replaces") or [] if x != mid]
+        drop_times(entry, mid)
         if was in ("superseded", "retired") and since is not None and since < now:
             entry.setdefault("undone", {}).setdefault(mid, []).append([iso(since), iso(now)])
         if not entry["replaces"] and not entry.get("undone"):

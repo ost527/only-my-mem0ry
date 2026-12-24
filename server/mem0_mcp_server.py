@@ -121,6 +121,8 @@ from mem0_store import (  # noqa: E402
     DEFAULT_SEARCH_STATUSES,
     status_of,
     record_supersede,
+    change_status,
+    relations_of,
     parse_date,
     date_of,
 )
@@ -136,13 +138,14 @@ from mem0_budget import estimate_tokens, ESTIMATOR, extract_evidence  # noqa: E4
 from mem0_lifecycle import (  # noqa: E402
     MEMORY_LAYERS, SETTABLE_LAYERS, normalize_layer, effective_layer, normalize_when,
     check_validity, query_window, interval, overlaps, in_gap, links_of, not_current, state_mark,
-    replacers_of, cannot_replace, bring_back, local_day, local_iso, iso as _iso_dt, parse_when,
+    replacers_of, cannot_replace, bring_back, local_day, local_iso, moment, iso as _iso_dt, parse_when,
 )
 from mem0_projects import (  # noqa: E402
-    Projects, clean_projects, scope_class, names_project, DEFAULT_SHARED_TAGS,
+    Projects, with_aliases, scope_class, names_project, DEFAULT_SHARED_TAGS,
 )
 from mem0_aux import (  # noqa: E402
     open_aux, FEEDBACK_SIGNALS, DUPLICATE_VALIDITY_MISMATCH, APART_IN_TIME, WITHDRAWN,
+    MEMBER_CHANGED,
 )
 from mem0_graph import mention_keys, mention_surfaces, spread, hubs_of  # noqa: E402
 from mem0_rerank import Reranker  # noqa: E402
@@ -151,7 +154,7 @@ from mem0_consolidate import (  # noqa: E402
     expired_working as _expired_working, duplicates as _duplicates, disagreeing as _disagreeing,
     named_values as _named_values, loses_value as _loses_value, difference as _difference,
     may_replace as _may_replace, both_preferences as _both_preferences,
-    stands_in as _stands_in, HOLD_TOGETHER as _HOLD_TOGETHER,
+    stands_in as _stands_in, joined_labels as _joined_labels, HOLD_TOGETHER as _HOLD_TOGETHER,
 )
 import mem0_schemas as schemas  # noqa: E402
 
@@ -716,7 +719,8 @@ _meta_state = {"meta": None, "sig": None, "version": 0, "pending": {}, "dirty": 
                "error": None,        # StateUnreadable while the file cannot be read
                "good": False,        # is there a good copy ("meta", or "saved" text)?
                "saved": None,        # what _save_meta last wrote, until it is read back
-               "journaled": None}    # the writer's copy that holds the journal's change
+               "journaled": None,    # the writer's copy that holds the journal's change
+               "core_due": None}     # when a pinned memory starts or stops holding next
 _flush_timer = None
 
 
@@ -778,6 +782,7 @@ def _flush_access_locked() -> None:
         logger.warning("usage stats not saved yet: %s", e)
         return
     st["sig"], st["dirty"], st["pending"] = _meta_sig(), False, {}
+    _core_tick()
 
 
 def _flush_access_bg() -> None:
@@ -850,6 +855,7 @@ def _save_meta(meta: dict) -> None:
     if st["journaled"] is meta:
         clear_journal(META_PATH)
         st["journaled"] = None
+    _core_tick(meta)
 
 
 def _tells_degraded(fn):
@@ -1124,6 +1130,26 @@ def _memory_text(memory_id: str):
     return _memory_text_and_created(memory_id)[0]
 
 
+def _core_tick(meta: dict = None) -> None:
+    """Called whenever something was saved: write the core file again when a pinned memory
+    has begun or stopped holding since (or the last write failed)."""
+    due = _meta_state["core_due"]
+    if due is not None and due <= datetime.datetime.now().astimezone():
+        _meta_state["core_due"] = None              # (_core_items may save, too)
+        _refresh_core(json.loads(json.dumps(_meta_view())) if meta is None else meta)
+
+
+def _core_later(meta: dict) -> list:
+    """The pinned memories that do not hold yet: [{id, memory, since}]."""
+    out, links = [], links_of(meta)
+    for mid in meta.get("pinned", []):
+        text, created = _memory_text_and_created(mid)
+        if text is not None and not_current(mid, meta, {mid: created}, links=links) == "not_started":
+            out.append({"id": mid, "memory": text,
+                        "since": _clock(parse_when(meta["validity"][mid]["from"]))})
+    return out
+
+
 def _core_items(meta: dict) -> list:
     """The pinned memories that hold now: [{id, memory, until?}] (`until`: when one with a
     set end stops holding). Ids whose memory was deleted out-of-band are dropped (and
@@ -1150,7 +1176,8 @@ def _clock(when: tuple) -> str:
     """A parsed date/time (parse_when) as local 'YYYY-MM-DD[ HH:MM]'."""
     dt, date_only = when
     dt = dt if date_only else dt.astimezone()
-    return dt.strftime("%Y-%m-%d" if (dt.hour, dt.minute) == (0, 0) else "%Y-%m-%d %H:%M")
+    return dt.strftime("%Y-%m-%d" if date_only or (dt.hour, dt.minute) == (0, 0) else
+                       "%Y-%m-%d %H:%M")
 
 
 def _aside(fn):
@@ -1208,40 +1235,54 @@ def _ends_note(meta: dict, new_id: str, olds) -> str:
     """'' or a warning that what replaced `olds` has an end itself."""
     end = interval(new_id, meta, _created_of([new_id]))[1] if olds else None
     return "" if end is None else (
-        f"ℹ️ '{new_id}' itself holds only until {local_day(_iso_dt(end))}: after that none of them is "
+        f"ℹ️ '{new_id}' itself holds only until {moment(end)}: after that none of them is "
         f"in normal recall. If the older fact holds again then: set_status('{olds[0]}', 'active').")
+
+
+def _left_behind(meta: dict, mid: str) -> list:
+    """The superseded memories for which `mid` alone stands (or would, if it held)."""
+    links = links_of(meta)
+    olds = {o: [x for x in replacers_of(o, meta, links) if x != mid]
+            for o, new in links[0].items() if mid in new and status_of(meta["status"], o) == "superseded"}
+    born = _created_of({x for others in olds.values() for x in others})
+    return [o for o, others in olds.items()
+            if all(not_current(x, meta, born, links=links) for x in others)]
+
+
+def _both_hidden(olds: list) -> str:
+    return (f"⚠️ It had replaced {', '.join(olds)}, still superseded: none of them is in normal "
+            f"recall now. If the older fact holds again: set_status('{olds[0]}', 'active').")
 
 
 @_aside
 def _after_change(meta: dict, ids) -> str:
     """For the answer of a tool that changed whether memories hold ('' or lines to append):
     pinned ones are taken out of, or back into, core memory; and when one that had
-    replaced others does not hold any more, neither fact is left in normal recall."""
+    replaced others does not hold any more, or will not one day, neither fact is (then)
+    left in normal recall."""
     notes = []
     if set(ids) & set(meta["pinned"]):
-        used = core_used(_core_items(meta))
+        used = core_used(_core_items(meta) + _core_later(meta))
         notes = [_refresh_core(meta), _core_note(meta, ids),
                  f"⚠️ Core memory is over its budget ({used}/{CORE_BUDGET} chars): unpin or shorten "
                  "an entry." if used > CORE_BUDGET else ""]
-    links = links_of(meta)
     for mid in ids:
-        olds = [o for o, new in links[0].items() if mid in new
-                and status_of(meta["status"], o) == "superseded"]
-        if olds and not_current(mid, meta, _created_of([mid]), links=links):
-            notes.append(f"⚠️ It had replaced {', '.join(olds)}, still superseded: none of them is in "
-                         f"normal recall now. If the older fact holds again: set_status('{olds[0]}', "
-                         "'active').")
+        olds = _left_behind(meta, mid)
+        if olds and not_current(mid, meta, _created_of([mid])):
+            notes.append(_both_hidden(olds))
+        elif olds:
+            notes.append(_ends_note(meta, mid, olds))
     return "".join("\n" + n for n in notes if n)
 
 
-def _sync_core_file(items: list) -> str:
+def _sync_core_file(items: list, later: list = ()) -> str:
     """Mirror core memories to CORE_FILE so always-on rules files can include
     them. Must be called after every mutation that can change core content. Returns ''
     or a note for the answer. The file is left alone while the pins cannot be read."""
     if _meta_state["error"] is not None:
         return f"⚠️ {CORE_FILE} was not updated: {_meta_state['error']}"
     try:
-        atomic_write(CORE_FILE, render_core_file(items))
+        atomic_write(CORE_FILE, render_core_file(items, later))
     except (OSError, ValueError) as e:
         logger.warning("could not sync core memory file %s: %s", CORE_FILE, e)
         return f"⚠️ {CORE_FILE} was not updated ({e}); it still shows the previous core memories."
@@ -1249,11 +1290,17 @@ def _sync_core_file(items: list) -> str:
 
 
 def _refresh_core(meta: dict) -> str:
+    now = datetime.datetime.now().astimezone()
+    edges = [parse_when(v) for mid in meta["pinned"]
+             for v in (meta["validity"].get(mid) or {}).values()]
     try:
-        return _sync_core_file(_core_items(meta))
+        note = _sync_core_file(_core_items(meta), _core_later(meta))
     except Exception as e:
         logger.warning("could not refresh the core file: %s", e)
-        return f"⚠️ {CORE_FILE} was not updated ({e}); it still shows the previous core memories."
+        note = f"⚠️ {CORE_FILE} was not updated ({e}); it still shows the previous core memories."
+    _meta_state["core_due"] = now if note else min(
+        (w[0] for w in edges if w and w[0] > now), default=None)
+    return note
 
 
 # ==== recall v2: scoped hybrid ranking, valid time, relations, feedback =======
@@ -1642,7 +1689,9 @@ def _entity_vocab(uid: str) -> dict:
     if not aux:
         return {}
     try:
-        return {e["norm"]: e["name"] for e in aux.entities(uid)}
+        projects = _projects.all_keys()       # a project's old name is no entity of its own
+        return {e["norm"]: e["name"] for e in aux.entities(uid)
+                if norm_key(projects.get(e["norm"], e["norm"])) == e["norm"]}
     except Exception as e:
         logger.debug("entity vocabulary unavailable: %s", e)
         return {}
@@ -1800,6 +1849,20 @@ def _feedback_priors(uid: str, c: "_Corpus", cand: list, qkeys: set, project_key
     return {i: recall.P_FEEDBACK_MAX * math.tanh(v) for i, v in per.items()}
 
 
+def _relations(aux, uid: str) -> list:
+    """aux.relations() between the names projects have NOW: a relation keeps the name it was
+    recorded under. One between two names of a single project says nothing here."""
+    projects, out = _projects.all_keys(), []
+    for r in aux.relations(uid):
+        for side in ("src", "dst"):
+            name = projects.get(r[f"{side}_norm"])
+            if name and norm_key(name) != r[f"{side}_norm"]:
+                r[f"{side}_norm"], r[f"{side}_name"] = norm_key(name), name
+        if r["src_norm"] != r["dst_norm"]:
+            out.append(r)
+    return out
+
+
 def _explicit_edges(uid: str, c: "_Corpus", allowed: set, view: dict) -> tuple:
     """Explicit relations as adjacency (both directions), keeping only evidence
     that is visible and still the text the relation was read from."""
@@ -1808,7 +1871,7 @@ def _explicit_edges(uid: str, c: "_Corpus", allowed: set, view: dict) -> tuple:
     if not aux:
         return edges, stale
     try:
-        rels = aux.relations(uid)
+        rels = _relations(aux, uid)
     except Exception as e:
         logger.debug("relations unavailable: %s", e)
         return edges, stale
@@ -2681,7 +2744,10 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                 by = links[0].get(did, [""])[0]
                 if state in ("expired", "not_started"):
                     side = "valid_to" if state == "expired" else "valid_from"
-                    again = f"set_validity(\"{did}\", {side}=\"none\")" if _TOOLSET != "lean" else ""
+                    again = "" if _TOOLSET == "lean" else (
+                        f"set_validity(\"{did}\", {side}=\"none\")"
+                        if (shown["validity"].get(did) or {}).get(side[6:]) else
+                        f"set_memory_layer(\"{did}\", \"semantic\")")      # working, and over
                 elif state == "superseded" and by:
                     again = f"supersede_memory(\"{did}\", \"{by}\")"
                 else:
@@ -2713,15 +2779,18 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                     return (f"❌ Nothing stored: no memory with id(s) "
                             f"{', '.join(missing)} to supersede. Re-check the ids "
                             f"(search_memories returns them).")
-                gone = not_current("new", {"validity": {"new": {"from": vf, "to": vt}}}, {})
+                new = {"validity": {"new": {"from": vf, "to": vt}}, "layers": {"new": norm_layer}}
+                gone = not_current("new", new, {})
                 if gone:          # hiding the old fact would leave nothing in its place
-                    old = ", ".join(sup_ids)
+                    old, (start, end, _) = ", ".join(sup_ids), interval("new", new, {})
                     return ("❌ Nothing stored: the new memory " + (
-                        f"stopped being valid on {local_day(vt)}, so it cannot replace {old} now. "
+                        f"stopped being valid on {moment(end)}"
+                        + ("" if vt else " (layer working is short-lived; counted from valid_from)")
+                        + f", so it cannot replace {old} now. "
                         "Store it without supersedes." if gone == "expired" else
-                        f"is not valid before {local_day(vf)}; until then {old} still holds. Store "
+                        f"is not valid before {moment(start)}; until then {old} still holds. Store "
                         "it without supersedes and call " + (
-                            f"supersede_memory(new id, '{sup_ids[0]}') on that day."
+                            f"supersede_memory(new id, '{sup_ids[0]}') then."
                             if _TOOLSET == "lean" else
                             f"set_validity('{sup_ids[0]}', valid_to='{vf}').")))
 
@@ -2744,9 +2813,11 @@ def add_memory(text: str, user_id: str = "", tags: str = "", mem_type: str = "",
                     raise _meta_state["error"]
                 new_id = _put_memory(uid, text)
                 _store_added(uid, [new_id])
+                _core_tick()
             if superseded:
-                extra_warnings += [_after_change(meta, [new_id, *superseded]).strip(),
-                                   _ends_note(meta, new_id, superseded)]
+                extra_warnings.append(_after_change(meta, [new_id, *superseded]).strip())
+            elif labels.get("validity") or labels.get("layers"):
+                extra_warnings.append(_hidden_note(meta, new_id).replace(" ", "⏳ ", 1))
             shown = _meta_view()                  # to mark what no longer holds below
             links = links_of(shown)
             for r in related:
@@ -2857,6 +2928,9 @@ def _add_many(items: list, uid: str) -> list:
                 continue
             _store_added(uid, [r["id"]])
             apply_labels(meta, r["id"], r["labels"])
+            if r["labels"].get("validity") or r["labels"].get("layers"):
+                hidden = _hidden_note(meta, r["id"]).strip()
+                r["warnings"] += [hidden] if hidden else []
         _holds_journal(meta)
         note = _finish_change(meta).strip()
     if note:
@@ -2948,6 +3022,10 @@ def _apply_update(meta: dict, memory_id: str, text: str) -> None:
     _holds_journal(meta)
 
 
+def _core_after_edit(meta: dict, mid: str) -> str:
+    return _after_change(meta, [mid]) if mid in meta["pinned"] else ""
+
+
 @_text_tool()
 def update_memory(memory_id: str, text: str) -> str:
     """Replace an existing memory's content (by id) with refined or merged text.
@@ -2962,7 +3040,7 @@ def update_memory(memory_id: str, text: str) -> str:
         with _store_lock:
             meta = _load_meta()
             _apply_update(meta, memory_id, text)
-            note = _finish_change(meta, memory_id in meta["pinned"])
+            note = _finish_change(meta) + _core_after_edit(meta, memory_id)
         return f"✅ Updated memory '{memory_id}': {text}{note}"
     except Exception as e:
         return f"❌ Update failed: {e}"
@@ -3218,6 +3296,77 @@ def list_memories(user_id: str = "", since: str = "", until: str = "") -> str:
         return f"❌ List failed: {e}"
 
 
+def _state_of(meta: dict, mid: str, created: str) -> dict:
+    """Whether, since when and until when a memory held, for the history entry of its
+    deletion (_revival reads it)."""
+    start, _, _ = interval(mid, meta, {**_created_of(replacers_of(mid, meta)), mid: created})
+    state = {"from": _iso_dt(start) or "", "status": meta["status"].get(mid),
+             "status_ts": meta["status_ts"].get(mid), "layers": meta["layers"].get(mid),
+             "validity": meta["validity"].get(mid), "relations": relations_of(meta, mid),
+             "pinned": mid in meta["pinned"]}
+    return json.loads(json.dumps({k: v for k, v in state.items() if v or k == "from"}))
+
+
+def _revival(state: dict) -> dict:
+    """The labels that give a restored memory the state it was deleted in (apply_labels). The
+    ids of what it replaced or what replaced it are looked up again: they may have been
+    deleted and restored as well. What is gone for good is left out."""
+    aux = _get_aux()
+
+    def now_known(mid):
+        mid = aux.current_id(mid) if aux else mid
+        return mid if _payload(mid) is not None else None
+
+    rel = state.get("relations") or {}
+    own, by = dict(rel.get("own") or {}), {}
+    known = {x: now_known(x) for x in {*(own.get("replaces") or ()), *(own.get("undone") or ()),
+                                       *(rel.get("by") or ())}}
+    if own:                                     # (its keys that are not about ids stay)
+        own["replaces"] = [known[x] for x in own.get("replaces") or () if known[x]]
+        for key in ("undone", "at", "retired"):
+            own[key] = {known[x]: v for x, v in (own.get(key) or {}).items() if known.get(x)}
+    by = {known[x]: part for x, part in (rel.get("by") or {}).items() if known[x]}
+    rel = {k: v for k, v in (
+        ("own", own if own.get("replaces") or own.get("undone") else None), ("by", by)) if v}
+    out = {k: state[k] for k in ("status", "status_ts", "layers") if state.get(k)}
+    valid = dict(state.get("validity") or {})
+    if state.get("from") and not valid.get("from") and (
+            out.get("status") or valid or rel or out.get("layers") == "working") and not \
+            check_validity(state["from"], valid.get("to", "")):
+        valid["from"] = state["from"]           # it is stored anew, but held since then
+    out.update({k: v for k, v in (("validity", valid), ("relations", rel)) if v})
+    return out
+
+
+@_aside
+def _revived_note(meta: dict, mid: str, state: "dict | None", labels: dict) -> str:
+    """What a restored memory is now, compared with the one that was deleted."""
+    if state is None:
+        return (f"\n⚠️ Its history does not say whether it still held when it was deleted (status, "
+                f"validity, layer), so it is current now. If it does not hold: "
+                f"set_status('{mid}', 'retired').")
+    notes, mark = [], _mark(meta, mid, _created_of([mid])[mid])
+    if mark:
+        status, valid = status_of(meta["status"], mid), meta["validity"].get(mid) or {}
+        side = "to" if "EXPIRED" in mark else "from"
+        notes.append(f"It is back in the state it was deleted in:{mark}, so not in normal recall. If "
+                     "it holds now: " + (
+                         f"set_status('{mid}', 'active')." if status != "active" else
+                         "store it again with add_memory." if _TOOLSET == "lean" else
+                         f"set_validity('{mid}', valid_{side}='none')." if valid.get(side) else
+                         f"set_memory_layer('{mid}', 'semantic')."))
+    elif labels:
+        notes.append("Its validity, layer and relations are back as they were.")
+    had = ((labels.get("relations") or {}).get("own") or {}).get("replaces") or []
+    left = [x for x in had if status_of(meta["status"], x) == "active"]
+    if left and not mark:
+        notes.append(f"{', '.join(left)}, which it had replaced, is current too: "
+                     f"supersede_memory('{mid}', '{left[0]}') if that no longer holds.")
+    if state.get("pinned"):
+        notes.append(f"It was pinned: pin_memory('{mid}') if it belongs in core memory.")
+    return "".join("\n" + n for n in notes) + _after_change(meta, [mid])
+
+
 @_text_tool()
 def delete_memory(memory_id: str) -> str:
     """Delete a memory by its ID. Use during reconciliation to remove an outdated
@@ -3227,14 +3376,18 @@ def delete_memory(memory_id: str) -> str:
     try:
         with _store_lock:
             meta = _load_meta()
-            entry = _version_entry(memory_id, "delete", _existing(memory_id))
+            payload = _existing(memory_id)
+            entry = _version_entry(memory_id, "delete", payload)
+            if entry:
+                entry["state"] = _state_of(meta, memory_id, payload.get("created_at") or "")
+            olds = _left_behind(meta, memory_id)
             _journaled({"op": "delete", "id": memory_id, "entry": entry},
                        lambda: _drop_memory(memory_id))
             was_pinned = memory_id in meta["pinned"]
             push_history(meta, memory_id, entry, _HISTORY_DEPTH)   # kept: restore-after-delete
             forget_memory(meta, memory_id)
             _holds_journal(meta)
-            note = _finish_change(meta, was_pinned)
+            note = _finish_change(meta, was_pinned) + (f"\n{_both_hidden(olds)}" if olds else "")
         return f"✅ Deleted memory '{memory_id}'.{note}"
     except Exception as e:
         return f"❌ Delete failed: {e}"
@@ -3275,8 +3428,8 @@ def memory_history(memory_id: str) -> str:
 def restore_memory(memory_id: str, n: int = 1) -> str:
     """Restore a prior version from memory_history (`n`=1 is the latest archived
     text). An existing memory is updated in place (current text archived first,
-    so this is reversible); a deleted one is re-added under a NEW id without its
-    tags/type/provenance/confidence."""
+    so this is reversible); a deleted one is re-added under a NEW id, as current or
+    not as it was, without its tags/type/provenance/confidence."""
     try:
         with _store_lock:
             meta = _load_meta()
@@ -3290,18 +3443,25 @@ def restore_memory(memory_id: str, n: int = 1) -> str:
             text = entry.get("text", "")
             if _memory_text(memory_id) is not None:
                 _apply_update(meta, memory_id, text)
-                note = _finish_change(meta, memory_id in meta["pinned"])
+                note = _finish_change(meta) + _core_after_edit(meta, memory_id)
                 return f"♻️ Restored '{memory_id}' to version n={n}: {text}{note}"
             uid = entry.get("user_id") or DEFAULT_USER
-            new_id = _put_memory(uid, text)
+            state = hist[-1].get("state") if hist[-1].get("op") == "delete" else None
+            labels = _revival(state or {})
+            new_id = _journaled({"op": "add", "user": uid, "since": _utc_now(),
+                                 "items": [{"text": text, "labels": labels}]},
+                                lambda: _put_memory(uid, text))
             _store_changed()
-            aux, note = _get_aux(), ""
+            apply_labels(meta, new_id, labels)
+            _holds_journal(meta)
+            note = _finish_change(meta) + _revived_note(meta, new_id, state, labels)
+            aux = _get_aux()
             if aux:
                 try:
                     aux.remap_memory(memory_id, new_id, _thash(text))
                 except Exception as e:
                     logger.warning("relation evidence remap failed: %s", e)
-                    note = f"\n⚠️ Its relations and feedback still point at the old id ({e})."
+                    note += f"\n⚠️ Its relations and feedback still point at the old id ({e})."
             return (f"♻️ '{memory_id}' had been deleted; re-added its version n={n} as a NEW "
                     f"memory (id: {new_id}): {text}\n"
                     f"(tags/type/provenance/confidence were not carried over — re-apply if needed.)"
@@ -3444,8 +3604,7 @@ def supersede_memory(new_id: str, old_ids: str, reason: str = "") -> str:
             if not changed and not back:
                 return f"⚠️  Nothing to do: {', '.join(olds)} already superseded."
             _save_meta(meta)
-            note = (_after_change(meta, [new_id, *olds])
-                    + "\n" + _ends_note(meta, new_id, changed)).rstrip()
+            note = _after_change(meta, [new_id, *olds])
         skipped = [o for o in olds if o not in changed]
         msg = (f"⚠️→✅ Marked {len(changed)} memory(ies) superseded by '{new_id}': "
                f"{', '.join(changed)}. They stay stored and are still reachable "
@@ -3475,9 +3634,7 @@ def set_status(memory_id: str, status: str = "") -> str:
                 return f"❌ No memory with id '{memory_id}'."
             meta = _load_meta()
             if norm and norm != "active":
-                if meta["status"].get(memory_id) != norm:
-                    meta["status"][memory_id] = norm
-                    meta["status_ts"][memory_id] = _now_iso()
+                change_status(meta, memory_id, norm)
                 msg = f"🏷️  Set status of '{memory_id}' to {norm}."
             else:
                 created = _created_of({memory_id, *replacers_of(memory_id, meta)})
@@ -3511,7 +3668,7 @@ def pin_memory(memory_id: str) -> str:
             if memory_id in meta["pinned"]:
                 note = _core_note(meta, [memory_id])
                 return f"📌 Already pinned: [id: {memory_id}] {text}" + (f"\n{note}" if note else "")
-            items = _core_items(meta)
+            items = _core_items(meta) + _core_later(meta)      # those take their place one day
             used = core_used(items)
             if used + len(text) > CORE_BUDGET:
                 listing = "\n".join(
@@ -3547,7 +3704,8 @@ def unpin_memory(memory_id: str) -> str:
             _save_meta(meta)
             note = _refresh_core(meta)
             hidden = _hidden_note(meta, memory_id)
-        return (f"✅ Unpinned '{memory_id}' (still stored and searchable).{hidden}"
+            after = _after_change(meta, [memory_id])
+        return (f"✅ Unpinned '{memory_id}' (still stored and searchable).{hidden}{after}"
                 + (f"\n{note}" if note else ""))
     except Exception as e:
         return f"❌ Unpin failed: {e}"
@@ -3699,7 +3857,9 @@ def memory_feedback(memory_id: str, signal: str, query: str = "", project: str =
         pid = None
         # (also when the feedback was recorded before but its proposal never was)
         flag_pid = _proposal_id("retire_flagged", [(memory_id, _thash(text))])
-        if sig in ("wrong", "outdated") and (res["created"] or not aux.get_proposal(flag_pid)):
+        # (or went stale while the text was another one)
+        if sig in ("wrong", "outdated") and (res["created"] or (
+                aux.get_proposal(flag_pid) or {"status": "stale"})["status"] == "stale"):
             pid = flag_pid
             st = aux.upsert_proposal(
                 pid, uid, "retire_flagged", [memory_id], _thash(text),
@@ -3810,7 +3970,7 @@ def set_memory_layer(memory_id: str, layer: str = "") -> str:
                 meta["layers"].pop(memory_id, None)
             _save_meta(meta)
             eff = effective_layer(memory_id, meta)
-            hidden = _hidden_note(meta, memory_id)
+            hidden = _hidden_note(meta, memory_id) + _after_change(meta, [memory_id])
         return f"🧩 Layer of '{memory_id}' is now {eff}" + ("" if norm else " (derived)") + "." + hidden
     except Exception as e:
         return f"❌ Set layer failed: {e}"
@@ -3900,6 +4060,8 @@ def _consolidation_docs(uid: str, meta: dict, c: "_Corpus") -> list:
             "scope": sorted(_consolidation_scope(tags, projects)),
             "duplicate_window": (start, end),
             "type": (meta.get("types") or {}).get(mid) or "",
+            "origin": (meta["provenance"].get(mid) or {}).get("origin") or "",
+            "confidence": meta["confidence"].get(mid) or "",
             "layer": effective_layer(mid, meta),
             "explicit_layer": (meta.get("layers") or {}).get(mid) or "",
             "status": status_of(meta.get("status", {}), mid),
@@ -4004,14 +4166,18 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
                 created += int(r["new"])
             # a pending proposal whose members changed no longer matches the store
             for p in aux.list_proposals(uid, ("pending",), limit=-1):
-                if p["kind"] in ("correction", "retire_flagged") or p["id"] in live:
+                if p["id"] in live or (want and p["kind"] not in want) or p["kind"] in skipped:
                     continue
-                if (want and p["kind"] not in want) or p["kind"] in skipped:
-                    continue
-                reason = DUPLICATE_VALIDITY_MISMATCH if p["id"] in blocked_by_validity else (
-                    WITHDRAWN if p["kind"] in _HOLD_TOGETHER else None)
+                if p["kind"] in _FROM_FEEDBACK:
+                    if _still_flagged(p, c, meta):
+                        continue
+                    reason = MEMBER_CHANGED
+                else:
+                    reason = DUPLICATE_VALIDITY_MISMATCH if p["id"] in blocked_by_validity \
+                        else WITHDRAWN
                 aux.set_proposal(p["id"], status="stale", decision_note=reason)
                 stale += 1
+            created += _ask_again(aux, uid, c, meta, want)
         pending = aux.list_proposals(uid, ("pending",), limit=max(1, int(limit or 20)))
         total = aux.count_proposals(uid)
     props = [{"id": p["id"], "kind": p["kind"], "status": p["status"], "summary": p["summary"],
@@ -4031,6 +4197,36 @@ def propose_consolidation(user_id: str = "", kinds: str = "", limit: int = 20,
     return _tool_result("\n".join(lines), {"proposals": props, "created": created,
                                            "pending": total, "stale": stale, "message": lines[0],
                                            **({"not_analyzed": skipped} if skipped else {})})
+
+
+_FROM_FEEDBACK = ("correction", "retire_flagged")     # proposals the analysis does not find itself
+
+
+def _still_flagged(p: dict, c: "_Corpus", meta: dict) -> bool:
+    """Is the memory a feedback proposal is about still there, with the text that was judged,
+    and still to be retired or corrected?"""
+    mid = p["member_ids"][0]
+    status = status_of(meta["status"], mid)
+    return mid in c.pos and c.hashes[c.pos[mid]] == p["fingerprint"] and (
+        status == "active" or (p["kind"] == "correction" and status == "retired"))
+
+
+def _ask_again(aux, uid: str, c: "_Corpus", meta: dict, want) -> int:
+    """Reopen the feedback proposals that went stale because their memory changed, when it is
+    again what was judged (its text was restored) and the feedback still stands."""
+    asked = {(p["kind"], *p["member_ids"]) for p in aux.list_proposals(uid, limit=-1)}
+    reopened = 0
+    for p in reversed(aux.list_proposals(uid, ("stale",), limit=-1)):        # the latest first
+        key = (p["kind"], *p["member_ids"])
+        if p["kind"] not in _FROM_FEEDBACK or p["decision_note"] != MEMBER_CHANGED or key in asked \
+                or (want and p["kind"] not in want) or not _still_flagged(p, c, meta) \
+                or p["evidence"].get("feedback_id") not in {
+                    f["id"] for f in aux.active_feedback(uid, p["member_ids"])}:
+            continue
+        aux.set_proposal(p["id"], status="pending", decision_note=None)
+        asked.add(key)
+        reopened += 1
+    return reopened
 
 
 def _too_many_note(n: int) -> str:
@@ -4063,8 +4259,54 @@ def _snapshot(meta: dict, ids: list) -> dict:
                      "status_ts": (meta.get("status_ts") or {}).get(mid),
                      "layer": (meta.get("layers") or {}).get(mid),
                      "supersedes": json.loads(json.dumps(sup)),
-                     "text": _memory_text(mid)}
+                     "text": _memory_text(mid),
+                     **{key: json.loads(json.dumps(meta[key].get(mid))) for key in _HANDED_ON},
+                     "evidence": _aux.evidence_of(mid) if _get_aux() else []}
     return snap
+
+
+_HANDED_ON = ("types", "provenance", "confidence")     # labels a merge may add to the survivor
+
+
+def _same_state(a: dict, b: dict) -> bool:
+    """Do two snapshots agree on what decides whether and how a memory holds? Labels and
+    relation evidence are left out: changing those does not stand in the way of a revert,
+    and logs of older versions do not have them."""
+    return a.keys() == b.keys() and all(
+        a[mid].get(k) == b[mid].get(k) for mid in a
+        for k in ("status", "status_ts", "layer", "supersedes", "text"))
+
+
+def _move_evidence(old: dict, new: dict) -> str:
+    """Change the relations the memories are cited for from what snapshot `old` says to what
+    `new` says. Repeating it is harmless, so a cut-off approval or revert does it again."""
+    try:
+        for mid in new:
+            a, b = (old.get(mid) or {}).get("evidence"), new[mid].get("evidence")
+            if a is not None and b is not None and a != b:
+                _aux.change_evidence(mid, a, b)
+    except Exception as e:
+        logger.warning("relation evidence not moved: %s", e)
+        return f"⚠️ The relations that cite these memories were not updated ({e})."
+    return ""
+
+
+def _hand_on(meta: dict, keep: str, olds: list) -> list:
+    """Give the survivor of a merge the labels it lacks and the others have. Returns their
+    names; the caller made sure that none differ (joined_labels)."""
+    took = []
+    for mid in olds:
+        for key, name in (("types", "type"), ("confidence", "confidence"), ("layers", "layer")):
+            value = meta[key].get(mid)
+            if value and not meta[key].get(keep) and value != "working":
+                meta[key][keep] = value
+                took.append(f"{name} {value}")
+        have, more = meta["provenance"].get(keep) or {}, meta["provenance"].get(mid) or {}
+        new = {k: have.get(k) or more.get(k) or "" for k in ("origin", "source")}
+        if any(new[k] and not have.get(k) for k in new):
+            meta["provenance"][keep] = new
+            took += [f"{k} {new[k]}" for k in new if new[k] and not have.get(k)]
+    return took
 
 
 def _applied_already(log: list, meta: dict) -> bool:
@@ -4075,18 +4317,19 @@ def _applied_already(log: list, meta: dict) -> bool:
     after = log[-1]["after"]
     if "projects" in after:
         return _projects.data() == after["projects"]
-    return _snapshot(meta, list(after)) == after
+    return _same_state(_snapshot(meta, list(after)), after)
 
 
 def _undone_already(entry: dict, meta: dict) -> bool:
     """An earlier revert was cut off after it saved its result but before the proposal was
     marked: what the change log `entry` of an applied proposal changed is as it was before."""
     before, after = entry["before"], entry["after"]
-    if all(after.get(k) == v for k, v in before.items()):
+    if "projects" not in before and _same_state(before, {k: after.get(k) or {} for k in before}) \
+            or before == after:
         return False                             # it changed nothing, so nothing can tell
     if "projects" in before:
         return _projects.data() == before["projects"]
-    return _snapshot(meta, list(before)) == before and all(
+    return _same_state(_snapshot(meta, list(before)), before) and all(
         status_of(meta["status"], mid) == "retired" or _memory_text(mid) is None
         for mid in after if mid not in before)
 
@@ -4129,23 +4372,23 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
     changes, ids = [], list(p["member_ids"])
     if op == "add_aliases":
         before = {"projects": _projects.editable()}
-        data = _projects.data()
-        data.setdefault("projects", {})
-        spec = data["projects"].setdefault(act["project"], {"aliases": []})
-        spec["aliases"] = sorted(set(spec.get("aliases") or []) | set(act["aliases"]))
-        data = clean_projects(data)             # as it will read back
+        absorb = [q for q in act.get("absorb") or () if q in before["projects"].get("projects", {})]
+        data = with_aliases(before["projects"], act["project"], act["aliases"], absorb)
         log(before, {"projects": data})
         _projects.save(data)
-        changes.append(f"aliases of {act['project']} += {', '.join(act['aliases'])}")
+        name = _projects.resolve(act["project"])[0]
+        changes.append(f"aliases of {name} += {', '.join(act['aliases'])}"
+                       + (f" (moved from the project {', '.join(absorb)})" if absorb else ""))
         return changes, ""
     if op == "add_correction":
         ids = [act["replace"]]
     before = _snapshot(meta, ids)
-    now, new_id = _now_iso(), None
+    new_id, cited = None, []
     if op == "supersede":
         keep = act["keep"]
-        pinned = set(meta.get("pinned") or [])
-        if pinned & set(act["supersede"]):
+        # a contradiction with a pinned memory is asked about as such: approving it is a decision
+        said = (p["evidence"].get("pinned") or ()) if p["kind"] == "resolve_conflict" else ()
+        if set(meta["pinned"]) & set(act["supersede"]) - set(said):
             raise ValueError("refusing to supersede a pinned memory (pins are never changed "
                              "by consolidation); unpin it first if that is intended")
         if merged_text.strip():
@@ -4153,10 +4396,18 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
             changes.append(f"rewrote {keep} with merged text (prior text archived)")
         done = record_supersede(meta, keep, act["supersede"], f"consolidation {p['id']}")
         changes.append(f"{keep} supersedes {', '.join(done) or 'nothing new'}")
+        if p["kind"].startswith("merge_"):
+            took = _hand_on(meta, keep, act["supersede"])
+            changes += [f"{keep} takes over: {', '.join(took)}"] if took else []
+            # the relations read from the others are stated by the survivor as well
+            mine, h = before[keep]["evidence"], _thash(_memory_text(keep))
+            cited = sorted({rid for mid in act["supersede"] for rid, was in before[mid]["evidence"]
+                            if was in ("", _thash(before[mid]["text"]))} - {
+                                rid for rid, was in mine if was in ("", h)})
+            changes += [f"{keep} is now cited for {len(cited)} relation(s) of theirs"] if cited else []
     elif op == "set_status":
         for mid in act["ids"]:
-            meta["status"][mid] = act["status"]
-            meta["status_ts"][mid] = now
+            change_status(meta, mid, act["status"])
             changes.append(f"{mid} -> {act['status']}")
     elif op == "set_layer":
         for mid in act["ids"]:
@@ -4191,7 +4442,10 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
     else:
         raise ValueError(f"unknown proposal action '{op}'")
     try:
-        log(before, _snapshot(meta, ids))
+        after = _snapshot(meta, ids)
+        if cited:
+            after[keep]["evidence"] = [e for e in mine if e[0] not in cited] + [[r, h] for r in cited]
+        log(before, after)
         _save_meta(meta)
     except Exception as e:
         if new_id:                       # never leave a second, unlabelled version behind
@@ -4200,11 +4454,13 @@ def _apply_proposal(p: dict, meta: dict, merged_text: str, log) -> tuple:
         done = (" The merged text was already written (prior text in memory_history)."
                 if op == "supersede" and merged_text.strip() else "")
         raise ValueError(f"not applied: {e}.{done}") from e
-    return changes, _after_change(meta, ids).strip()
+    return changes, "\n".join(x for x in (_move_evidence(before, after),
+                                          _after_change(meta, ids).strip()) if x)
 
 
-def _restore_snapshot(meta: dict, snap: dict) -> list:
-    """Put status/status_ts/layer/supersede relations (and text) back."""
+def _restore_snapshot(meta: dict, snap: dict, after: dict) -> list:
+    """Put status/status_ts/layer/supersede relations (and text) back, and the labels that are
+    still what the approval (snapshot `after`) made them."""
     changes = []
     for mid, st in snap.items():         # texts first, each one saved: they archive history
         if st.get("text") is not None and _memory_text(mid) not in (None, st["text"]):
@@ -4217,6 +4473,12 @@ def _restore_snapshot(meta: dict, snap: dict) -> list:
                 meta[key].pop(mid, None)
             else:
                 meta[key][mid] = st[field]
+        for key in _HANDED_ON:
+            if key in st and meta[key].get(mid) == (after.get(mid) or {}).get(key):
+                if st[key] is None:
+                    meta[key].pop(mid, None)
+                else:
+                    meta[key][mid] = st[key]
         for n in [n for n, e in (meta.get("supersedes") or {}).items()
                   if n == mid or mid in ((e or {}).get("replaces") if isinstance(e, dict) else (e or []))]:
             meta["supersedes"].pop(n, None)
@@ -4263,6 +4525,8 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
         if p["status"] == "applied" and log and _undone_already(log[-1], _load_meta()):
             if aux.oplog(proposal_id)[-1]["op"] != "revert":
                 aux.add_oplog(proposal_id, "revert", log[-1]["after"], log[-1]["before"])
+            _move_evidence(log[-1]["after"], log[-1]["before"])
+            _store_changed()
             aux.set_proposal(proposal_id, status="reverted", reverted_at=_now_iso())
             return res(dec == "revert", "reverted", "already reverted: its memories are as they "
                        "were before it was applied (an earlier revert was cut off before it was "
@@ -4276,6 +4540,9 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
             meta = _load_meta()
             if aux.get_proposal(proposal_id)["status"] == "applied" or \
                     _applied_already(aux.oplog(proposal_id), meta):
+                log = aux.oplog(proposal_id)
+                _move_evidence(log[-1]["before"], log[-1]["after"])
+                _store_changed()
                 aux.set_proposal(proposal_id, status="applied", decided_at=_now_iso(),
                                  applied_at=_now_iso(), decision_note=note)
                 return res(True, "applied", "already applied (an earlier approval was cut off "
@@ -4290,8 +4557,10 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
             inactive = [mid for mid, t in current.items() if t is not None and
                         status_of(meta.get("status", {}), mid) != "active"] \
                 if p["kind"] == "project_alias" else []
+            # what the analysis finds, or the feedback says, once more is asked once more
+            passing = MEMBER_CHANGED if p["kind"] in _FROM_FEEDBACK else WITHDRAWN
             if missing or changed or inactive:
-                aux.set_proposal(proposal_id, status="stale")
+                aux.set_proposal(proposal_id, status="stale", decision_note=passing)
                 return res(False, "stale", "memories changed since the proposal "
                                            f"(missing {missing}, edited {changed}"
                                            + (f", no longer active {inactive}" if inactive else "")
@@ -4302,9 +4571,17 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                 scopes = {_consolidation_scope(tags.get(mid) or [], projects)
                           for mid in p["member_ids"]}
                 if len(scopes) > 1:
-                    aux.set_proposal(proposal_id, status="stale")
+                    aux.set_proposal(proposal_id, status="stale", decision_note=passing)
                     return res(False, "stale", "memories no longer share the same scope "
                                                "(tags or project aliases changed)")
+                if p["kind"].startswith("merge_") and _joined_labels([{
+                        "type": meta["types"].get(mid), "confidence": meta["confidence"].get(mid),
+                        "origin": (meta["provenance"].get(mid) or {}).get("origin"),
+                        "explicit_layer": meta["layers"].get(mid)} for mid in p["member_ids"]]) is None:
+                    aux.set_proposal(proposal_id, status="stale", decision_note=passing)
+                    return res(False, "stale", "these memories have different types, origins, "
+                                               "confidences or layers, so a search by the lost one "
+                                               "would miss the fact; nothing was changed")
             if p["kind"] == "merge_duplicates":
                 windows = {_duplicate_window(mid, meta, created) for mid in p["member_ids"]}
                 if len(windows) > 1:
@@ -4313,7 +4590,7 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                     return res(False, "stale", DUPLICATE_VALIDITY_MISMATCH + "; nothing was changed")
                 # a merge proposal made before differing values were kept apart
                 if _disagreeing(current[mid] for mid in p["member_ids"]):
-                    aux.set_proposal(proposal_id, status="stale")
+                    aux.set_proposal(proposal_id, status="stale", decision_note=passing)
                     return res(False, "stale", "these memories disagree on a value (number, day "
                                                "or yes/no), so a merge would hide one; run "
                                                "propose_consolidation again for a "
@@ -4322,8 +4599,7 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
             costs = _merge_costs(p, current, meta, uid) if p["kind"] in (
                 "merge_duplicates", "merge_preferences") else ""
             if costs:
-                aux.set_proposal(proposal_id, status="stale",
-                                 decision_note=WITHDRAWN if p["kind"] in _HOLD_TOGETHER else None)
+                aux.set_proposal(proposal_id, status="stale", decision_note=passing)
                 return res(False, "stale", "the memory to keep does not say all that the others "
                                            f"say (replaced → kept, {costs}), so this may hide a "
                                            "fact that still holds; run propose_consolidation "
@@ -4339,7 +4615,7 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
             if p["kind"] == "retire_expired":
                 lapsed = [mid for mid in p["member_ids"] if not _still_expired_working(mid, meta)]
                 if lapsed:
-                    aux.set_proposal(proposal_id, status="stale")
+                    aux.set_proposal(proposal_id, status="stale", decision_note=passing)
                     return res(False, "stale", "no longer an expired, active working memory "
                                                "(validity, layer, status or pin changed): "
                                                f"{lapsed}; nothing was changed")
@@ -4349,7 +4625,7 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                 replaced = [mid for mid in p["member_ids"]
                             if status_of(meta.get("status", {}), mid) == "superseded"]
                 if replaced:
-                    aux.set_proposal(proposal_id, status="stale")
+                    aux.set_proposal(proposal_id, status="stale", decision_note=passing)
                     return res(False, "stale", f"already superseded: {replaced}; send the "
                                                "correction for the memory that replaced it "
                                                "(get_memories shows it); nothing was changed")
@@ -4381,30 +4657,30 @@ def review_consolidation(proposal_id: str, decision: str, note: str = "",
                                              "the aliases by hand (project_aliases)")
             _projects.editable()                  # refuses while the file cannot be read
             _projects.save(entry["before"]["projects"])
-            changes = ["restored projects.json"]
+            changes, warn = ["restored projects.json"], ""
         else:
             now_state = _snapshot(meta, list(entry["after"]))
             # (a revert that was cut off may have put the text back already)
-            drift = [mid for mid, was in entry["after"].items() if now_state[mid] not in (
-                was, {**was, "text": (entry["before"].get(mid) or was)["text"]})]
+            drift = [mid for mid, was in entry["after"].items() if not any(
+                _same_state({mid: now_state[mid]}, {mid: {**was, "text": text}})
+                for text in (was["text"], (entry["before"].get(mid) or was)["text"]))]
             if drift:
                 return res(False, "applied", "these memories changed after the proposal was "
                                              f"applied: {drift}; revert them by hand "
                                              "(memory_history / set_status)")
-            changes = _restore_snapshot(meta, entry["before"])
+            changes = _restore_snapshot(meta, entry["before"], entry["after"])
             added = [mid for mid in entry["after"] if mid not in entry["before"]]
             for mid in added:           # a memory the proposal added: retire, never delete
-                meta["status"][mid] = "retired"
-                meta["status_ts"][mid] = _now_iso()
+                change_status(meta, mid, "retired")
                 changes.append(f"retired {mid} (added by the proposal)")
             _save_meta(meta)
-            if set(entry["after"]) & set(meta["pinned"]):
-                warn = _refresh_core(meta)
-                changes += [warn] if warn else []
+            warn = "\n".join(x for x in (_move_evidence(entry["after"], entry["before"]),
+                                         _after_change(meta, entry["after"]).strip()) if x)
         _store_changed()
         aux.add_oplog(proposal_id, "revert", entry["after"], entry["before"])
         aux.set_proposal(proposal_id, status="reverted", reverted_at=_now_iso())
-        return res(True, "reverted", "reverted: " + "; ".join(changes), changes)
+        return res(True, "reverted", "reverted: " + "; ".join(changes)
+                   + (f"\n{warn}" if warn else ""), changes)
 
 
 def _now_iso() -> str:
@@ -4505,7 +4781,7 @@ def explore_relations(entity: str, depth: int = 2, user_id: str = "", project: s
         aux = _get_aux()
         rel_ids, about_it, outdated = {}, set(c.ent_mems.get(start_key, ())), 0
         if aux:
-            for r in aux.relations(uid):
+            for r in _relations(aux, uid):
                 rel_ids[(r["src_norm"], r["predicate"], r["dst_norm"])] = r["id"]
                 if start_key in (r["src_norm"], r["dst_norm"]):
                     known = [(c.pos[mid], h) for mid, h in r["evidence"] if mid in c.pos]
@@ -4893,7 +5169,7 @@ if __name__ == "__main__":
     # Refresh the core file at startup so it reflects the store even after
     # offline changes (migrations, restores) or a deleted/missing file.
     try:
-        _sync_core_file(_core_items(_load_meta()))
+        _refresh_core(_load_meta())
     except Exception as e:
         logger.warning("core file startup sync failed: %s", e)
     _get_aux()
