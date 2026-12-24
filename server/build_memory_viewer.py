@@ -16,19 +16,31 @@ Options mirror the server env vars (MEM0_CHROMA_PATH, MEM0_COLLECTION,
 MEM0_DEFAULT_USER, MEM0_META_FILE).
 """
 import os
+import sys
 import json
 import argparse
 import webbrowser
 from datetime import datetime
 
-from mem0_store import expand as _expand, load_meta as _load_sidecar
+from mem0_lifecycle import links_of, not_current
+from mem0_store import (
+    expand as _expand, load_meta as _load_sidecar, open_private, StateUnreadable,
+    apply_installed_server_env, interrupted_migration,
+)
 
 
-def load_memories(chroma_path: str, collection: str, user: str) -> list:
-    """All memories for `user` straight from Chroma metadata (text lives in
-    metadata['data']; Chroma 'documents' is None for mem0)."""
+def load_memories(chroma_path: str, collection: str, user: str, stats: dict = None) -> list:
+    """All memories for `user` ('' = every user) straight from Chroma metadata (text lives
+    in metadata['data']; Chroma 'documents' is None for mem0). stats["other_users"] gets
+    the number of memories left out because they belong to someone else."""
+    db = os.path.join(chroma_path, "chroma.sqlite3")
+    if not os.path.isfile(db):
+        raise FileNotFoundError(f"no Chroma store at {chroma_path} (missing chroma.sqlite3)")
+    partial = interrupted_migration(chroma_path)
+    if partial:
+        raise RuntimeError(partial)
+
     import chromadb
-
     client = chromadb.PersistentClient(path=chroma_path)
     col = client.get_collection(collection)
     res = col.get(include=["metadatas"])  # no limit => all records
@@ -38,6 +50,8 @@ def load_memories(chroma_path: str, collection: str, user: str) -> list:
     for mid, meta in zip(ids, metas):
         meta = meta or {}
         if user and meta.get("user_id") != user:   # exact match, like the server's get_all
+            if stats is not None:
+                stats["other_users"] = stats.get("other_users", 0) + 1
             continue
         out.append({
             "id": mid,
@@ -61,13 +75,47 @@ def load_meta(meta_path: str):
             (meta.get("confidence") or {}))
 
 
+def read_sidecar(meta_path: str) -> dict:
+    """The sidecar for a one-shot tool: stop when it cannot be read, instead of writing a
+    copy without tags, pins and status over the last good one."""
+    try:
+        return _load_sidecar(meta_path)
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
+
+
+def lifecycle_of(mid: str, meta: dict, created=None, links: tuple = None) -> dict:
+    """status / superseded_by / layer / validity of a memory, only what is set: without
+    them an export would present a replaced fact as a current one. `status` is superseded,
+    retired, expired or not_started for what does not hold now."""
+    out, links = {}, links or links_of(meta)
+    state = not_current(mid, meta, {mid: created}, links=links)
+    if state:
+        out["status"] = state
+    if state == "superseded" and links[0].get(mid):
+        out["superseded_by"] = list(links[0][mid])
+    if (meta.get("layers") or {}).get(mid):
+        out["layer"] = meta["layers"][mid]
+    valid = (meta.get("validity") or {}).get(mid) or {}
+    out.update({f"valid_{k}": valid[k] for k in ("from", "to") if valid.get(k)})
+    return out
+
+
+def note_other_users(stats: dict, user: str) -> None:
+    n = stats.get("other_users", 0)
+    if n:
+        print(f"ℹ️ {n} memories of other users are not included (only user '{user}'); "
+              "--user '' includes everyone's.")
+
+
 # Order for the confidence filter dropdown (low < medium < high).
 _CONF_ORDER = {"low": 0, "medium": 1, "high": 2}
 
 
 def build_payload(memories: list, pinned: set, access: dict, tags: dict,
-                  types: dict, provenance: dict, confidence: dict, user: str) -> dict:
-    records = []
+                  types: dict, provenance: dict, confidence: dict, user: str,
+                  sidecar: dict = None) -> dict:
+    records, links = [], links_of(sidecar) if sidecar else None
     all_tags = set()
     all_types = set()
     all_origins = set()
@@ -100,6 +148,7 @@ def build_payload(memories: list, pinned: set, access: dict, tags: dict,
             "origin": origin,
             "source": src,
             "confidence": cf,
+            **(lifecycle_of(r["id"], sidecar, r["created"], links) if sidecar else {}),
         })
     # Default order: newest first (the viewer re-sorts client-side anyway).
     records.sort(key=lambda x: (x["created"] or ""), reverse=True)
@@ -243,15 +292,16 @@ TEMPLATE = r"""<!DOCTYPE html>
     var p = function(n){ return String(n).padStart(2,'0'); };
     return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
   }
-  function fmtDay(s){ return s ? String(s).slice(0,10) : '—'; }
+  function fmtDay(s){ return s ? (String(s).length > 10 ? fmtDate(s) : String(s)) : '—'; }
   function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function highlight(text, q){
-    var safe = esc(text);
-    if(!q) return safe;
+    if(!q) return esc(text);
     var rx;
     try{ rx = new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'); }
-    catch(e){ return safe; }
-    return safe.replace(rx, '<mark>$1</mark>');
+    catch(e){ return esc(text); }
+    return String(text).split(rx).map(function(part, i){
+      return i % 2 ? '<mark>'+esc(part)+'</mark>' : esc(part);
+    }).join('');
   }
 
   function render(){
@@ -300,6 +350,10 @@ TEMPLATE = r"""<!DOCTYPE html>
         pv.textContent='🧭 '+(m.origin||'')+(m.source ? (m.origin?' · ':'')+m.source : '');
         if(m.origin){ pv.title='이 출처로 필터'; pv.addEventListener('click', function(){ originEl.value=m.origin; render(); }); }
         badges.appendChild(pv); }
+      if(m.status){ var stt=document.createElement('span'); stt.className='chip conf';
+        stt.textContent='⚠️ '+({superseded:'대체됨',retired:'은퇴',expired:'기간 끝남',not_started:'아직 시작 전'}[m.status]||m.status);
+        if(m.superseded_by) stt.title='대체한 기억: '+m.superseded_by.join(', ');
+        badges.appendChild(stt); }
       if(m.confidence){ var cf=document.createElement('span'); cf.className='chip conf';
         cf.textContent='🎚️ '+m.confidence; cf.title='이 신뢰도로 필터';
         cf.addEventListener('click', function(){ confEl.value=m.confidence; render(); }); badges.appendChild(cf); }
@@ -328,6 +382,7 @@ TEMPLATE = r"""<!DOCTYPE html>
       meta.className='meta';
       var parts = ['생성 '+fmtDate(m.created)];
       if(m.updated && m.updated!==m.created) parts.push('수정 '+fmtDate(m.updated));
+      if(m.valid_from || m.valid_to) parts.push('유효 '+(m.valid_from ? fmtDay(m.valid_from) : '…')+' → '+(m.valid_to ? fmtDay(m.valid_to) : '…'));
       if(m.last) parts.push('최근조회 '+fmtDay(m.last));
       meta.innerHTML = parts.map(function(t){return '<span>'+esc(t)+'</span>';}).join('') +
         '<span class="id">'+esc(m.id)+'<button data-id="'+esc(m.id)+'">복사</button></span>';
@@ -365,34 +420,49 @@ TEMPLATE = r"""<!DOCTYPE html>
 """
 
 
+def render_html(payload: dict) -> str:
+    """Put JSON in the inert data script without letting memory text end or open HTML tags."""
+    data_json = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
+    return TEMPLATE.replace("__DATA_JSON__", data_json)
+
+
 def main():
+    try:
+        apply_installed_server_env()
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
     default_chroma = _expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
-    state_dir = os.path.dirname(default_chroma)
     ap = argparse.ArgumentParser(description="Generate a read-only HTML card view of mem0 memories.")
-    ap.add_argument("--out", default=os.path.join(state_dir, "memory-viewer.html"),
+    ap.add_argument("--out", default=None,
                     help="output HTML path (default: <store parent>/memory-viewer.html)")
     ap.add_argument("--chroma", default=default_chroma, help="Chroma persist dir")
     ap.add_argument("--collection", default=os.environ.get("MEM0_COLLECTION", "mem0"))
     ap.add_argument("--user", default=os.environ.get("MEM0_DEFAULT_USER", "developer_workspace"))
-    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE", os.path.join(state_dir, "memory_meta.json")))
+    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE"))
     ap.add_argument("--open", action="store_true", help="open the file in the default browser when done")
     args = ap.parse_args()
 
     chroma_path = _expand(args.chroma)
-    meta_path = _expand(args.meta)
-    out_path = _expand(args.out)
+    state_dir = os.path.dirname(chroma_path)
+    meta_path = _expand(args.meta or os.path.join(state_dir, "memory_meta.json"))
+    out_path = _expand(args.out) if args.out else os.path.join(state_dir, "memory-viewer.html")
 
-    memories = load_memories(chroma_path, args.collection, args.user)
+    sidecar, stats = read_sidecar(meta_path), {}
+    try:
+        memories = load_memories(chroma_path, args.collection, args.user, stats)
+    except (FileNotFoundError, RuntimeError) as e:
+        sys.exit(f"ERROR: {e}")
     pinned, access, tags, types, provenance, confidence = load_meta(meta_path)
-    payload = build_payload(memories, pinned, access, tags, types, provenance, confidence, args.user)
+    payload = build_payload(memories, pinned, access, tags, types, provenance, confidence,
+                            args.user, sidecar)
 
-    data_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-    html_out = TEMPLATE.replace("__DATA_JSON__", data_json)
-    with open(out_path, "w", encoding="utf-8") as f:
+    html_out = render_html(payload)
+    with open_private(out_path) as f:
         f.write(html_out)
 
     print("✅ Wrote %d memories (%d pinned) -> %s"
           % (payload["total"], payload["pinnedCount"], out_path))
+    note_other_users(stats, args.user)
     if args.open:
         webbrowser.open("file://" + out_path)
 

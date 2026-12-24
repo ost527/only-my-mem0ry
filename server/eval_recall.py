@@ -25,6 +25,10 @@ import tempfile
 _TMP = tempfile.mkdtemp(prefix="mem0-eval-")
 os.environ["MEM0_CHROMA_PATH"] = os.path.join(_TMP, "chroma")
 os.environ.setdefault("MEM0_IDLE_TIMEOUT", "0")
+# keep mem0's own state (history DB, telemetry) out of ~/.mem0 too
+os.environ["MEM0_DIR"] = os.path.join(_TMP, "mem0home")
+os.makedirs(os.environ["MEM0_DIR"], exist_ok=True)
+os.environ.setdefault("MEM0_TELEMETRY", "False")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mem0_mcp_server as srv  # noqa: E402
@@ -38,7 +42,7 @@ EVAL_UID = "eval_user"
 # only the exact token disambiguates -- which is where dense-only retrieval slips.
 CORPUS = {
     # SSH keys (exact key/host token must disambiguate)
-    "oracle_key": "Oracle A1 worker SSH key is at ~/.ssh/oracle/oracle-32min.key, server IP 168.107.21.193",
+    "oracle_key": "Oracle A1 worker SSH key is at ~/.ssh/oracle/oracle-demo.key, server IP 203.0.113.21",
     "mac_key": "mac-worker-1 uses the SSH key at ~/.ssh/id_access",
     "backup_key": "backup-worker connects with the SSH key at ~/.ssh/id_backup",
     "deploy_key": "CI deploy uses the SSH key at ~/.ssh/deploy_ed25519",
@@ -83,8 +87,8 @@ CORPUS = {
 
 # query -> set of acceptable labels (a "hit" if any acceptable label is retrieved).
 QUERIES = [
-    ("oracle-32min.key path", {"oracle_key"}),
-    ("168.107.21.193", {"oracle_key"}),
+    ("oracle-demo.key path", {"oracle_key"}),
+    ("203.0.113.21", {"oracle_key"}),
     ("ssh key for backup-worker", {"backup_key"}),
     ("which SSH key does mac-worker-1 use", {"mac_key"}),
     ("COUPANG_SEARCH_RESULT_PRICE_ENABLED", {"coupang_env"}),
@@ -143,33 +147,51 @@ def evaluate(search_fn, label_by_id):
     return out, per_query
 
 
+def _v2_search(query, uid, limit):
+    """recall v2 ranking as search_memories uses it (lenient relevance gate)."""
+    with srv._store_lock:
+        res = srv._rank_v2(query, uid, view=srv._view(), gate="lenient")
+    return [{"id": d["id"], "memory": d["text"]} for d in res["ranked"][:limit]]
+
+
 def main():
     model = os.environ.get("MEM0_EMBEDDER_MODEL", "intfloat/multilingual-e5-small")
     label_by_id = seed()
+    if hasattr(srv, "_store_changed"):
+        srv._store_changed()
     print(f"embedder : {model}")
     print(f"corpus   : {len(CORPUS)} memories | queries: {len(QUERIES)} | MRR over top-{max(K_VALUES)}\n")
     header = f"{'strategy':10}" + "".join(f"{c:>9}" for c in COLS)
     print(header)
     print("-" * len(header))
     metrics, per_q = {}, {}
-    for name, fn in (("dense", srv._dense_search), ("hybrid", srv._semantic_search)):
+    strategies = [("dense", srv._dense_search), ("hybrid", srv._semantic_search)]
+    if hasattr(srv, "_rank_v2"):
+        strategies.append(("v2", _v2_search))
+    for name, fn in strategies:
         res, pq = evaluate(fn, label_by_id)
         metrics[name], per_q[name] = res, pq
         print(f"{name:10}" + "".join(f"{res[c]:>9.3f}" for c in COLS))
     print("\ndelta (hybrid - dense):")
     print("  " + "  ".join(f"{c} {metrics['hybrid'][c] - metrics['dense'][c]:+.3f}" for c in COLS))
+    if "v2" in metrics:
+        print("delta (v2 - hybrid):")
+        print("  " + "  ".join(f"{c} {metrics['v2'][c] - metrics['hybrid'][c]:+.3f}" for c in COLS))
 
     if os.environ.get("EVAL_VERBOSE"):
         print("\nper-query first-hit rank (lower=better, '-'=miss):")
-        print(f"  {'query':38}{'dense':>6}{'hybrid':>8}")
+        print(f"  {'query':38}{'dense':>6}{'hybrid':>8}{'v2':>6}")
         for q, _ in QUERIES:
             d, h = per_q["dense"][q], per_q["hybrid"][q]
+            v = per_q.get("v2", {}).get(q)
             mark = ""
             if d and (not h or h > d):
                 mark = "   <-- REGRESS"
             elif h and (not d or h < d):
                 mark = "   <-- improve"
-            print(f"  {q[:38]:38}{str(d or '-'):>6}{str(h or '-'):>8}{mark}")
+            if "v2" in per_q and h and (not v or v > h):
+                mark += "   <-- v2 REGRESS"
+            print(f"  {q[:38]:38}{str(d or '-'):>6}{str(h or '-'):>8}{str(v or '-'):>6}{mark}")
 
 
 if __name__ == "__main__":

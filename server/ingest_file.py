@@ -28,7 +28,8 @@ import argparse
 
 from mem0_store import (
     is_backend_up, expand as _expand,
-    acquire_single_writer_lock, SingleWriterLockError,
+    acquire_single_writer_lock, SingleWriterLockError, private_umask, StateUnreadable,
+    StateWriteError, apply_installed_server_env,
 )
 
 _TEXT_EXTS = {".txt", ".text", ".md", ".markdown", ".rst", ".log", ".csv", ".tsv"}
@@ -174,6 +175,11 @@ def main():
             print(f"  chunk {i} ({len(c)} chars): {preview}{'…' if len(c) > 200 else ''}")
         return
 
+    try:
+        apply_installed_server_env()
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
+
     # Writing requires exclusive store access -- refuse while the backend is up
     # (concurrent Chroma writers risk corruption; same rule as the migrations).
     host = os.environ.get("MEM0_MCP_HOST", "127.0.0.1")
@@ -185,6 +191,7 @@ def main():
     # Defense-in-depth: hold the SAME single-writer lock the backend uses BEFORE
     # importing the server (which opens Chroma), so a client kickstarting the
     # backend in the gap after the liveness check can't make us a second writer.
+    private_umask()
     chroma_path = _expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
     try:
         _writer_lock = acquire_single_writer_lock(chroma_path)  # noqa: F841 (held for process life)
@@ -192,12 +199,25 @@ def main():
         sys.exit("Another process holds the Chroma single-writer lock on "
                  f"{chroma_path}. Stop the backend / other tools first.")
 
-    res = ingest(args.path, user=args.user, target_chars=args.target_chars, overlap=args.overlap)
+    try:
+        res = ingest(args.path, user=args.user, target_chars=args.target_chars,
+                     overlap=args.overlap)
+    except (StateUnreadable, StateWriteError) as e:
+        sys.exit(f"ERROR: nothing ingested: {e}")
     if not res["chunks"]:
         print(f"no text extracted from {args.path}; nothing ingested.")
         return
-    print(f"✅ Ingested {res['chunks']} chunk(s) from {args.path} -> {len(res['ids'])} memories "
+    failed = [(i, r["error"]) for i, r in enumerate(res["results"], 1) if r.get("error")]
+    mark = "✅" if not failed else "⚠️"
+    for w in sorted({w for r in res["results"] if r.get("id") for w in r["warnings"]}):
+        print(f"⚠️ {w}")
+    print(f"{mark} Ingested {len(res['ids'])} of {res['chunks']} chunk(s) from {args.path} "
           f"(origin=imported, tag=#{os.path.splitext(os.path.basename(args.path))[0].replace(' ', '-')}).")
+    if failed:
+        for i, err in failed:
+            print(f"  ❌ chunk {i} NOT stored: {err}")
+        sys.exit("Do not ingest the whole file again: that would store the other chunks twice. "
+                 "Add the failed ones by hand (add_memory; --dry-run previews them).")
 
 
 if __name__ == "__main__":

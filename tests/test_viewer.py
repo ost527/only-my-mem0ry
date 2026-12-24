@@ -125,3 +125,38 @@ def test_template_esc_escapes_quotes():
     assert "&#39;" in v.TEMPLATE
     # and the JSON payload marker is still present for injection
     assert "__DATA_JSON__" in v.TEMPLATE
+
+
+def test_render_html_escapes_every_less_than_in_memory_text():
+    html = v.render_html({"memories": [{"text": "HTML 주석 <!-- <script>"}]})
+    assert "HTML 주석 <!-- <script>" not in html
+    assert r"HTML 주석 \u003c!-- \u003cscript>" in html
+
+
+def test_highlight_splits_raw_text_before_escaping_entities():
+    assert "String(text).split(rx)" in v.TEMPLATE
+    assert "var safe = esc(text)" not in v.TEMPLATE
+
+
+def test_missing_store_is_not_created(tmp_path):
+    missing = tmp_path / "absent"
+    try:
+        v.load_memories(str(missing), "mem0", "u")
+    except FileNotFoundError as e:
+        assert "missing chroma.sqlite3" in str(e)
+    else:
+        raise AssertionError("missing store was accepted")
+    assert not missing.exists()
+
+
+def test_interrupted_store_is_refused_before_open(tmp_path):
+    store = tmp_path / "chroma"
+    store.mkdir()
+    (store / "chroma.sqlite3").write_bytes(b"")
+    (tmp_path / "chroma.migrating").write_text(str(tmp_path / "backup"))
+    try:
+        v.load_memories(str(store), "mem0", "u")
+    except RuntimeError as e:
+        assert "migration" in str(e) and "incomplete" in str(e)
+    else:
+        raise AssertionError("partial store was accepted")

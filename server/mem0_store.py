@@ -11,12 +11,18 @@ import os
 import re
 import json
 import glob
+import shlex
+import copy
 import time
 import fcntl
 import shutil
 import socket
+import hashlib
 import logging
+import plistlib
+import unicodedata
 import datetime
+import contextlib
 
 logger = logging.getLogger("mem0-mcp.store")
 
@@ -26,17 +32,120 @@ def expand(p: str) -> str:
     return os.path.abspath(os.path.expanduser(p))
 
 
+class StateUnreadable(RuntimeError):
+    """A state file EXISTS but cannot be read as what it should be (permissions,
+    damaged JSON, zero bytes, wrong shape). It must never be treated as empty, and
+    must not be written until it reads again: the next save would erase it."""
+
+    def __init__(self, path: str, reason, hint: str = ""):
+        self.path, self.reason = path, str(reason)
+        super().__init__(
+            f"cannot read {path} ({self.reason}); nothing was changed. "
+            + (hint or "Fix the file or its permissions, or put a backup of it back: it is "
+                       "picked up again without a restart. To start over without it, "
+                       "stop the server and move the file away"))
+
+
+class StateWriteError(OSError):
+    """A state file could not be written; what is on disk is unchanged."""
+
+    def __init__(self, path: str, reason):
+        self.path, self.reason = path, str(reason)
+        super().__init__(f"cannot write {path} ({self.reason})")
+
+
+def installed_server_env(path: str = "") -> dict:
+    """The installed launchd server's environment, or {} when it is not installed.
+    A present but unreadable plist is an error: silently using the default store would make
+    offline tools read or write a different database while reporting success."""
+    path = expand(path or os.environ.get(
+        "MEM0_SERVER_PLIST", "~/Library/LaunchAgents/com.only-my-mem0ry.server.plist"))
+    if not os.path.lexists(path):
+        return {}
+    try:
+        with open(path, "rb") as f:
+            data = plistlib.load(f)
+        env = data.get("EnvironmentVariables") if isinstance(data, dict) else None
+        if not isinstance(env, dict):
+            raise ValueError("EnvironmentVariables is not a dictionary")
+        return {str(k): str(v) for k, v in env.items() if str(k).startswith("MEM0_")}
+    except (OSError, ValueError, TypeError, plistlib.InvalidFileException) as e:
+        raise StateUnreadable(path, e, "Fix or remove the installed plist before running an "
+                              "offline memory tool; no store was opened") from e
+
+
+def apply_installed_server_env(path: str = "") -> dict:
+    """Fill absent MEM0_* values from the installed plist. Explicit process env wins."""
+    installed = installed_server_env(path)
+    for key, value in installed.items():
+        os.environ.setdefault(key, value)
+    return installed
+
+
+def private_umask() -> None:
+    """Entry points call this first: whatever this process creates from here on (Chroma
+    files, SQLite -wal/-shm, mem0's own state) is readable by the owner only."""
+    os.umask(os.umask(0o077) | 0o077)
+
+
+def make_private_dir(path: str) -> None:
+    """Create a missing directory (and missing parents) with mode 0700. An existing
+    directory keeps the mode its owner gave it."""
+    path = os.path.abspath(path)
+    if os.path.isdir(path):
+        return
+    parent = os.path.dirname(path)
+    if parent != path:
+        make_private_dir(parent)
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        if not os.path.isdir(path):
+            raise
+
+
+def open_private(path: str):
+    """open(path, "w"), but a new file gets mode 0600 (exports hold every memory)."""
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w",
+                     encoding="utf-8")
+
+
+def _fsync_dir(path: str) -> None:
+    """Make a rename or unlink itself durable (best-effort: not every filesystem can)."""
+    with contextlib.suppress(OSError):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
 def atomic_write(path: str, text: str) -> None:
     """Write text durably: write to a temp file (flushed + fsync'd so the bytes
     reach disk), then atomically rename over the target. A reader never sees a
     half-written file, and the content survives a crash/power-loss after we
-    return -- not just an in-flight tear."""
+    return -- not just an in-flight tear. A new file gets mode 0600; an existing
+    one keeps its mode. A link stays a link: the file it points to is written."""
+    data = text.encode("utf-8")
+    path = os.path.realpath(path)
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = 0o600
     tmp = f"{path}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            with contextlib.suppress(OSError):      # exFAT, SMB: no file modes to keep
+                os.fchmod(f.fileno(), mode)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+    _fsync_dir(os.path.dirname(path) or ".")
 
 
 # ---- single-writer lock (one process may write the Chroma store at a time) ---
@@ -69,9 +178,10 @@ def acquire_single_writer_lock(chroma_path: str, retry_seconds: float = 10.0):
     backend-restart race, then raise SingleWriterLockError. The pid is written to
     the lockfile only AFTER the lock is held (the file is opened append+read and
     truncated post-acquire), so a loser can never clobber the winner's pid."""
-    os.makedirs(chroma_path, exist_ok=True)
+    make_private_dir(chroma_path)
     lockfile = os.path.join(chroma_path, WRITER_LOCKFILE)
-    fh = open(lockfile, "a+")                 # append+read: never truncates on open
+    # append+read: never truncates on open
+    fh = os.fdopen(os.open(lockfile, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600), "a+")
     deadline = time.monotonic() + max(0.0, retry_seconds)
     while True:
         try:
@@ -92,37 +202,197 @@ def acquire_single_writer_lock(chroma_path: str, retry_seconds: float = 10.0):
 
 # ---- pin/usage sidecar (memory_meta.json) ------------------------------------
 
-def load_meta(path: str) -> dict:
-    """Load the pin/usage sidecar, tolerating a missing or corrupt file. Always
-    returns a dict with at least {"pinned": [...], "access": {...}, "tags": {...},
-    "types": {...}, "provenance": {...}, "confidence": {...}, "history": {...},
-    "status": {...}, "supersedes": {...}}."""
+# key -> its type. An absent key or null reads as empty (older sidecars); a key of another
+# type means this is not a file we wrote, so it is unreadable, not empty.
+_META_KEYS = {
+    "pinned": list, "access": dict, "tags": dict, "types": dict, "provenance": dict,
+    "confidence": dict, "history": dict, "status": dict, "supersedes": dict,
+    # recall v2 (absent in older sidecars; missing == derived/default)
+    "layers": dict,      # id -> explicit layer (semantic/episodic/...)
+    "validity": dict,    # id -> {"from": ..., "to": ...} valid time
+    "status_ts": dict,   # id -> when its status last changed
+}
+
+
+def read_json_state(path: str):
+    """Parsed JSON of a state file, or None when there is no such file. Anything
+    else that keeps it from being read raises StateUnreadable."""
+    raw = None
     try:
-        with open(path, encoding="utf-8") as f:
-            meta = json.load(f)
-        if not isinstance(meta, dict):
-            meta = {}
-    except (OSError, ValueError):
+        with open(path, "rb") as f:
+            raw = f.read()
+        return json.loads(raw.decode("utf-8"))
+    except FileNotFoundError:
+        if os.path.islink(path):
+            raise StateUnreadable(path, "the link points to a missing file") from None
+        return None
+    except OSError as e:
+        raise StateUnreadable(path, e.strerror or e) from e
+    except (ValueError, RecursionError) as e:
+        raise StateUnreadable(path, f"not valid JSON: {e}" if raw else "the file is empty") from e
+
+
+def empty_meta() -> dict:
+    return {key: kind() for key, kind in _META_KEYS.items()}
+
+
+def load_meta(path: str) -> dict:
+    """Load the pin/usage sidecar. A missing file is a new store: the result always
+    has every key of _META_KEYS. A file that exists but cannot be read raises
+    StateUnreadable -- taking it for empty would let the next save erase every tag,
+    status, pin and history entry."""
+    meta = read_json_state(path)
+    if meta is None and not os.path.exists(path):
         meta = {}
-    meta.setdefault("pinned", [])
-    meta.setdefault("access", {})
-    meta.setdefault("tags", {})
-    meta.setdefault("types", {})
-    meta.setdefault("provenance", {})
-    meta.setdefault("confidence", {})
-    meta.setdefault("history", {})
-    meta.setdefault("status", {})
-    meta.setdefault("supersedes", {})
+    if not isinstance(meta, dict):
+        raise StateUnreadable(path, "the top level is not a JSON object")
+    for key, kind in _META_KEYS.items():
+        if meta.get(key) is None:
+            meta[key] = kind()
+        if not isinstance(meta[key], kind):
+            raise StateUnreadable(path, f"'{key}' is not a JSON "
+                                        f"{'array' if kind is list else 'object'}")
+        if kind is dict:                # a null entry reads as an absent one
+            meta[key] = {k: v for k, v in meta[key].items() if v is not None}
+    meta["pinned"] = [mid for mid in meta["pinned"] if isinstance(mid, str)]
     return meta
 
 
-def save_meta(path: str, meta: dict) -> None:
-    """Persist the sidecar atomically. Best-effort: a write failure is logged, not
-    raised, because stats/pin bookkeeping must never crash a memory operation."""
+def save_meta(path: str, meta: dict) -> str:
+    """Persist the sidecar atomically and return the saved text. Raises StateWriteError on failure (the file on
+    disk is then unchanged), so no caller can report a change that was not saved."""
+    text = json.dumps(meta, ensure_ascii=False, indent=1)
     try:
-        atomic_write(path, json.dumps(meta, ensure_ascii=False, indent=1))
-    except OSError as e:
+        atomic_write(path, text)
+    except (OSError, ValueError) as e:
         logger.warning("could not persist memory meta %s: %s", path, e)
+        raise StateWriteError(path, getattr(e, "strerror", None) or e) from e
+    return text
+
+
+# ---- journal: one change of memory texts, crash-safe --------------------------
+# A memory's text lives in Chroma, its history and labels in the sidecar; nothing
+# commits both at once. So the change is described in a small file next to the sidecar
+# BEFORE the text is touched, and the file is removed only once a sidecar that holds the
+# change is saved: until then it is the only copy of the prior text. After
+# a crash settle_journal() looks at the actual text: changed -> the history entry and
+# labels are completed; unchanged -> the record is dropped (no history of a change
+# that never happened).
+
+def journal_path(meta_path: str) -> str:
+    return meta_path + ".journal"
+
+
+def write_journal(meta_path: str, record: dict) -> None:
+    path = journal_path(meta_path)
+    try:
+        atomic_write(path, json.dumps(record, ensure_ascii=False))
+    except (OSError, ValueError) as e:
+        raise StateWriteError(path, getattr(e, "strerror", None) or e) from e
+
+
+def read_journal(meta_path: str) -> "dict | None":
+    path = journal_path(meta_path)
+    rec = read_json_state(path)
+    if rec is None and not os.path.exists(path):
+        return None
+    if not (isinstance(rec, dict) and rec.get("op") in ("update", "delete", "add")):
+        raise StateUnreadable(path, "not a change record")
+    if rec["op"] == "add":
+        shape = {"user": str, "since": str, "items": list}
+    else:
+        shape = {"id": str, "entry": (dict, type(None))}
+    bad = [k for k, kind in shape.items() if k not in rec or not isinstance(rec[k], kind)]
+    if not bad and rec["op"] == "add" and not all(
+            isinstance(it, dict) and isinstance(it.get("text"), str)
+            and isinstance(it.get("labels"), dict) for it in rec["items"]):
+        bad = ["items"]
+    if not bad and rec.get("entry") and not isinstance(rec["entry"].get("text"), str):
+        bad = ["entry"]
+    if bad:
+        raise StateUnreadable(path, f"not a complete change record: {', '.join(bad)} missing "
+                                    "or damaged")
+    return rec
+
+
+def clear_journal(meta_path: str) -> None:
+    path = journal_path(meta_path)
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        return
+    except OSError as e:                    # settling it again changes nothing
+        logger.warning("could not remove %s: %s", path, e)
+        return
+    _fsync_dir(os.path.dirname(path) or ".")
+
+
+def push_history(meta: dict, mid: str, entry: "dict | None", depth: int) -> None:
+    """Append one archived version, newest last, at most `depth` kept."""
+    if not entry or depth <= 0:
+        return
+    hist = list(meta["history"].get(mid) or [])
+    if not hist or hist[-1] != entry:       # settling may run after the save did
+        hist.append(entry)
+    meta["history"][mid] = hist[-depth:]
+
+
+def forget_memory(meta: dict, mid: str) -> None:
+    """Drop every label of a deleted memory. Its history is intentionally KEPT
+    (restore-after-delete)."""
+    meta["pinned"] = [i for i in meta["pinned"] if i != mid]
+    for key in ("access", "tags", "types", "provenance", "confidence", "layers", "validity"):
+        meta[key].pop(mid, None)
+    forget_supersede(meta, mid)
+
+
+_RELATION_LABELS = ("supersedes", "relations")      # labels that are not a map of their own
+
+
+def apply_labels(meta: dict, mid: str, labels: dict) -> list:
+    """Write the sidecar entries of a freshly added memory: {map: value} plus
+    "supersedes": {"ids": [...], "reason": ""} and "relations" (relink). Only keys with a
+    value are set. Returns the ids it superseded."""
+    for key, value in labels.items():
+        if key not in _RELATION_LABELS and value:
+            meta[key][mid] = value
+    relink(meta, mid, labels.get("relations") or {})
+    sup = labels.get("supersedes") or {}
+    return record_supersede(meta, mid, sup.get("ids") or [], sup.get("reason") or "")
+
+
+def content_hash(text: str) -> str:
+    """The hash mem0 stores with a memory (payload["hash"])."""
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def settle_journal(meta: dict, rec: dict, depth: int, text_of, find_added) -> str:
+    """Finish the interrupted change `rec` in `meta` according to what the vector store
+    says. text_of(id) -> current text or None; find_added(user, text, since, taken) ->
+    id of a memory stored since then, or None. Returns what was done, for the log; the ids
+    of added memories are put in rec["added"]."""
+    if rec["op"] == "add":
+        taken = rec["added"] = []
+        for it in rec["items"]:
+            mid = find_added(rec["user"], it["text"], rec["since"], taken)
+            if mid:
+                taken.append(mid)
+                # a label it has by now is newer (an older version ran in between)
+                apply_labels(meta, mid, {k: v for k, v in it["labels"].items()
+                                         if k in _RELATION_LABELS or mid not in meta[k]})
+        return f"labelled {len(taken)} of {len(rec['items'])} added memory(ies)"
+    mid, entry = rec["id"], rec.get("entry")
+    text = text_of(mid)
+    if rec["op"] == "delete":
+        if text is not None:
+            return f"{mid} was not deleted"
+        push_history(meta, mid, entry, depth)
+        forget_memory(meta, mid)
+        return f"completed the deletion of {mid}"
+    if entry and text == entry["text"]:
+        return f"{mid} was not changed"
+    push_history(meta, mid, entry, depth)
+    return f"completed the update of {mid}"
 
 
 # ---- tags (lightweight labels for scoping search) ----------------------------
@@ -139,7 +409,7 @@ def normalize_tags(tags) -> list:
         parts.extend(re.split(r"[,\s]+", str(it)))
     seen = set()
     for p in parts:
-        t = p.strip().lstrip("#").strip().lower()
+        t = unicodedata.normalize("NFC", p).strip().lstrip("#").strip().lower()
         if t:
             seen.add(t)
     return sorted(seen)
@@ -293,21 +563,91 @@ def forget_supersede(meta: dict, mid: str) -> None:
     'SUPERSEDED by <dead id>'. A relation left with no remaining targets is removed
     entirely rather than kept as an empty shell."""
     (meta.get("status") or {}).pop(mid, None)
+    (meta.get("status_ts") or {}).pop(mid, None)
     supmap = meta.get("supersedes") or {}
     supmap.pop(mid, None)                       # it replaced things: relation goes
     for owner in list(supmap):
         entry = supmap[owner]
+        if isinstance(entry, dict) and mid in (entry.get("undone") or {}):
+            del entry["undone"][mid]            # (see mem0_lifecycle.bring_back)
+            if not entry["undone"]:
+                del entry["undone"]
+                if not entry.get("replaces"):
+                    del supmap[owner]
+                    continue
+        drop_times(entry, mid)
         replaces = entry.get("replaces") if isinstance(entry, dict) else entry
         if not replaces or mid not in replaces:
             continue
         left = [x for x in replaces if x != mid]
-        if left:
+        if left or (isinstance(entry, dict) and entry.get("undone")):
             if isinstance(entry, dict):
                 entry["replaces"] = left
             else:
                 supmap[owner] = left
         else:
             supmap.pop(owner, None)
+
+
+def drop_times(entry, mid: str) -> None:
+    """Forget when `mid` was replaced and retired (record_supersede, change_status)."""
+    for key in ("at", "retired") if isinstance(entry, dict) else ():
+        if mid in (entry.get(key) or {}):
+            del entry[key][mid]
+            if not entry[key]:
+                del entry[key]
+
+
+def relations_of(meta: dict, mid: str) -> dict:
+    """The part of the supersedes map that is about `mid`, for relink(): "own" (what it
+    replaced) and "by" (its share in the entries of what replaced it)."""
+    own, by = {}, {}
+    for new_id, entry in (meta.get("supersedes") or {}).items():
+        if not isinstance(entry, dict):                       # hand-edited sidecar
+            entry = {"replaces": list(entry)}
+        if new_id == mid:
+            own = copy.deepcopy(entry)
+            continue
+        part = {k: copy.deepcopy(entry[k][mid]) for k in ("undone", "at", "retired")
+                if mid in (entry.get(k) or {})}
+        if mid in (entry.get("replaces") or ()):
+            part["replaces"] = True
+        if part:
+            by[new_id] = {**part, "ts": entry.get("ts") or "", "reason": entry.get("reason") or ""}
+    return {k: v for k, v in (("own", own), ("by", by)) if v}
+
+
+def relink(meta: dict, mid: str, rel: dict) -> None:
+    """Give a restored memory back the relations it had (relations_of). What it replaced is
+    left alone when it holds again or something else has replaced it since."""
+    supmap = meta["supersedes"]
+    own = rel.get("own") or {}
+    if own and mid not in supmap:
+        taken = {x for e in supmap.values() for x in
+                 ((e.get("replaces") or ()) if isinstance(e, dict) else e)}
+        olds = [x for x in own.get("replaces") or () if x not in taken
+                and status_of(meta["status"], x) != "active"]
+        entry = {**own, "replaces": olds}
+        for key in ("at", "retired"):
+            entry[key] = {k: v for k, v in (own.get(key) or {}).items() if k in olds}
+        entry = {k: v for k, v in entry.items() if v or k in ("replaces", "reason")}
+        if olds or entry.get("undone"):
+            supmap[mid] = entry
+    for new_id, part in (rel.get("by") or {}).items():
+        entry = supmap.get(new_id) or {"replaces": [], "reason": part.get("reason") or "",
+                                       "ts": part.get("ts") or _now_iso()}
+        if not isinstance(entry, dict):
+            entry = {"replaces": list(entry), "reason": ""}
+        supmap[new_id] = entry
+        if part.get("replaces") and mid not in entry["replaces"]:
+            entry["replaces"] = sorted([*entry["replaces"], mid])
+        for key in ("undone", "at", "retired"):
+            if part.get(key):
+                entry.setdefault(key, {}).setdefault(mid, part[key])
+
+
+def _now_iso() -> str:
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list:
@@ -319,13 +659,18 @@ def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list
     report honestly. Pure sidecar bookkeeping: vectors and text are untouched."""
     statusmap = meta.setdefault("status", {})
     supmap = meta.setdefault("supersedes", {})
-    changed = []
+    stamps = meta.setdefault("status_ts", {})
+    now = _now_iso()
+    changed, retired = [], {}
     for oid in old_ids:
         if not oid or oid == new_id:
             continue
         if statusmap.get(oid) == "superseded":
             continue
+        if statusmap.get(oid) == "retired" and stamps.get(oid):
+            retired[oid] = stamps[oid]          # it had stopped holding before
         statusmap[oid] = "superseded"
+        stamps[oid] = now
         changed.append(oid)
     if changed:
         entry = supmap.setdefault(new_id, {"replaces": [], "reason": ""})
@@ -335,9 +680,28 @@ def record_supersede(meta: dict, new_id: str, old_ids, reason: str = "") -> list
             supmap[new_id] = entry
         merged = sorted(set(entry.get("replaces") or []) | set(changed))
         entry["replaces"] = merged
+        entry["ts"] = now
+        if retired:
+            entry["retired"] = {**retired, **(entry.get("retired") or {})}
         if reason:
             entry["reason"] = reason
     return changed
+
+
+def change_status(meta: dict, mid: str, status: str) -> None:
+    """Mark `mid` 'superseded' or 'retired' without naming a replacement. The time it stopped
+    holding is not overwritten: when it was replaced stays with the relation ("at"), and a
+    retired memory that is called superseded keeps the time it was retired."""
+    was, stamp = status_of(meta["status"], mid), meta["status_ts"].get(mid)
+    if was == status:
+        return
+    if was == "superseded" and stamp:
+        for entry in meta["supersedes"].values():
+            if isinstance(entry, dict) and mid in (entry.get("replaces") or ()):
+                entry.setdefault("at", {}).setdefault(mid, stamp)
+    meta["status"][mid] = status
+    if was != "retired" or not stamp:
+        meta["status_ts"][mid] = _now_iso()
 
 
 # ---- temporal filtering (day-grained, deterministic) -------------------------
@@ -386,16 +750,27 @@ def date_of(ts) -> str:
 
 # ---- core (always-on) memory mirror ------------------------------------------
 
-def render_core_file(items: list) -> str:
+def render_core_file(items: list, later: list = ()) -> str:
     """Render the always-on CORE_MEMORY.md mirror from resolved core items
-    ([{id, memory}]). Pure (no I/O) so it is easy to test."""
-    body = ("\n".join(f"- {it['memory']}  (id: {it['id']})" for it in items)
+    ([{id, memory, until?}]). Pure (no I/O) so it is easy to test. The file does not
+    change when time passes, so an entry that ends says when, and a pinned memory that does
+    not hold yet (`later`: [{id, since}]) is named without its text."""
+    body = ("\n".join(f"- {it['memory']}  (id: {it['id']}{core_until(it)})" for it in items)
             if items else "(core memory is empty -- pin_memory adds entries)")
+    if later:
+        body += "\n\nPinned, not true yet (read with get_memories):\n" + "\n".join(
+            f"- holds from {it['since']}  (id: {it['id']})" for it in later)
+    ends = ("<!-- An entry with \"holds until\" is no longer true from that date/time on. -->\n"
+            if any(it.get("until") for it in items) else "")
     return (
         "# Core memory (always-on) — only-my-mem0ry\n"
-        "<!-- Auto-generated; do not edit. Manage with pin_memory / unpin_memory. -->\n\n"
-        f"{body}\n"
+        "<!-- Auto-generated; do not edit. Manage with pin_memory / unpin_memory. -->\n"
+        f"{ends}\n{body}\n"
     )
+
+
+def core_until(item: dict) -> str:
+    return f"; holds until {item['until']}" if item.get("until") else ""
 
 
 def core_used(items: list) -> int:
@@ -407,18 +782,46 @@ def core_used(items: list) -> int:
 
 def is_backend_up(host: str, port: int, timeout: float = 0.3) -> bool:
     """True if something is listening on host:port (the shared HTTP backend)."""
-    s = socket.socket()
-    s.settimeout(timeout)
     try:
-        s.connect((host, port))
+        socket.create_connection((host, port), timeout).close()      # IPv4 or IPv6
         return True
     except OSError:
         return False
-    finally:
-        s.close()
 
 
 # ---- offline migration helpers (Chroma client passed in by the caller) -------
+
+def migration_marker(chroma_path: str) -> str:
+    return f"{chroma_path}.migrating"
+
+
+def begin_migration(chroma_path: str, backup: str) -> None:
+    """The collection is dropped and re-added in batches. Until end_migration(), the
+    marker says the store may hold only a part of the memories."""
+    atomic_write(migration_marker(chroma_path), backup + "\n")
+
+
+def end_migration(chroma_path: str) -> None:
+    os.unlink(migration_marker(chroma_path))
+
+
+def interrupted_migration(chroma_path: str) -> str:
+    """What to do when a migration was cut off half-way, or ''. Neither the backend nor
+    another migration may take the partial store for the whole one."""
+    marker = migration_marker(chroma_path)
+    try:
+        with open(marker, encoding="utf-8") as f:
+            backup = f.read().strip()
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError) as e:
+        return f"cannot read {marker}: {e}"
+    q = shlex.quote
+    return (f"a migration of {chroma_path} was interrupted, so the store may be incomplete. "
+            f"The full copy is {backup}. Put it back, then start again:\n"
+            f"  mv {q(chroma_path)} {q(chroma_path + '.partial')} && "
+            f"cp -Rp {q(backup)} {q(chroma_path)} && rm {q(marker)}")
+
 
 def backup_store(path: str) -> str:
     """Copy the Chroma store dir to <path>.bak.<timestamp> and return the backup
@@ -428,16 +831,20 @@ def backup_store(path: str) -> str:
     return backup
 
 
-def prune_old_backups(path: str, keep: int) -> list:
-    """Delete all but the newest `keep` '<path>.bak.<ts>' backups, returning the
-    removed paths. No-op when keep is falsy or <= 0 (the default behaviour: keep
-    everything). Opt-in; the migration scripts call it via MEM0_BACKUP_KEEP."""
+def prune_old_backups(path: str, keep: int, protect=()) -> list:
+    """Delete old timestamp backups, never hand-named folders or `protect` (normally the
+    backup just made). `keep` counts timestamp backups including the protected newest one.
+    No-op when keep is falsy or <= 0."""
     if not keep or keep <= 0:
         return []
-    # 10-digit unix timestamps -> lexical sort == chronological (oldest first).
-    backups = sorted(glob.glob(f"{path}.bak.*"))
+    backups = sorted(b for b in glob.glob(f"{path}.bak.*")
+                     if re.fullmatch(re.escape(path) + r"\.bak\.\d{10}", b))
+    protected = set(protect)
+    kept = set(backups[-keep:]) | protected
     removed = []
-    for b in backups[:-keep]:
+    for b in backups:
+        if b in kept:
+            continue
         try:
             shutil.rmtree(b)
             removed.append(b)

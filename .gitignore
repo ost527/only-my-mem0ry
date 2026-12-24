@@ -17,3 +17,20 @@ build/
 # Local data (mem0 stores under ~/.only-my-mem0ry by default, but ignore if placed here)
 chroma/
 *.sqlite3
+
+# Store state written next to the Chroma dir (sidecar, core mirror, recall v2 aux
+# DB / project aliases / mem0 history, backups, logs); ignore if a store or a
+# backup is ever placed inside the repo. Real memories must never be committed.
+memory_meta.json
+memory_meta.json.*
+*.migrating
+CORE_MEMORY.md
+projects.json
+*.db
+*.log
+*.bak
+*.bak.*
+.pytest_cache/
+# Derived recall index cache (tokens of memory texts; lives next to the store)
+cache/
+recall-index*.json

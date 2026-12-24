@@ -1,0 +1,33 @@
+{
+ "memories": 2417,
+ "note_chars_mean": 882,
+ "add_seconds": 377.2,
+ "meta_bytes": 3091513,
+ "first_build_recall_ms": 1592.3,
+ "warm_legacy_search_ms": {
+  "p50": 203.0,
+  "p95": 295.1
+ },
+ "recall_after_write_ms": {
+  "p50": 332.8,
+  "max": 553.0
+ },
+ "warm_recall_ms": {
+  "p50": 48.9,
+  "p95": 273.3
+ },
+ "warm_search_ms": {
+  "p50": 60.6,
+  "p95": 63.0
+ },
+ "output_chars_mean": {
+  "search": 4760,
+  "recall": 2068,
+  "legacy": 4202
+ },
+ "output_tokens_est_mean": {
+  "search": 2048,
+  "recall": 872,
+  "legacy": 1825
+ }
+}

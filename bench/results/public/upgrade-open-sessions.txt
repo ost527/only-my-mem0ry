@@ -1,0 +1,40 @@
+[default: proxy main, backend main -> v0.10.0]
+    before: add=ok+sc
+    upgraded, tools not listed again: search=ok+sc add=ok+sc
+    the memory stored before the upgrade was found: yes
+    after restart: search=ok+sc add=ok+sc
+    after listing the tools again: search=ok+sc
+    stored once: {'before': 1, 'after': 1, 'restart': 1} of 12
+    fresh session: search=ok+sc recall=ok+sc found=True
+[default: proxy a057eab, backend a057eab -> v0.10.0]
+    before: add=ok+sc
+    upgraded, tools not listed again: search=ok+sc add=ok+sc recall=ok+sc recall(small budget)=ok+sc omitted={"count": 0, "ids": [], "reasons": {}} recall(nothing matches)=ok+sc no_answer=True shown=3 get_memories(69 ids)=ok+sc items=9 missing=41 omitted=19
+    the memory stored before the upgrade was found: yes
+    after restart: search=ok+sc add=ok+sc
+    after listing the tools again: search=ok+sc
+    stored once: {'before': 1, 'after': 1, 'restart': 1} of 12
+    fresh session: search=ok+sc recall=ok+sc found=True
+[default: proxy v0.10.0, backend a057eab -> v0.10.0]
+    before: add=ok+sc
+    upgraded, tools not listed again: search=ok+sc add=ok+sc recall=ok+sc recall(small budget)=ok+sc omitted={"count": 0, "ids": [], "reasons": {}} recall(nothing matches)=ok+sc no_answer=True shown=3 get_memories(69 ids)=ok+sc items=9 missing=41 omitted=19
+    the memory stored before the upgrade was found: yes
+    after restart: search=ok+sc add=ok+sc
+    after listing the tools again: search=ok+sc
+    stored once: {'before': 1, 'after': 1, 'restart': 1} of 12
+    fresh session: search=ok+sc recall=ok+sc found=True
+[default: proxy v0.10.0, backend main -> v0.10.0]
+    before: add=ok+sc
+    upgraded, tools not listed again: search=ok+sc add=ok+sc
+    the memory stored before the upgrade was found: yes
+    after restart: search=ok+sc add=ok+sc
+    after listing the tools again: search=ok+sc
+    stored once: {'before': 1, 'after': 1, 'restart': 1} of 12
+    fresh session: search=ok+sc recall=ok+sc found=True
+[text-only opt-in: proxy v0.10.0, backend a057eab -> v0.10.0]
+    before: add=ok+sc
+    upgraded, tools not listed again: search=ERR(Output validation error: outputSchema defined but no structured output returned) add=ERR(Output validation error: outputSchema defined but no structured output returned) recall=ok+sc recall(small budget)=ok+sc omitted={"count": 0, "ids": [], "reasons": {}} recall(nothing matches)=ok+sc no_answer=True shown=3 get_memories(69 ids)=ok+sc items=9 missing=41 omitted=19
+    the memory stored before the upgrade was found: no (the search failed)
+    after restart: search=ERR(Output validation error: outputSchema defined but no structured output returned) add=ERR(Output validation error: outputSchema defined but no structured output returned)
+    after listing the tools again: search=ok
+    stored once: {'before': 1, 'after': 1, 'restart': 1} of 12
+    fresh session: search=ok recall=ok+sc found=True

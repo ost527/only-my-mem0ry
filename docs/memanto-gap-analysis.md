@@ -32,7 +32,7 @@
 | 날짜 | 작업 | 상태 | 비고 |
 |---|---|---|---|
 | 2026-06-18 | 문서 작성(이 gap-analysis) | ✅ | v0.4.0(commit f8f5ada) 기준 |
-| 2026-06-18 | **Phase 1 / `answer(query)` 프롬프트** (#13) | ✅ 완료 | 서버 LLM 없이 회수+프레이밍 → 클라이언트가 `[id]` 인용해 답변. `_answer_context` 헬퍼(단위 테스트 가능) + `answer()` 프롬프트. 통합 테스트 2개 추가. CHANGELOG `[Unreleased]`, README(+ko) 프롬프트 표 갱신. 랭킹 경로 불변(=eval 비회귀). |
+| 2026-06-18 | **Phase 1 / `answer(question)` 프롬프트** (#13) | ✅ 완료 | 서버 LLM 없이 회수+프레이밍 → 클라이언트가 `[id]` 인용해 답변. `_answer_context` 헬퍼(단위 테스트 가능) + `answer()` 프롬프트. 통합 테스트 2개 추가. CHANGELOG `[Unreleased]`, README(+ko) 프롬프트 표 갱신. 랭킹 경로 불변(=eval 비회귀). |
 | 2026-06-18 | **Phase 1 / provenance·confidence·temporal·export** (#9·#10·#7·#16) | ✅ 완료 (v0.5.0) | provenance(origin/source, `set_provenance`, search `origin=`)는 이미 작업트리에 있던 것 확정·문서화; confidence(`CONFIDENCE_LEVELS`/`normalize_confidence`, `add_memory(confidence=)`, `set_confidence`, `search(min_confidence=)` — 미평가 메모리는 게이트 시 제외) 추가; temporal(`parse_date`/`date_of`, search `since`/`until`/`changed_since` + list `since`/`until`, 일 단위 포함) 추가; 전체 export CLI `server/export_memory.py`(Markdown/JSON, 스토어+사이드카 직접 읽기). 뷰어에 신뢰도 필터/칩. 사이드카에 `confidence`·`history` 키(무마이그레이션). |
 | 2026-06-18 | **Phase 2 / 버전 히스토리** (#12) | ✅ 완료 (v0.6.0) | 사이드카 `history` 맵 + `_archive_version`(user_id 캡처); `update_memory`·`delete_memory`가 직전 본문 보관(삭제는 히스토리 유지); `memory_history`·`restore_memory` 툴; `MEM0_HISTORY_DEPTH`(기본 5). |
 | 2026-06-18 | **Phase 3 / 충돌 후보 + recency tie-break** (#11·#8) | ✅ 완료 (v0.7.0) | `mem0_retrieval.is_conflict_pair`(순수: 숫자·요일·반의어·부정) + 서버 `_conflict_candidates`(코사인 대역 `[MEM0_CONFLICT_LOW=0.80, DUP_THRESHOLD)`), `curate_memories`에 ⚔️ 섹션. opt-in tie-break `rerank_with_bias` + `MEM0_RECENCY_BIAS=0`/`MEM0_CONFIDENCE_BIAS=0`(기본 off=no-op, eval 비회귀 증명). |
@@ -88,7 +88,7 @@ MRR 0.917). CHANGELOG에 **0.5.0–0.8.0** 섹션으로 정리(태깅은 커밋 
 | 10 | No provenance → **confidence 메타** | 신뢰도 점수 | 없음 | **ADOPT** P1 |
 | 11 | No writeback → **conflict detection** | 모순 감지·해소 | 중복 클러스터(redundancy)만 | **ADOPT** P3 (LLM-free 후보) |
 | 12 | No writeback → **versioning / no silent overwrite** | 명시적 버전 | `update`가 제자리 덮어씀(이전본 소실) | **ADOPT** P2 |
-| 13 | `answer` (RAG grounded QA) | 메모리 기반 LLM 답변 | `answer(query)` 프롬프트 — 회수+프레이밍, 클라이언트가 생성 | **✅ DONE** (Unreleased) |
+| 13 | `answer` (RAG grounded QA) | 메모리 기반 LLM 답변 | `answer(question)` 프롬프트 — 회수+프레이밍, 클라이언트가 생성 | **✅ DONE** (Unreleased) |
 | 14 | `upload` (파일→메모리) | PDF/docx/xlsx/csv/md/json | 없음 | **ADOPT** P4 |
 | 15 | 배치 `remember` (≤100 JSON) | 일괄 인입 | 단건만 | **ADOPT** P4 |
 | 16 | `memory export` / `MEMORY.md` sync | 마크다운 export·동기화 | `CORE_MEMORY.md` 미러(core만) | **ADOPT-lite** P1 (전체 export) |

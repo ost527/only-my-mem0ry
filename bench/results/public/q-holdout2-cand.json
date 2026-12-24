@@ -1,0 +1,2136 @@
+{
+ "label": "cand",
+ "server_dir": "server/ tree 15efd1a333c5",
+ "env": {
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "cpu": "Apple M1 Max",
+  "ram_gb": 64.0,
+  "python": "3.13.3",
+  "packages": {
+   "mem0ai": "2.0.4",
+   "chromadb": "1.5.9",
+   "sentence-transformers": "5.7.0",
+   "fastmcp": "3.4.16",
+   "torch": "2.16.0",
+   "transformers": "5.27.1",
+   "numpy": "2.5.5"
+  },
+  "embedder": "intfloat/multilingual-e5-small",
+  "embedder_device": "mps:0",
+  "other_backend_listening_on_8765": false,
+  "when": "2026-12-24T07:10:02+0900"
+ },
+ "config": {
+  "budget": 1200,
+  "reps": 1,
+  "modes": [
+   "search",
+   "search_scoped",
+   "recall"
+  ],
+  "projects_config": true,
+  "relations": false,
+  "reranker": null,
+  "corpus": 333,
+  "queries": 23,
+  "dataset": "holdout2",
+  "seed_seconds": 8.8
+ },
+ "rows": [
+  {
+   "id": "h2x1",
+   "cat": "alias",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "sky-lantern 비행 로그는 어디에 저장해?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_crash",
+    "vault_sync_owner"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 328,
+   "tokens_est": 164,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x2",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "sky-lantern 지도 렌더링은 뭘로 해?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_battery",
+    "h2_sl_map",
+    "h2_sl_rename"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "h2_sl_battery",
+    "h2_sl_map",
+    "h2_sl_rename"
+   ],
+   "chars": 538,
+   "tokens_est": 236,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x3",
+   "cat": "xling_en2ko",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "When does sky-lantern trigger return-to-home?",
+   "ko": false,
+   "ranked": [
+    "ss_ban",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "ss_ban",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "chars": 688,
+   "tokens_est": 286,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x4",
+   "cat": "correction",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "sky-lantern 펌웨어 버전",
+   "ko": true,
+   "ranked": [
+    "filler_095",
+    "filler_062",
+    "filler_140"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_095",
+    "filler_062",
+    "filler_140"
+   ],
+   "chars": 932,
+   "tokens_est": 323,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x5",
+   "cat": "as_of",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "sky-lantern firmware version",
+   "ko": false,
+   "ranked": [
+    "h2_sl_fw_new"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 1,
+   "invalid_shown": [
+    "h2_sl_fw_new"
+   ],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 176,
+   "tokens_est": 72,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x6",
+   "cat": "episodic",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "sky-lantern 추락 사고 원인이 뭐였지?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_crash",
+    "pref_reply_dup"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 304,
+   "tokens_est": 172,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x7",
+   "cat": "similar_project",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "parcel-hub 주문 큐는 뭘 써?",
+   "ko": true,
+   "ranked": [
+    "h2_ph_queue",
+    "h2_ph_sla",
+    "h2_runlog"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 459,
+   "tokens_est": 195,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x8",
+   "cat": "similar_project",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "What queue does parcel-hut use for orders?",
+   "ko": false,
+   "ranked": [
+    "h2_phut_queue",
+    "h2_ph_queue",
+    "h2_ph_sla",
+    "h2_runlog",
+    "lb_new_limit",
+    "filler_133",
+    "filler_050",
+    "filler_097",
+    "filler_085",
+    "pf_queue"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 10,
+   "invalid_shown": [
+    "h2_ph_queue"
+   ],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1702,
+   "tokens_est": 686,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x9",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "parcel-hub 당일 출고 마감 시간",
+   "ko": true,
+   "ranked": [
+    "h2_ph_sla",
+    "bp_schedule",
+    "pref_reply"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "bp_schedule",
+    "pref_reply"
+   ],
+   "chars": 566,
+   "tokens_est": 253,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x10",
+   "cat": "multi_hop",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "parcel-hub 라벨 프린터 드라이버는 언제 업데이트돼?",
+   "ko": true,
+   "ranked": [
+    "h2_label02",
+    "h2_ph_label"
+   ],
+   "first": 1,
+   "all_rank": 2,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 299,
+   "tokens_est": 151,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x11",
+   "cat": "identifier",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "label-02",
+   "ko": false,
+   "ranked": [
+    "h2_label02",
+    "h2_ph_label",
+    "filler_254",
+    "filler_002",
+    "filler_050",
+    "filler_232",
+    "filler_098",
+    "filler_250",
+    "filler_124",
+    "filler_230"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 10,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1280,
+   "tokens_est": 539,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x12",
+   "cat": "episodic",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "parcel-hub 부하 테스트 결과",
+   "ko": true,
+   "ranked": [
+    "infra_staging",
+    "h2_runlog",
+    "pref_reply_dup"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 452,
+   "tokens_est": 214,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x13",
+   "cat": "xling_en2ko",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "How should I phrase code review comments?",
+   "ko": false,
+   "ranked": [
+    "h2_pref_review",
+    "pref_commit"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_commit"
+   ],
+   "chars": 329,
+   "tokens_est": 138,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x14",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "기능 브랜치는 어디서 따고 어떻게 머지해?",
+   "ko": true,
+   "ranked": [
+    "h2_pref_branch",
+    "infra_db_pw"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "infra_db_pw"
+   ],
+   "chars": 295,
+   "tokens_est": 137,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x15",
+   "cat": "alias",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "What was sky-lantern called before?",
+   "ko": false,
+   "ranked": [
+    "filler_055",
+    "h2_sl_rename",
+    "filler_152"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_055",
+    "h2_sl_rename",
+    "filler_152"
+   ],
+   "chars": 782,
+   "tokens_est": 285,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x16",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "parcel-hub 송장 출력은 어떤 프린터로 해?",
+   "ko": true,
+   "ranked": [
+    "h2_ph_label",
+    "h2_label02"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 294,
+   "tokens_est": 146,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x17",
+   "cat": "identifier",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "TimescaleDB 압축 주기",
+   "ko": true,
+   "ranked": [
+    "h2_sl_db",
+    "filler_249",
+    "filler_057"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "filler_249",
+    "filler_057"
+   ],
+   "chars": 462,
+   "tokens_est": 196,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n1",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "sky-lantern 카메라 해상도는?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "chars": 593,
+   "tokens_est": 237,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n2",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "parcel-hub 환불 정책",
+   "ko": true,
+   "ranked": [
+    "filler_104",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_104",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "chars": 565,
+   "tokens_est": 243,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n3",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "What is the office parking policy?",
+   "ko": false,
+   "ranked": [
+    "infra_db_pw",
+    "infra_nas",
+    "filler_013"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "filler_013"
+   ],
+   "chars": 496,
+   "tokens_est": 252,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n4",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "sky-lantern 보험사 이름",
+   "ko": true,
+   "ranked": [
+    "h2_sl_rename",
+    "pref_reply",
+    "pref_reply_dup",
+    "h2_pref_branch"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "h2_pref_branch"
+   ],
+   "chars": 545,
+   "tokens_est": 262,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n5",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "parcel-hub 결제 수단은 뭐 지원해?",
+   "ko": true,
+   "ranked": [
+    "h2_runlog",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "chars": 450,
+   "tokens_est": 224,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n6",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search",
+   "q": "사용자가 좋아하는 IDE 테마는?",
+   "ko": true,
+   "ranked": [
+    "pref_reply",
+    "pref_code",
+    "bp_image"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "pref_code",
+    "bp_image"
+   ],
+   "chars": 571,
+   "tokens_est": 244,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x1",
+   "cat": "alias",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "sky-lantern 비행 로그는 어디에 저장해?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_crash",
+    "h2_sl_map",
+    "h2_sl_db",
+    "h2_sl_battery",
+    "h2_sl_rename",
+    "h2_sl_fw_new"
+   ],
+   "first": 3,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 840,
+   "tokens_est": 396,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x2",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "sky-lantern 지도 렌더링은 뭘로 해?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_battery",
+    "h2_sl_rename",
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db",
+    "h2_sl_fw_new"
+   ],
+   "first": 3,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 838,
+   "tokens_est": 394,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x3",
+   "cat": "xling_en2ko",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "When does sky-lantern trigger return-to-home?",
+   "ko": false,
+   "ranked": [
+    "h2_sl_crash",
+    "h2_sl_db",
+    "h2_sl_rename",
+    "h2_sl_map",
+    "h2_sl_battery",
+    "h2_sl_fw_new"
+   ],
+   "first": 5,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 858,
+   "tokens_est": 394,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x4",
+   "cat": "correction",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "sky-lantern 펌웨어 버전",
+   "ko": true,
+   "ranked": [
+    "h2_sl_battery",
+    "h2_sl_rename",
+    "h2_sl_db",
+    "h2_sl_map",
+    "h2_sl_fw_new",
+    "h2_sl_crash"
+   ],
+   "first": 5,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 897,
+   "tokens_est": 410,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x5",
+   "cat": "as_of",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "sky-lantern firmware version",
+   "ko": false,
+   "ranked": [
+    "h2_sl_fw_old",
+    "h2_sl_db"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 398,
+   "tokens_est": 167,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x6",
+   "cat": "episodic",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "sky-lantern 추락 사고 원인이 뭐였지?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_crash",
+    "h2_sl_battery",
+    "h2_sl_rename",
+    "h2_sl_db",
+    "h2_sl_map",
+    "h2_sl_fw_new"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 839,
+   "tokens_est": 395,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x7",
+   "cat": "similar_project",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "parcel-hub 주문 큐는 뭘 써?",
+   "ko": true,
+   "ranked": [
+    "h2_ph_queue",
+    "h2_ph_sla",
+    "h2_runlog",
+    "h2_ph_label"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 618,
+   "tokens_est": 258,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x8",
+   "cat": "similar_project",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "What queue does parcel-hut use for orders?",
+   "ko": false,
+   "ranked": [
+    "h2_phut_queue"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 1,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 198,
+   "tokens_est": 74,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x9",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "parcel-hub 당일 출고 마감 시간",
+   "ko": true,
+   "ranked": [
+    "h2_ph_sla",
+    "h2_ph_queue",
+    "h2_runlog",
+    "h2_ph_label"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 685,
+   "tokens_est": 280,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x10",
+   "cat": "multi_hop",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "parcel-hub 라벨 프린터 드라이버는 언제 업데이트돼?",
+   "ko": true,
+   "ranked": [
+    "h2_ph_label",
+    "h2_runlog",
+    "h2_ph_sla",
+    "h2_ph_queue"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 630,
+   "tokens_est": 269,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x11",
+   "cat": "identifier",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "label-02",
+   "ko": false,
+   "ranked": [
+    "h2_label02",
+    "h2_ph_label",
+    "filler_254",
+    "filler_002",
+    "filler_050",
+    "filler_232",
+    "filler_098",
+    "filler_250",
+    "filler_124",
+    "filler_230"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 10,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1280,
+   "tokens_est": 539,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x12",
+   "cat": "episodic",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "parcel-hub 부하 테스트 결과",
+   "ko": true,
+   "ranked": [
+    "h2_runlog",
+    "h2_ph_queue",
+    "h2_ph_sla",
+    "h2_ph_label"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 683,
+   "tokens_est": 279,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x13",
+   "cat": "xling_en2ko",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "How should I phrase code review comments?",
+   "ko": false,
+   "ranked": [
+    "h2_pref_review",
+    "pref_commit"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_commit"
+   ],
+   "chars": 329,
+   "tokens_est": 138,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x14",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "기능 브랜치는 어디서 따고 어떻게 머지해?",
+   "ko": true,
+   "ranked": [
+    "h2_pref_branch",
+    "infra_db_pw"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "infra_db_pw"
+   ],
+   "chars": 295,
+   "tokens_est": 137,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x15",
+   "cat": "alias",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "What was sky-lantern called before?",
+   "ko": false,
+   "ranked": [
+    "h2_sl_db",
+    "h2_sl_map",
+    "h2_sl_fw_new",
+    "h2_sl_rename",
+    "h2_sl_battery",
+    "h2_sl_crash"
+   ],
+   "first": 4,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 914,
+   "tokens_est": 410,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x16",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "parcel-hub 송장 출력은 어떤 프린터로 해?",
+   "ko": true,
+   "ranked": [
+    "h2_ph_label",
+    "h2_ph_sla",
+    "h2_ph_queue",
+    "h2_runlog"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 625,
+   "tokens_est": 264,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x17",
+   "cat": "identifier",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "TimescaleDB 압축 주기",
+   "ko": true,
+   "ranked": [
+    "h2_sl_db",
+    "filler_249",
+    "filler_057"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "filler_249",
+    "filler_057"
+   ],
+   "chars": 462,
+   "tokens_est": 196,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n1",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "sky-lantern 카메라 해상도는?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_battery",
+    "h2_sl_db",
+    "h2_sl_rename",
+    "h2_sl_fw_new"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 834,
+   "tokens_est": 392,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n2",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "parcel-hub 환불 정책",
+   "ko": true,
+   "ranked": [
+    "h2_ph_queue",
+    "h2_ph_sla",
+    "h2_ph_label",
+    "h2_runlog"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 679,
+   "tokens_est": 276,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n3",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "What is the office parking policy?",
+   "ko": false,
+   "ranked": [
+    "infra_db_pw",
+    "infra_nas",
+    "filler_013"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "filler_013"
+   ],
+   "chars": 496,
+   "tokens_est": 252,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n4",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "sky-lantern 보험사 이름",
+   "ko": true,
+   "ranked": [
+    "h2_sl_rename",
+    "h2_sl_battery",
+    "h2_sl_crash",
+    "h2_sl_db",
+    "h2_sl_map",
+    "h2_sl_fw_new"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 831,
+   "tokens_est": 389,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n5",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "parcel-hub 결제 수단은 뭐 지원해?",
+   "ko": true,
+   "ranked": [
+    "h2_runlog",
+    "h2_ph_queue",
+    "h2_ph_sla",
+    "h2_ph_label"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 621,
+   "tokens_est": 261,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n6",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "search_scoped",
+   "q": "사용자가 좋아하는 IDE 테마는?",
+   "ko": true,
+   "ranked": [
+    "pref_reply",
+    "pref_code",
+    "bp_image"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "pref_code",
+    "bp_image"
+   ],
+   "chars": 571,
+   "tokens_est": 244,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x1",
+   "cat": "alias",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "sky-lantern 비행 로그는 어디에 저장해?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_crash",
+    "vault_sync_owner"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "vault_sync_owner"
+   ],
+   "chars": 443,
+   "tokens_est": 212,
+   "structured_chars": 1157,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x2",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "sky-lantern 지도 렌더링은 뭘로 해?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_battery",
+    "h2_sl_map",
+    "h2_sl_rename"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "h2_sl_battery",
+    "h2_sl_map",
+    "h2_sl_rename"
+   ],
+   "chars": 639,
+   "tokens_est": 284,
+   "structured_chars": 1126,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x3",
+   "cat": "xling_en2ko",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "When does sky-lantern trigger return-to-home?",
+   "ko": false,
+   "ranked": [
+    "ss_ban",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "ss_ban",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "chars": 806,
+   "tokens_est": 313,
+   "structured_chars": 1329,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x4",
+   "cat": "correction",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "sky-lantern 펌웨어 버전",
+   "ko": true,
+   "ranked": [
+    "filler_095",
+    "filler_062",
+    "filler_140"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_095",
+    "filler_062",
+    "filler_140"
+   ],
+   "chars": 1033,
+   "tokens_est": 371,
+   "structured_chars": 1482,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x5",
+   "cat": "as_of",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "sky-lantern firmware version",
+   "ko": false,
+   "ranked": [
+    "h2_sl_fw_old"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 1,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 279,
+   "tokens_est": 123,
+   "structured_chars": 875,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x6",
+   "cat": "episodic",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "sky-lantern 추락 사고 원인이 뭐였지?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_crash",
+    "pref_reply_dup"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 406,
+   "tokens_est": 216,
+   "structured_chars": 1121,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x7",
+   "cat": "similar_project",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "parcel-hub 주문 큐는 뭘 써?",
+   "ko": true,
+   "ranked": [
+    "h2_ph_queue",
+    "h2_ph_sla",
+    "h2_runlog"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 559,
+   "tokens_est": 240,
+   "structured_chars": 1386,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x8",
+   "cat": "similar_project",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "What queue does parcel-hut use for orders?",
+   "ko": false,
+   "ranked": [
+    "h2_phut_queue"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 1,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 243,
+   "tokens_est": 93,
+   "structured_chars": 836,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x9",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "parcel-hub 당일 출고 마감 시간",
+   "ko": true,
+   "ranked": [
+    "h2_ph_sla",
+    "bp_schedule",
+    "pref_reply"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "h2_ph_sla",
+    "bp_schedule",
+    "pref_reply"
+   ],
+   "chars": 761,
+   "tokens_est": 321,
+   "structured_chars": 1190,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x10",
+   "cat": "multi_hop",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "parcel-hub 라벨 프린터 드라이버는 언제 업데이트돼?",
+   "ko": true,
+   "ranked": [
+    "h2_label02",
+    "h2_ph_label"
+   ],
+   "first": 1,
+   "all_rank": 2,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 389,
+   "tokens_est": 188,
+   "structured_chars": 1009,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x11",
+   "cat": "identifier",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "label-02",
+   "ko": false,
+   "ranked": [
+    "h2_label02",
+    "h2_ph_label",
+    "filler_254",
+    "filler_002",
+    "filler_230",
+    "nr_embed_bench"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1717,
+   "tokens_est": 665,
+   "structured_chars": 2662,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x12",
+   "cat": "episodic",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "parcel-hub 부하 테스트 결과",
+   "ko": true,
+   "ranked": [
+    "infra_staging",
+    "h2_runlog",
+    "pref_reply_dup"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "h2_runlog",
+    "pref_reply_dup"
+   ],
+   "chars": 565,
+   "tokens_est": 263,
+   "structured_chars": 1294,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x13",
+   "cat": "xling_en2ko",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "How should I phrase code review comments?",
+   "ko": false,
+   "ranked": [
+    "h2_pref_review",
+    "pref_commit"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_commit"
+   ],
+   "chars": 386,
+   "tokens_est": 165,
+   "structured_chars": 871,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x14",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "기능 브랜치는 어디서 따고 어떻게 머지해?",
+   "ko": true,
+   "ranked": [
+    "h2_pref_branch",
+    "infra_db_pw"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "h2_pref_branch",
+    "infra_db_pw"
+   ],
+   "chars": 467,
+   "tokens_est": 193,
+   "structured_chars": 857,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x15",
+   "cat": "alias",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "What was sky-lantern called before?",
+   "ko": false,
+   "ranked": [
+    "filler_055",
+    "h2_sl_rename",
+    "filler_152"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_055",
+    "h2_sl_rename",
+    "filler_152"
+   ],
+   "chars": 883,
+   "tokens_est": 333,
+   "structured_chars": 1325,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x16",
+   "cat": "xling_ko2en",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "parcel-hub 송장 출력은 어떤 프린터로 해?",
+   "ko": true,
+   "ranked": [
+    "h2_ph_label",
+    "h2_label02"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 384,
+   "tokens_est": 183,
+   "structured_chars": 893,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2x17",
+   "cat": "identifier",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "TimescaleDB 압축 주기",
+   "ko": true,
+   "ranked": [
+    "h2_sl_db",
+    "filler_249",
+    "filler_057"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "h2_sl_db",
+    "filler_249",
+    "filler_057"
+   ],
+   "chars": 636,
+   "tokens_est": 257,
+   "structured_chars": 1109,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n1",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "sky-lantern 카메라 해상도는?",
+   "ko": true,
+   "ranked": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "h2_sl_map",
+    "h2_sl_crash",
+    "h2_sl_db"
+   ],
+   "chars": 756,
+   "tokens_est": 297,
+   "structured_chars": 1265,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n2",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "parcel-hub 환불 정책",
+   "ko": true,
+   "ranked": [
+    "filler_104",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_104",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "chars": 651,
+   "tokens_est": 284,
+   "structured_chars": 1130,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n3",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "What is the office parking policy?",
+   "ko": false,
+   "ranked": [
+    "infra_db_pw",
+    "infra_nas",
+    "bp_image",
+    "filler_013"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "infra_nas",
+    "bp_image",
+    "filler_013"
+   ],
+   "chars": 755,
+   "tokens_est": 361,
+   "structured_chars": 1450,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n4",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "sky-lantern 보험사 이름",
+   "ko": true,
+   "ranked": [
+    "h2_sl_rename",
+    "pref_reply",
+    "pref_reply_dup",
+    "h2_pref_branch"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "h2_pref_branch"
+   ],
+   "chars": 675,
+   "tokens_est": 322,
+   "structured_chars": 1507,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n5",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "parcel-hub 결제 수단은 뭐 지원해?",
+   "ko": true,
+   "ranked": [
+    "h2_runlog",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "h2_runlog",
+    "pref_reply",
+    "pref_reply_dup"
+   ],
+   "chars": 654,
+   "tokens_est": 295,
+   "structured_chars": 1141,
+   "tokens_measured": null
+  },
+  {
+   "id": "h2n6",
+   "cat": "no_answer",
+   "split": "holdout2",
+   "mode": "recall",
+   "q": "사용자가 좋아하는 IDE 테마는?",
+   "ko": true,
+   "ranked": [
+    "pref_reply",
+    "pref_code",
+    "bp_image"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "pref_code",
+    "bp_image"
+   ],
+   "chars": 647,
+   "tokens_est": 281,
+   "structured_chars": 1130,
+   "tokens_measured": null
+  }
+ ],
+ "summary": {
+  "search": {
+   "core": {
+    "n": 16,
+    "hit@1": 0.625,
+    "hit@3": 0.8125,
+    "MRR": 0.71875,
+    "invalid_rate": 0.0625,
+    "all@3": 1.0,
+    "all@5": 1.0,
+    "hit_only_weak": 2
+   },
+   "core_dev": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "core_test": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "by_cat": {
+    "alias": {
+     "n": 2,
+     "hit@1": 0.0,
+     "hit@3": 0.5,
+     "MRR": 0.25,
+     "invalid_rate": 0.0
+    },
+    "as_of": {
+     "n": 1,
+     "hit@1": 0.0,
+     "hit@3": 0.0,
+     "MRR": 0.0,
+     "invalid_rate": 1.0
+    },
+    "correction": {
+     "n": 1,
+     "hit@1": 0.0,
+     "hit@3": 0.0,
+     "MRR": 0.0,
+     "invalid_rate": 0.0
+    },
+    "episodic": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 1.0,
+     "MRR": 0.75,
+     "invalid_rate": 0.0
+    },
+    "identifier": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "multi_hop": {
+     "n": 1,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0,
+     "all@3": 1.0,
+     "all@5": 1.0
+    },
+    "similar_project": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.5
+    },
+    "xling_en2ko": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 0.5,
+     "MRR": 0.5,
+     "invalid_rate": 0.0
+    },
+    "xling_ko2en": {
+     "n": 4,
+     "hit@1": 0.75,
+     "hit@3": 1.0,
+     "MRR": 0.875,
+     "invalid_rate": 0.0
+    }
+   },
+   "no_answer": {
+    "n": 6,
+    "shown_any": 1.0,
+    "rejected_rate": 0.5,
+    "mean_shown": 3.1666666666666665,
+    "invalid_rate": 0.0
+   },
+   "as_of": {
+    "n": 1,
+    "hit@1": 0.0,
+    "invalid_rate": 1.0
+   },
+   "size": {
+    "chars_p50": 496,
+    "chars_mean": 569.8260869565217,
+    "chars_max": 1702,
+    "ko_chars_mean": 478.3125,
+    "tokens_est_mean": 245.8695652173913,
+    "tokens_measured_mean": null,
+    "tokens_measured_p95": null
+   }
+  },
+  "search_scoped": {
+   "core": {
+    "n": 16,
+    "hit@1": 0.625,
+    "hit@3": 0.75,
+    "MRR": 0.7072916666666667,
+    "invalid_rate": 0.0,
+    "all@3": 0.0,
+    "all@5": 0.0,
+    "hit_only_weak": 0
+   },
+   "core_dev": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "core_test": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "by_cat": {
+    "alias": {
+     "n": 2,
+     "hit@1": 0.0,
+     "hit@3": 0.5,
+     "MRR": 0.29166666666666663,
+     "invalid_rate": 0.0
+    },
+    "as_of": {
+     "n": 1,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "correction": {
+     "n": 1,
+     "hit@1": 0.0,
+     "hit@3": 0.0,
+     "MRR": 0.2,
+     "invalid_rate": 0.0
+    },
+    "episodic": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "identifier": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "multi_hop": {
+     "n": 1,
+     "hit@1": 0.0,
+     "hit@3": 0.0,
+     "MRR": 0.0,
+     "invalid_rate": 0.0,
+     "all@3": 0.0,
+     "all@5": 0.0
+    },
+    "similar_project": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "xling_en2ko": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 0.5,
+     "MRR": 0.6,
+     "invalid_rate": 0.0
+    },
+    "xling_ko2en": {
+     "n": 4,
+     "hit@1": 0.75,
+     "hit@3": 1.0,
+     "MRR": 0.8333333333333334,
+     "invalid_rate": 0.0
+    }
+   },
+   "no_answer": {
+    "n": 6,
+    "shown_any": 1.0,
+    "rejected_rate": 0.16666666666666666,
+    "mean_shown": 4.333333333333333,
+    "invalid_rate": 0.0
+   },
+   "as_of": {
+    "n": 1,
+    "hit@1": 1.0,
+    "invalid_rate": 0.0
+   },
+   "size": {
+    "chars_p50": 679,
+    "chars_mean": 670.4782608695652,
+    "chars_max": 1280,
+    "ko_chars_mean": 684.25,
+    "tokens_est_mean": 296.2608695652174,
+    "tokens_measured_mean": null,
+    "tokens_measured_p95": null
+   }
+  },
+  "recall": {
+   "core": {
+    "n": 16,
+    "hit@1": 0.625,
+    "hit@3": 0.8125,
+    "MRR": 0.71875,
+    "invalid_rate": 0.0,
+    "all@3": 1.0,
+    "all@5": 1.0,
+    "hit_only_weak": 6
+   },
+   "core_dev": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "core_test": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "by_cat": {
+    "alias": {
+     "n": 2,
+     "hit@1": 0.0,
+     "hit@3": 0.5,
+     "MRR": 0.25,
+     "invalid_rate": 0.0
+    },
+    "as_of": {
+     "n": 1,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "correction": {
+     "n": 1,
+     "hit@1": 0.0,
+     "hit@3": 0.0,
+     "MRR": 0.0,
+     "invalid_rate": 0.0
+    },
+    "episodic": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 1.0,
+     "MRR": 0.75,
+     "invalid_rate": 0.0
+    },
+    "identifier": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "multi_hop": {
+     "n": 1,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0,
+     "all@3": 1.0,
+     "all@5": 1.0
+    },
+    "similar_project": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "xling_en2ko": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 0.5,
+     "MRR": 0.5,
+     "invalid_rate": 0.0
+    },
+    "xling_ko2en": {
+     "n": 4,
+     "hit@1": 0.75,
+     "hit@3": 1.0,
+     "MRR": 0.875,
+     "invalid_rate": 0.0
+    }
+   },
+   "no_answer": {
+    "n": 6,
+    "shown_any": 1.0,
+    "rejected_rate": 0.6666666666666666,
+    "mean_shown": 3.3333333333333335,
+    "invalid_rate": 0.0
+   },
+   "as_of": {
+    "n": 1,
+    "hit@1": 1.0,
+    "invalid_rate": 0.0
+   },
+   "size": {
+    "chars_p50": 639,
+    "chars_mean": 640.6086956521739,
+    "chars_max": 1717,
+    "ko_chars_mean": 604.0625,
+    "tokens_est_mean": 272.17391304347825,
+    "tokens_measured_mean": null,
+    "tokens_measured_p95": null
+   }
+  }
+ }
+}

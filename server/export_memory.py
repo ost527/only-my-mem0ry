@@ -18,14 +18,20 @@ Options mirror the server env vars (MEM0_CHROMA_PATH, MEM0_COLLECTION,
 MEM0_DEFAULT_USER, MEM0_META_FILE).
 """
 import os
+import sys
 import json
 import argparse
 
-from mem0_store import expand as _expand, load_meta as _load_sidecar
+from mem0_store import (
+    expand as _expand, open_private, apply_installed_server_env, StateUnreadable,
+)
 # Reuse the viewer's Chroma reader + payload builder (single source of truth for
 # how a memory + its sidecar metadata become one record). chromadb is imported
 # lazily inside load_memories, so importing this module stays cheap (and testable).
-from build_memory_viewer import load_memories, build_payload
+from build_memory_viewer import (
+    load_memories, build_payload, read_sidecar, note_other_users,
+)
+from mem0_lifecycle import local_day
 
 
 def render_markdown(payload: dict) -> str:
@@ -43,6 +49,14 @@ def render_markdown(payload: dict) -> str:
         bits = []
         if r.get("pinned"):
             bits.append("📌 core")
+        if r.get("status"):
+            by = ", ".join(r.get("superseded_by") or [])
+            bits.append(f"⚠️ {r['status'].upper().replace('_', ' ')}" + (f" by {by}" if by else ""))
+        if r.get("valid_from") or r.get("valid_to"):
+            bits.append(f"(valid {local_day(r.get('valid_from')) or '…'} → "
+                        f"{local_day(r.get('valid_to')) or '…'})")
+        if r.get("layer"):
+            bits.append(f"(layer: {r['layer']})")
         if r.get("type"):
             bits.append(f"[{r['type']}]")
         origin, src = r.get("origin", ""), r.get("source", "")
@@ -57,9 +71,9 @@ def render_markdown(payload: dict) -> str:
             lines.append(f"  {ln}")
         dates = []
         if r.get("created"):
-            dates.append(f"created {str(r['created'])[:10]}")
+            dates.append(f"created {local_day(r['created'])}")
         if r.get("updated") and r.get("updated") != r.get("created"):
-            dates.append(f"updated {str(r['updated'])[:10]}")
+            dates.append(f"updated {local_day(r['updated'])}")
         if r.get("count"):
             dates.append(f"used {r['count']}x")
         if dates:
@@ -74,8 +88,11 @@ def render_json(payload: dict) -> str:
 
 
 def main():
+    try:
+        apply_installed_server_env()
+    except StateUnreadable as e:
+        sys.exit(f"ERROR: {e}")
     default_chroma = _expand(os.environ.get("MEM0_CHROMA_PATH", "~/.only-my-mem0ry/chroma"))
-    state_dir = os.path.dirname(default_chroma)
     ap = argparse.ArgumentParser(description="Export all mem0 memories to Markdown or JSON.")
     ap.add_argument("--format", choices=["md", "json"], default="md", help="output format (default: md)")
     ap.add_argument("--out", default=None,
@@ -83,26 +100,30 @@ def main():
     ap.add_argument("--chroma", default=default_chroma, help="Chroma persist dir")
     ap.add_argument("--collection", default=os.environ.get("MEM0_COLLECTION", "mem0"))
     ap.add_argument("--user", default=os.environ.get("MEM0_DEFAULT_USER", "developer_workspace"))
-    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE",
-                    os.path.join(state_dir, "memory_meta.json")))
+    ap.add_argument("--meta", default=os.environ.get("MEM0_META_FILE"))
     args = ap.parse_args()
 
     chroma_path = _expand(args.chroma)
-    meta_path = _expand(args.meta)
+    state_dir = os.path.dirname(chroma_path)
+    meta_path = _expand(args.meta or os.path.join(state_dir, "memory_meta.json"))
     out_path = _expand(args.out) if args.out else os.path.join(
         state_dir, "MEMORY.md" if args.format == "md" else "memory-export.json")
 
-    memories = load_memories(chroma_path, args.collection, args.user)
-    meta = _load_sidecar(meta_path)
+    meta, stats = read_sidecar(meta_path), {}
+    try:
+        memories = load_memories(chroma_path, args.collection, args.user, stats)
+    except (FileNotFoundError, RuntimeError) as e:
+        sys.exit(f"ERROR: {e}")
     payload = build_payload(
         memories, set(meta.get("pinned") or []), meta.get("access") or {},
         meta.get("tags") or {}, meta.get("types") or {}, meta.get("provenance") or {},
-        meta.get("confidence") or {}, args.user)
+        meta.get("confidence") or {}, args.user, meta)
     text = render_json(payload) if args.format == "json" else render_markdown(payload)
-    with open(out_path, "w", encoding="utf-8") as f:
+    with open_private(out_path) as f:
         f.write(text)
     print("✅ Exported %d memories (%d pinned) -> %s"
           % (payload["total"], payload["pinnedCount"], out_path))
+    note_other_users(stats, args.user)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Generated/installed by install.sh. Placeholders (__X__) are filled in at install time. -->
+<!-- Generated/installed by install.sh. Placeholders (__X__) and the settings in
+     launchd/plist_settings.py (port, idle time, embedder, file limit) are filled in at install time. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -7,32 +8,27 @@
     <string>com.only-my-mem0ry.server</string>
     <key>ProgramArguments</key>
     <array>
-        <string>__PYTHON__</string>
-        <string>__SERVER_SCRIPT__</string>
+        <string>__REPO__/.venv/bin/python3</string>
+        <string>__REPO__/server/mem0_mcp_server.py</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>
         <key>MEM0_MCP_TRANSPORT</key>
         <string>http</string>
-        <key>MEM0_MCP_HOST</key>
-        <string>127.0.0.1</string>
-        <key>MEM0_MCP_PORT</key>
-        <string>__PORT__</string>
-        <key>MEM0_IDLE_TIMEOUT</key>
-        <string>__IDLE__</string>
-        <key>MEM0_EMBEDDER_MODEL</key>
-        <string>__EMBEDDER_MODEL__</string>
-        <key>MEM0_EMBEDDER_DIMS</key>
-        <string>__EMBEDDER_DIMS__</string>
-        <key>PATH</key>
-        <string>__PYBIN_DIR__:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     </dict>
     <key>RunAtLoad</key>
     <false/>
     <key>KeepAlive</key>
     <false/>
     <key>ProcessType</key>
-    <string>Background</string>
+    <!-- Not Background: macOS then keeps the backend on slow cores with throttled I/O. In one
+         measurement it took 35-55 s instead of 8.5 s to start (the proxy waits 40 s) and
+         160-420 ms instead of about 40 ms per search. The cost: while it starts or searches it
+         competes with other apps for the CPU. -->
+    <string>Standard</string>
+    <!-- Many concurrent clients each open sockets/files through the one backend;
+         the macOS default (256) ran out under multi-client load, so plist_settings.py adds
+         SoftResourceLimits and HardResourceLimits (MEM0_MAX_FILES, default 8192). -->
     <key>StandardOutPath</key>
     <string>__HOME__/Library/Logs/only-my-mem0ry.log</string>
     <key>StandardErrorPath</key>

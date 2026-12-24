@@ -1,0 +1,2489 @@
+{
+ "label": "cand",
+ "server_dir": "server/ tree 15efd1a333c5",
+ "env": {
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "cpu": "Apple M1 Max",
+  "ram_gb": 64.0,
+  "python": "3.13.3",
+  "packages": {
+   "mem0ai": "2.0.4",
+   "chromadb": "1.5.9",
+   "sentence-transformers": "5.7.0",
+   "fastmcp": "3.4.16",
+   "torch": "2.16.0",
+   "transformers": "5.27.1",
+   "numpy": "2.5.5"
+  },
+  "embedder": "intfloat/multilingual-e5-small",
+  "embedder_device": "mps:0",
+  "other_backend_listening_on_8765": false,
+  "when": "2026-12-24T07:09:34+0900"
+ },
+ "config": {
+  "budget": 1200,
+  "reps": 1,
+  "modes": [
+   "search",
+   "search_scoped",
+   "recall"
+  ],
+  "projects_config": true,
+  "relations": false,
+  "reranker": null,
+  "corpus": 338,
+  "queries": 28,
+  "dataset": "holdout",
+  "seed_seconds": 8.9
+ },
+ "rows": [
+  {
+   "id": "hx1",
+   "cat": "xling_ko2en",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-mapper 지오코딩은 뭘 써?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_geocoder_new",
+    "hx_tm_tiles",
+    "hx_kb_layout"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "hx_tm_tiles",
+    "hx_kb_layout"
+   ],
+   "chars": 522,
+   "tokens_est": 200,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx2",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-mapper 타일 캐시 위치와 보관 기간",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "hx_tm_zoom",
+    "infra_nas"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 432,
+   "tokens_est": 243,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx3",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "search",
+   "q": "inkwell은 어떤 모델로 초안을 써?",
+   "ko": true,
+   "ranked": [
+    "hx_ink_tone",
+    "hx_ink_model",
+    "hx_ink_crash"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 508,
+   "tokens_est": 215,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx4",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "search",
+   "q": "What is the maximum zoom level for trail-mapper?",
+   "ko": false,
+   "ranked": [
+    "hx_tm_zoom",
+    "hx_tm_geocoder_new"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "hx_tm_geocoder_new"
+   ],
+   "chars": 384,
+   "tokens_est": 154,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx5",
+   "cat": "similar_project",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-cam 클립은 어디에 저장돼?",
+   "ko": true,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_backup_cam",
+    "hx_tc_storage",
+    "infra_nas",
+    "infra_db_pw",
+    "hx_tm_outage",
+    "filler_063",
+    "nr_types",
+    "filler_213",
+    "filler_123"
+   ],
+   "first": 3,
+   "all_rank": null,
+   "n": 10,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1234,
+   "tokens_est": 650,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx6",
+   "cat": "correction",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-mapper API port",
+   "ko": false,
+   "ranked": [
+    "hx_new_port"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 1,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 158,
+   "tokens_est": 58,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx7",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-mapper 타일 서버 장애 언제 났었지?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "hx_tm_zoom",
+    "infra_staging"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 453,
+   "tokens_est": 239,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx8",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "search",
+   "q": "inkwell이 긴 스레드에서 죽은 이유",
+   "ko": true,
+   "ranked": [
+    "infra_staging",
+    "pref_reply_dup"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 295,
+   "tokens_est": 146,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx9",
+   "cat": "identifier",
+   "split": "holdout",
+   "mode": "search",
+   "q": "Ctrl+Option+I",
+   "ko": false,
+   "ranked": [
+    "hx_ink_hotkey",
+    "filler_001",
+    "filler_230"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 408,
+   "tokens_est": 165,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx10",
+   "cat": "identifier",
+   "split": "holdout",
+   "mode": "search",
+   "q": "tiles-01",
+   "ko": false,
+   "ranked": [
+    "hx_tiles01",
+    "hx_tm_tiles",
+    "infra_staging",
+    "lb_new_limit"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 592,
+   "tokens_est": 260,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx11",
+   "cat": "multi_hop",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-cam 영상 클립 백업은 언제 돼?",
+   "ko": true,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_backup_cam",
+    "hx_tc_storage",
+    "chroma_main_backup",
+    "infra_nas",
+    "filler_219",
+    "filler_177",
+    "filler_246",
+    "filler_072",
+    "hx_tm_outage"
+   ],
+   "first": 2,
+   "all_rank": 3,
+   "n": 10,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1155,
+   "tokens_est": 630,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx12",
+   "cat": "multi_hop",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-mapper 타일 서버 디스크 경보는 몇 퍼센트에서 울려?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "hx_tm_zoom",
+    "infra_staging"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 462,
+   "tokens_est": 246,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx13",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "search",
+   "q": "What language should code comments be in?",
+   "ko": false,
+   "ranked": [
+    "hx_pref_lang",
+    "pref_commit",
+    "pref_reply",
+    "pref_reply_dup",
+    "nr_embed_bench"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 5,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1510,
+   "tokens_est": 563,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx14",
+   "cat": "xling_ko2en",
+   "split": "holdout",
+   "mode": "search",
+   "q": "inkwell 실행 단축키",
+   "ko": true,
+   "ranked": [
+    "hx_runlog",
+    "vault_sync_owner"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 308,
+   "tokens_est": 147,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx15",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "search",
+   "q": "inkwell 회귀 테스트 결과 어땠어?",
+   "ko": true,
+   "ranked": [
+    "hx_runlog",
+    "infra_staging"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 291,
+   "tokens_est": 152,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx16",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "search",
+   "q": "inkwell 초안 스타일 선호",
+   "ko": true,
+   "ranked": [
+    "hx_ink_tone",
+    "pref_reply",
+    "pref_code"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 410,
+   "tokens_est": 198,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx17",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "search",
+   "q": "What did we call inkwell before?",
+   "ko": false,
+   "ranked": [
+    "filler_055",
+    "hx_ink_tone",
+    "filler_092"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_055",
+    "hx_ink_tone",
+    "filler_092"
+   ],
+   "chars": 756,
+   "tokens_est": 276,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx25",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "search",
+   "q": "Why did trail-mapper cap the zoom level?",
+   "ko": false,
+   "ranked": [
+    "hx_tm_geocoder_new",
+    "hx_tm_zoom",
+    "hx_kb_layout"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 466,
+   "tokens_est": 199,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx26",
+   "cat": "similar_project",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-cam zoom",
+   "ko": false,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage",
+    "hx_tm_geocoder_new",
+    "hx_tm_zoom",
+    "filler_215"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 5,
+   "invalid_shown": [
+    "hx_tm_zoom"
+   ],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 703,
+   "tokens_est": 313,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx27",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "search",
+   "q": "한영 전환 키 뭐 쓰지?",
+   "ko": true,
+   "ranked": [
+    "hx_kb_layout",
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "chars": 524,
+   "tokens_est": 256,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx18",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-mapper 결제 플랜 가격은?",
+   "ko": true,
+   "ranked": [
+    "ss_selector",
+    "ss_ban",
+    "lb_new_limit"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "ss_selector",
+    "ss_ban",
+    "lb_new_limit"
+   ],
+   "chars": 826,
+   "tokens_est": 339,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx19",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search",
+   "q": "inkwell 모바일 앱 출시일은?",
+   "ko": true,
+   "ranked": [
+    "filler_257",
+    "filler_113"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_257",
+    "filler_113"
+   ],
+   "chars": 480,
+   "tokens_est": 183,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx20",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search",
+   "q": "Which GPU does trail-cam use for detection?",
+   "ko": false,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage",
+    "pf_upscale",
+    "rc_embed_decision"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 588,
+   "tokens_est": 242,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx21",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search",
+   "q": "사용자가 좋아하는 커피 브랜드는?",
+   "ko": true,
+   "ranked": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "chars": 519,
+   "tokens_est": 221,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx22",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-cam 야간 모드 해상도",
+   "ko": true,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_backup_cam",
+    "infra_nas",
+    "chroma_main_backup",
+    "filler_027",
+    "filler_228",
+    "filler_087",
+    "filler_183",
+    "filler_090",
+    "filler_117"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 10,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1241,
+   "tokens_est": 645,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx28",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search",
+   "q": "inkwell 라이선스는 뭐야?",
+   "ko": true,
+   "ranked": [
+    "pref_reply",
+    "hx_ink_model",
+    "hx_ink_tone"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "hx_ink_model",
+    "hx_ink_tone"
+   ],
+   "chars": 660,
+   "tokens_est": 271,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx23",
+   "cat": "as_of",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-mapper 지오코딩 엔진",
+   "ko": true,
+   "ranked": [
+    "hx_tm_geocoder_new",
+    "hx_tm_zoom"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [
+    "hx_tm_geocoder_new"
+   ],
+   "no_answer_flag": false,
+   "weak": [
+    "hx_tm_zoom"
+   ],
+   "chars": 356,
+   "tokens_est": 151,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx24",
+   "cat": "as_of",
+   "split": "holdout",
+   "mode": "search",
+   "q": "trail-mapper API 포트",
+   "ko": true,
+   "ranked": [
+    "hx_new_port",
+    "infra_db_pw"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [
+    "hx_new_port"
+   ],
+   "no_answer_flag": false,
+   "weak": [
+    "infra_db_pw"
+   ],
+   "chars": 273,
+   "tokens_est": 127,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx1",
+   "cat": "xling_ko2en",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-mapper 지오코딩은 뭘 써?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_geocoder_new",
+    "hx_tm_tiles",
+    "hx_tm_zoom",
+    "hx_tm_rename",
+    "hx_new_port",
+    "hx_tm_outage"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 918,
+   "tokens_est": 407,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx2",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-mapper 타일 캐시 위치와 보관 기간",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "hx_tm_zoom",
+    "hx_tm_rename",
+    "hx_tm_tiles",
+    "hx_new_port",
+    "hx_tm_geocoder_new"
+   ],
+   "first": 4,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 923,
+   "tokens_est": 410,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx3",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "inkwell은 어떤 모델로 초안을 써?",
+   "ko": true,
+   "ranked": [
+    "hx_ink_tone",
+    "hx_ink_model",
+    "hx_ink_crash",
+    "hx_runlog",
+    "hx_ink_hotkey",
+    "hx_ink_rename"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 885,
+   "tokens_est": 388,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx4",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "What is the maximum zoom level for trail-mapper?",
+   "ko": false,
+   "ranked": [
+    "hx_tm_zoom",
+    "hx_tm_geocoder_new",
+    "hx_tm_tiles",
+    "hx_tm_rename",
+    "hx_new_port",
+    "hx_tm_outage"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 943,
+   "tokens_est": 408,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx5",
+   "cat": "similar_project",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-cam 클립은 어디에 저장돼?",
+   "ko": true,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 301,
+   "tokens_est": 143,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx6",
+   "cat": "correction",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-mapper API port",
+   "ko": false,
+   "ranked": [
+    "hx_new_port",
+    "hx_tm_geocoder_new",
+    "hx_tm_tiles",
+    "hx_tm_rename",
+    "hx_tm_zoom",
+    "hx_tm_outage"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 916,
+   "tokens_est": 401,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx7",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-mapper 타일 서버 장애 언제 났었지?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "hx_tm_zoom",
+    "hx_tm_rename",
+    "hx_new_port",
+    "hx_tm_geocoder_new",
+    "hx_tm_tiles"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 924,
+   "tokens_est": 411,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx8",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "inkwell이 긴 스레드에서 죽은 이유",
+   "ko": true,
+   "ranked": [
+    "hx_ink_crash",
+    "hx_runlog",
+    "hx_ink_tone",
+    "hx_ink_model",
+    "hx_ink_hotkey",
+    "hx_ink_rename"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 951,
+   "tokens_est": 409,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx9",
+   "cat": "identifier",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "Ctrl+Option+I",
+   "ko": false,
+   "ranked": [
+    "hx_ink_hotkey",
+    "filler_001",
+    "filler_230"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 408,
+   "tokens_est": 165,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx10",
+   "cat": "identifier",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "tiles-01",
+   "ko": false,
+   "ranked": [
+    "hx_tiles01",
+    "hx_tm_tiles",
+    "infra_staging",
+    "lb_new_limit"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 592,
+   "tokens_est": 260,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx11",
+   "cat": "multi_hop",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-cam 영상 클립 백업은 언제 돼?",
+   "ko": true,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 304,
+   "tokens_est": 144,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx12",
+   "cat": "multi_hop",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-mapper 타일 서버 디스크 경보는 몇 퍼센트에서 울려?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "hx_tm_zoom",
+    "hx_tm_rename",
+    "hx_tm_tiles",
+    "hx_tm_geocoder_new",
+    "hx_new_port"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 933,
+   "tokens_est": 418,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx13",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "What language should code comments be in?",
+   "ko": false,
+   "ranked": [
+    "hx_pref_lang",
+    "pref_commit",
+    "pref_reply",
+    "pref_reply_dup",
+    "nr_embed_bench"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 5,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1510,
+   "tokens_est": 563,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx14",
+   "cat": "xling_ko2en",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "inkwell 실행 단축키",
+   "ko": true,
+   "ranked": [
+    "hx_runlog",
+    "hx_ink_hotkey",
+    "hx_ink_tone",
+    "hx_ink_model",
+    "hx_ink_rename",
+    "hx_ink_crash"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 877,
+   "tokens_est": 382,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx15",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "inkwell 회귀 테스트 결과 어땠어?",
+   "ko": true,
+   "ranked": [
+    "hx_runlog",
+    "hx_ink_model",
+    "hx_ink_tone",
+    "hx_ink_hotkey",
+    "hx_ink_rename",
+    "hx_ink_crash"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 885,
+   "tokens_est": 388,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx16",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "inkwell 초안 스타일 선호",
+   "ko": true,
+   "ranked": [
+    "hx_ink_tone",
+    "hx_ink_rename",
+    "hx_ink_model",
+    "hx_ink_hotkey",
+    "hx_runlog",
+    "hx_ink_crash"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 880,
+   "tokens_est": 384,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx17",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "What did we call inkwell before?",
+   "ko": false,
+   "ranked": [
+    "hx_ink_crash",
+    "hx_ink_rename",
+    "hx_ink_model",
+    "hx_ink_tone",
+    "hx_ink_hotkey",
+    "hx_runlog"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 961,
+   "tokens_est": 404,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx25",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "Why did trail-mapper cap the zoom level?",
+   "ko": false,
+   "ranked": [
+    "hx_tm_zoom",
+    "hx_tm_geocoder_new",
+    "hx_new_port",
+    "hx_tm_tiles",
+    "hx_tm_rename",
+    "hx_tm_outage"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 935,
+   "tokens_est": 406,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx26",
+   "cat": "similar_project",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-cam zoom",
+   "ko": false,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage",
+    "hx_tm_geocoder_new",
+    "hx_tm_zoom",
+    "filler_215"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 5,
+   "invalid_shown": [
+    "hx_tm_zoom"
+   ],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 703,
+   "tokens_est": 313,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx27",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "한영 전환 키 뭐 쓰지?",
+   "ko": true,
+   "ranked": [
+    "hx_kb_layout",
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "chars": 524,
+   "tokens_est": 256,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx18",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-mapper 결제 플랜 가격은?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_geocoder_new",
+    "hx_new_port",
+    "hx_tm_rename",
+    "hx_tm_tiles",
+    "hx_tm_zoom",
+    "hx_tm_outage"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1035,
+   "tokens_est": 443,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx19",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "inkwell 모바일 앱 출시일은?",
+   "ko": true,
+   "ranked": [
+    "hx_runlog",
+    "hx_ink_model",
+    "hx_ink_tone",
+    "hx_ink_hotkey",
+    "hx_ink_rename",
+    "hx_ink_crash"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 948,
+   "tokens_est": 407,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx20",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "Which GPU does trail-cam use for detection?",
+   "ko": false,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage",
+    "pf_upscale",
+    "rc_embed_decision"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 588,
+   "tokens_est": 242,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx21",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "사용자가 좋아하는 커피 브랜드는?",
+   "ko": true,
+   "ranked": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "chars": 519,
+   "tokens_est": 221,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx22",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-cam 야간 모드 해상도",
+   "ko": true,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 298,
+   "tokens_est": 140,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx28",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "inkwell 라이선스는 뭐야?",
+   "ko": true,
+   "ranked": [
+    "hx_ink_tone",
+    "hx_runlog",
+    "hx_ink_model",
+    "hx_ink_hotkey",
+    "hx_ink_rename",
+    "hx_ink_crash"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 6,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 946,
+   "tokens_est": 406,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx23",
+   "cat": "as_of",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-mapper 지오코딩 엔진",
+   "ko": true,
+   "ranked": [
+    "hx_tm_geocoder",
+    "hx_tm_tiles"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 454,
+   "tokens_est": 184,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx24",
+   "cat": "as_of",
+   "split": "holdout",
+   "mode": "search_scoped",
+   "q": "trail-mapper API 포트",
+   "ko": true,
+   "ranked": [
+    "hx_old_port",
+    "hx_tm_tiles",
+    "hx_tm_geocoder",
+    "hx_tm_rename",
+    "hx_tm_zoom"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 5,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 848,
+   "tokens_est": 382,
+   "structured_chars": null,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx1",
+   "cat": "xling_ko2en",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-mapper 지오코딩은 뭘 써?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_geocoder_new",
+    "hx_tm_tiles",
+    "hx_kb_layout"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "hx_tm_tiles",
+    "hx_kb_layout"
+   ],
+   "chars": 629,
+   "tokens_est": 248,
+   "structured_chars": 1223,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx2",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-mapper 타일 캐시 위치와 보관 기간",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "infra_nas"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 404,
+   "tokens_est": 213,
+   "structured_chars": 1085,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx3",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "inkwell은 어떤 모델로 초안을 써?",
+   "ko": true,
+   "ranked": [
+    "hx_ink_tone",
+    "hx_ink_model"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "hx_ink_model"
+   ],
+   "chars": 397,
+   "tokens_est": 180,
+   "structured_chars": 1013,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx4",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "What is the maximum zoom level for trail-mapper?",
+   "ko": false,
+   "ranked": [
+    "hx_tm_zoom",
+    "hx_tm_geocoder_new"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "hx_tm_geocoder_new"
+   ],
+   "chars": 478,
+   "tokens_est": 194,
+   "structured_chars": 1056,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx5",
+   "cat": "similar_project",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-cam 클립은 어디에 저장돼?",
+   "ko": true,
+   "ranked": [
+    "hx_backup_cam",
+    "infra_nas",
+    "infra_db_pw"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 458,
+   "tokens_est": 254,
+   "structured_chars": 1286,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx6",
+   "cat": "correction",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-mapper API port",
+   "ko": false,
+   "ranked": [
+    "hx_new_port"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 1,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 238,
+   "tokens_est": 90,
+   "structured_chars": 850,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx7",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-mapper 타일 서버 장애 언제 났었지?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "hx_tm_zoom",
+    "infra_staging"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 569,
+   "tokens_est": 290,
+   "structured_chars": 1405,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx8",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "inkwell이 긴 스레드에서 죽은 이유",
+   "ko": true,
+   "ranked": [
+    "infra_staging",
+    "pref_reply_dup"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply_dup"
+   ],
+   "chars": 383,
+   "tokens_est": 185,
+   "structured_chars": 883,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx9",
+   "cat": "identifier",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "Ctrl+Option+I",
+   "ko": false,
+   "ranked": [
+    "hx_ink_hotkey",
+    "filler_001",
+    "hx_kb_layout"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "filler_001",
+    "hx_kb_layout"
+   ],
+   "chars": 475,
+   "tokens_est": 208,
+   "structured_chars": 1055,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx10",
+   "cat": "identifier",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "tiles-01",
+   "ko": false,
+   "ranked": [
+    "hx_tiles01",
+    "hx_tm_tiles",
+    "infra_staging"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 540,
+   "tokens_est": 227,
+   "structured_chars": 1150,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx11",
+   "cat": "multi_hop",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-cam 영상 클립 백업은 언제 돼?",
+   "ko": true,
+   "ranked": [
+    "hx_tc_storage",
+    "hx_backup_cam",
+    "chroma_main_backup",
+    "infra_nas"
+   ],
+   "first": 1,
+   "all_rank": 2,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 627,
+   "tokens_est": 312,
+   "structured_chars": 1568,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx12",
+   "cat": "multi_hop",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-mapper 타일 서버 디스크 경보는 몇 퍼센트에서 울려?",
+   "ko": true,
+   "ranked": [
+    "hx_tm_outage",
+    "hx_tm_zoom",
+    "infra_staging"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 578,
+   "tokens_est": 297,
+   "structured_chars": 1214,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx13",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "What language should code comments be in?",
+   "ko": false,
+   "ranked": [
+    "hx_pref_lang",
+    "pref_commit",
+    "pref_reply",
+    "nr_embed_bench"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 1487,
+   "tokens_est": 546,
+   "structured_chars": 2219,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx14",
+   "cat": "xling_ko2en",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "inkwell 실행 단축키",
+   "ko": true,
+   "ranked": [
+    "hx_runlog",
+    "vault_sync_owner",
+    "hx_kb_layout"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "vault_sync_owner",
+    "hx_kb_layout"
+   ],
+   "chars": 547,
+   "tokens_est": 256,
+   "structured_chars": 1154,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx15",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "inkwell 회귀 테스트 결과 어땠어?",
+   "ko": true,
+   "ranked": [
+    "hx_runlog",
+    "infra_staging"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 388,
+   "tokens_est": 194,
+   "structured_chars": 994,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx16",
+   "cat": "episodic",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "inkwell 초안 스타일 선호",
+   "ko": true,
+   "ranked": [
+    "hx_ink_tone",
+    "pref_reply",
+    "pref_code"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 511,
+   "tokens_est": 245,
+   "structured_chars": 1249,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx17",
+   "cat": "alias",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "What did we call inkwell before?",
+   "ko": false,
+   "ranked": [
+    "filler_055",
+    "hx_ink_tone",
+    "filler_092"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_055",
+    "hx_ink_tone",
+    "filler_092"
+   ],
+   "chars": 852,
+   "tokens_est": 322,
+   "structured_chars": 1291,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx25",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "Why did trail-mapper cap the zoom level?",
+   "ko": false,
+   "ranked": [
+    "hx_tm_geocoder_new",
+    "hx_tm_zoom"
+   ],
+   "first": 2,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "hx_tm_zoom"
+   ],
+   "chars": 470,
+   "tokens_est": 192,
+   "structured_chars": 1151,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx26",
+   "cat": "similar_project",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-cam zoom",
+   "ko": false,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage",
+    "hx_tm_geocoder_new",
+    "hx_tm_zoom",
+    "filler_215"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 5,
+   "invalid_shown": [
+    "hx_tm_zoom"
+   ],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 824,
+   "tokens_est": 372,
+   "structured_chars": 1672,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx27",
+   "cat": "xling_en2ko",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "한영 전환 키 뭐 쓰지?",
+   "ko": true,
+   "ranked": [
+    "hx_kb_layout",
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "pref_reply",
+    "pref_reply_dup",
+    "filler_050"
+   ],
+   "chars": 607,
+   "tokens_est": 299,
+   "structured_chars": 1281,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx18",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-mapper 결제 플랜 가격은?",
+   "ko": true,
+   "ranked": [
+    "ss_selector",
+    "ss_ban",
+    "lb_new_limit"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "ss_selector",
+    "ss_ban",
+    "lb_new_limit"
+   ],
+   "chars": 952,
+   "tokens_est": 380,
+   "structured_chars": 1442,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx19",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "inkwell 모바일 앱 출시일은?",
+   "ko": true,
+   "ranked": [
+    "filler_257",
+    "filler_113"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "filler_257",
+    "filler_113"
+   ],
+   "chars": 563,
+   "tokens_est": 221,
+   "structured_chars": 946,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx20",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "Which GPU does trail-cam use for detection?",
+   "ko": false,
+   "ranked": [
+    "hx_tc_zoom",
+    "hx_tc_storage",
+    "pf_upscale",
+    "rc_embed_decision"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 4,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [],
+   "chars": 687,
+   "tokens_est": 290,
+   "structured_chars": 1414,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx21",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "사용자가 좋아하는 커피 브랜드는?",
+   "ko": true,
+   "ranked": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "hx_pref_lang",
+    "hx_kb_layout"
+   ],
+   "chars": 584,
+   "tokens_est": 255,
+   "structured_chars": 1057,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx22",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-cam 야간 모드 해상도",
+   "ko": true,
+   "ranked": [
+    "infra_nas",
+    "chroma_main_backup",
+    "filler_027",
+    "filler_228",
+    "filler_183"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 5,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "infra_nas",
+    "chroma_main_backup",
+    "filler_027",
+    "filler_228",
+    "filler_183"
+   ],
+   "chars": 1190,
+   "tokens_est": 517,
+   "structured_chars": 1828,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx28",
+   "cat": "no_answer",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "inkwell 라이선스는 뭐야?",
+   "ko": true,
+   "ranked": [
+    "pref_reply",
+    "hx_ink_model",
+    "hx_ink_tone"
+   ],
+   "first": null,
+   "all_rank": null,
+   "n": 3,
+   "invalid_shown": [],
+   "no_answer_flag": true,
+   "weak": [
+    "pref_reply",
+    "hx_ink_model",
+    "hx_ink_tone"
+   ],
+   "chars": 756,
+   "tokens_est": 317,
+   "structured_chars": 1196,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx23",
+   "cat": "as_of",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-mapper 지오코딩 엔진",
+   "ko": true,
+   "ranked": [
+    "hx_tm_geocoder",
+    "hx_kb_layout"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "hx_kb_layout"
+   ],
+   "chars": 449,
+   "tokens_est": 196,
+   "structured_chars": 1046,
+   "tokens_measured": null
+  },
+  {
+   "id": "hx24",
+   "cat": "as_of",
+   "split": "holdout",
+   "mode": "recall",
+   "q": "trail-mapper API 포트",
+   "ko": true,
+   "ranked": [
+    "hx_old_port",
+    "infra_db_pw"
+   ],
+   "first": 1,
+   "all_rank": null,
+   "n": 2,
+   "invalid_shown": [],
+   "no_answer_flag": false,
+   "weak": [
+    "infra_db_pw"
+   ],
+   "chars": 409,
+   "tokens_est": 195,
+   "structured_chars": 1207,
+   "tokens_measured": null
+  }
+ ],
+ "summary": {
+  "search": {
+   "core": {
+    "n": 20,
+    "hit@1": 0.55,
+    "hit@3": 0.75,
+    "MRR": 0.6416666666666667,
+    "invalid_rate": 0.05,
+    "all@3": 0.5,
+    "all@5": 0.5,
+    "hit_only_weak": 0
+   },
+   "core_dev": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "core_test": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "by_cat": {
+    "alias": {
+     "n": 3,
+     "hit@1": 0.0,
+     "hit@3": 0.3333333333333333,
+     "MRR": 0.16666666666666666,
+     "invalid_rate": 0.0
+    },
+    "as_of": {
+     "n": 2,
+     "hit@1": 0.0,
+     "hit@3": 0.0,
+     "MRR": 0.0,
+     "invalid_rate": 1.0
+    },
+    "correction": {
+     "n": 1,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "episodic": {
+     "n": 4,
+     "hit@1": 0.75,
+     "hit@3": 0.75,
+     "MRR": 0.75,
+     "invalid_rate": 0.0
+    },
+    "identifier": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "multi_hop": {
+     "n": 2,
+     "hit@1": 0.0,
+     "hit@3": 0.5,
+     "MRR": 0.25,
+     "invalid_rate": 0.0,
+     "all@3": 0.5,
+     "all@5": 0.5
+    },
+    "similar_project": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 1.0,
+     "MRR": 0.6666666666666666,
+     "invalid_rate": 0.5
+    },
+    "xling_en2ko": {
+     "n": 4,
+     "hit@1": 0.75,
+     "hit@3": 1.0,
+     "MRR": 0.875,
+     "invalid_rate": 0.0
+    },
+    "xling_ko2en": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 0.5,
+     "MRR": 0.5,
+     "invalid_rate": 0.0
+    }
+   },
+   "no_answer": {
+    "n": 6,
+    "shown_any": 1.0,
+    "rejected_rate": 0.6666666666666666,
+    "mean_shown": 4.166666666666667,
+    "invalid_rate": 0.0
+   },
+   "as_of": {
+    "n": 2,
+    "hit@1": 0.0,
+    "invalid_rate": 1.0
+   },
+   "size": {
+    "chars_p50": 494.0,
+    "chars_mean": 589.7857142857143,
+    "chars_max": 1510,
+    "ko_chars_mean": 576.2631578947369,
+    "tokens_est_mean": 267.4642857142857,
+    "tokens_measured_mean": null,
+    "tokens_measured_p95": null
+   }
+  },
+  "search_scoped": {
+   "core": {
+    "n": 20,
+    "hit@1": 0.65,
+    "hit@3": 0.9,
+    "MRR": 0.7875,
+    "invalid_rate": 0.05,
+    "all@3": 0.0,
+    "all@5": 0.0,
+    "hit_only_weak": 0
+   },
+   "core_dev": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "core_test": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "by_cat": {
+    "alias": {
+     "n": 3,
+     "hit@1": 0.0,
+     "hit@3": 0.6666666666666666,
+     "MRR": 0.4166666666666667,
+     "invalid_rate": 0.0
+    },
+    "as_of": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "correction": {
+     "n": 1,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "episodic": {
+     "n": 4,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "identifier": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "multi_hop": {
+     "n": 2,
+     "hit@1": 0.0,
+     "hit@3": 0.5,
+     "MRR": 0.25,
+     "invalid_rate": 0.0,
+     "all@3": 0.0,
+     "all@5": 0.0
+    },
+    "similar_project": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 1.0,
+     "MRR": 0.75,
+     "invalid_rate": 0.5
+    },
+    "xling_en2ko": {
+     "n": 4,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "xling_ko2en": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 1.0,
+     "MRR": 0.75,
+     "invalid_rate": 0.0
+    }
+   },
+   "no_answer": {
+    "n": 6,
+    "shown_any": 1.0,
+    "rejected_rate": 0.16666666666666666,
+    "mean_shown": 4.5,
+    "invalid_rate": 0.0
+   },
+   "as_of": {
+    "n": 2,
+    "hit@1": 1.0,
+    "invalid_rate": 0.0
+   },
+   "size": {
+    "chars_p50": 885.0,
+    "chars_mean": 782.4642857142857,
+    "chars_max": 1510,
+    "ko_chars_mean": 755.421052631579,
+    "tokens_est_mean": 338.75,
+    "tokens_measured_mean": null,
+    "tokens_measured_p95": null
+   }
+  },
+  "recall": {
+   "core": {
+    "n": 20,
+    "hit@1": 0.6,
+    "hit@3": 0.7,
+    "MRR": 0.65,
+    "invalid_rate": 0.05,
+    "all@3": 0.5,
+    "all@5": 0.5,
+    "hit_only_weak": 2
+   },
+   "core_dev": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "core_test": {
+    "n": 0,
+    "hit@1": 0.0,
+    "hit@3": 0.0,
+    "MRR": 0.0,
+    "invalid_rate": 0.0
+   },
+   "by_cat": {
+    "alias": {
+     "n": 3,
+     "hit@1": 0.0,
+     "hit@3": 0.3333333333333333,
+     "MRR": 0.16666666666666666,
+     "invalid_rate": 0.0
+    },
+    "as_of": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "correction": {
+     "n": 1,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "episodic": {
+     "n": 4,
+     "hit@1": 0.75,
+     "hit@3": 0.75,
+     "MRR": 0.75,
+     "invalid_rate": 0.0
+    },
+    "identifier": {
+     "n": 2,
+     "hit@1": 1.0,
+     "hit@3": 1.0,
+     "MRR": 1.0,
+     "invalid_rate": 0.0
+    },
+    "multi_hop": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 0.5,
+     "MRR": 0.5,
+     "invalid_rate": 0.0,
+     "all@3": 0.5,
+     "all@5": 0.5
+    },
+    "similar_project": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 0.5,
+     "MRR": 0.5,
+     "invalid_rate": 0.5
+    },
+    "xling_en2ko": {
+     "n": 4,
+     "hit@1": 0.75,
+     "hit@3": 1.0,
+     "MRR": 0.875,
+     "invalid_rate": 0.0
+    },
+    "xling_ko2en": {
+     "n": 2,
+     "hit@1": 0.5,
+     "hit@3": 0.5,
+     "MRR": 0.5,
+     "invalid_rate": 0.0
+    }
+   },
+   "no_answer": {
+    "n": 6,
+    "shown_any": 1.0,
+    "rejected_rate": 0.8333333333333334,
+    "mean_shown": 3.3333333333333335,
+    "invalid_rate": 0.0
+   },
+   "as_of": {
+    "n": 2,
+    "hit@1": 1.0,
+    "invalid_rate": 0.0
+   },
+   "size": {
+    "chars_p50": 555.0,
+    "chars_mean": 609.0,
+    "chars_max": 1487,
+    "ko_chars_mean": 579.0,
+    "tokens_est_mean": 267.67857142857144,
+    "tokens_measured_mean": null,
+    "tokens_measured_p95": null
+   }
+  }
+ }
+}

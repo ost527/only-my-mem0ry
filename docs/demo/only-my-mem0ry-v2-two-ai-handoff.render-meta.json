@@ -1,0 +1,8 @@
+{
+  "duration_seconds": 23.25,
+  "fps": 12,
+  "width": 1920,
+  "height": 1080,
+  "max_silent_gap_seconds": 1.4,
+  "timing_disclosure": "silent gaps longer than max_silent_gap_seconds were compressed; output order and content were not changed"
+}
