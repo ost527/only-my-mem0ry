@@ -20,42 +20,32 @@ echo "    repo:        $REPO"
 echo "    mode:        direct store (no LLM); agent-driven memory"
 
 # ---- prerequisites ----
-command -v python3 >/dev/null || { echo "ERROR: python3 not found (need Python 3.10+)"; exit 1; }
-PY_MINOR="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
-python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' || {
-  echo "ERROR: Python $PY_MINOR is too old; install Python 3.10+ and run this installer again."
+candidates=(python3 python3.13 python3.12 python3.11 python3.10)
+if [[ -n "${PYTHON:-}" ]]; then candidates=("$PYTHON"); fi
+for candidate in "${candidates[@]}"; do
+  if PY_MINOR=$("$candidate" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null); then
+    case "$PY_MINOR" in
+      3.10|3.11|3.12|3.13) PYTHON="$candidate"; break ;;
+    esac
+  fi
+  PY_MINOR=""
+done
+if [[ -z "$PY_MINOR" ]]; then
+  echo "ERROR: install Python 3.13, then run PYTHON=/path/to/python3.13 ./install.sh (supported: 3.10–3.13)." >&2
   exit 1
-}
+fi
+echo "    Python:      $PYTHON ($PY_MINOR)"
 
 # ---- settings: decided (and refused, if the installed plist is unreadable) before any change ----
 PLIST="$LA/$SERVER_LABEL.plist"
 echo "==> settings:"
-python3 "$REPO/launchd/plist_settings.py" check "$REPO" "$PLIST"
+"$PYTHON" "$REPO/launchd/plist_settings.py" check "$REPO" "$PLIST"
 
 mkdir -p "$HOME/Library/Logs" "$LA"
 
-# ---- python venv + deps ----
-echo "==> creating venv + installing deps (downloads torch etc; may take several minutes)..."
-if [ -e "$REPO/.venv" ]; then
-  VENV_MINOR="$("$REPO/.venv/bin/python3" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
-  if [ "$VENV_MINOR" != "$PY_MINOR" ]; then
-    VENV_BACKUP="$REPO/.venv.bak.$(date +%Y%m%d-%H%M%S)-$$"
-    mv "$REPO/.venv" "$VENV_BACKUP"
-    echo "    existing Python ${VENV_MINOR:-unknown} venv moved to: $VENV_BACKUP"
-  fi
-fi
-python3 -m venv "$REPO/.venv"
-"$REPO/.venv/bin/python3" -m pip install -q -U pip
-"$REPO/.venv/bin/python3" -m pip install -q -r "$REPO/requirements.txt"
+"$PYTHON" "$REPO/launchd/install.py" "$REPO" "$PLIST" "$PYTHON"
 
-# ---- render + load the on-demand backend launchd agent ----
-echo "==> installing on-demand launchd backend agent..."
-python3 "$REPO/launchd/plist_settings.py" write "$REPO" "$PLIST"
-
-launchctl unload "$PLIST" 2>/dev/null || true
-launchctl load -w "$PLIST"   # registers it; RunAtLoad=false so it stays OFF until a client needs it
-
-CLIENT="$(python3 "$REPO/launchd/plist_settings.py" client "$REPO" "$PLIST")"
+CLIENT="$("$PYTHON" "$REPO/launchd/plist_settings.py" client "$REPO" "$PLIST")"
 cat <<EOF
 
 ==> Done. The backend is registered as an on-demand launchd agent (starts OFF).

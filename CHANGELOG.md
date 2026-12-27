@@ -4,6 +4,19 @@ All notable changes to **only-my-mem0ry** are documented here. The format follow
 [Keep a Changelog](https://keepachangelog.com/); the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.1] — 2026-12-28
+
+- Select a supported Python on PATH or honor an explicit `PYTHON`.
+- Verify launchd removal, retain settings for reinstall and offer a confirmed
+  `--purge` for recognized default-store data.
+- Use stateless HTTP for the request/response backend to avoid a standalone
+  SSE stream racing session shutdown. The stdio client configuration is unchanged.
+
+## [0.11.0] — 2026-12-28
+
+- Add opt-in scheduled consolidation proposals, with no automatic approval.
+- Preserve inactive intervals in historical recall and update the bilingual demos.
+
 ## [0.10.0] — 2026-12-21
 
 **Recall v2.** Recall that finds the answer across Korean/English and renamed

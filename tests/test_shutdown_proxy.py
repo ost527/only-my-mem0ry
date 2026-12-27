@@ -34,7 +34,7 @@ async def work(seconds: float) -> str:
     open(sys.argv[2], "a").write("x")
     await asyncio.sleep(seconds)
     return "done by " + boot
-mcp.run(transport="http", host=sys.argv[3], port=int(sys.argv[1]), show_banner=False)
+mcp.run(transport="http", stateless_http=True, host=sys.argv[3], port=int(sys.argv[1]), show_banner=False)
 '''
 
 
