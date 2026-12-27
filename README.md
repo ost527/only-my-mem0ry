@@ -13,13 +13,24 @@ prompt to its model provider ([details](#local-storage-and-client-privacy)).
 
 ### What it looks like
 
+Codex saves a scheduling UI decision in only-my-mem0ry. In a fresh Kiro
+(Claude) session, the only prompt is “아까 정한 대로 적용해 줘” (“Apply what
+we decided earlier”). Kiro recalls the decision and builds the weekly board.
+Watch the user click **Done** twice on the finished board.
+
+https://github.com/user-attachments/assets/9be10f77-df4d-41ea-a471-fc510f9bd2f1
+
+*36 seconds · Silent screen recording · Korean conversation with English
+subtitles · Some steps are sped up or omitted.*
+
+<details>
+<summary>Earlier demo · Codex → Gemini (v0.10.0)</summary>
+
 *In a fictional project, Codex CLI stored a deployment condition in English; a
 fresh Gemini CLI session found it through MCP and applied it to a Korean release
 checklist — condensed from a verified run on one Mac.*
 
-[![Poster for the 45 second Codex CLI to Gemini CLI memory handoff highlight](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-poster-small.png)](https://github.com/ost527/only-my-mem0ry/releases/download/v0.10.0/only-my-mem0ry-v2-two-ai-handoff-edit.mp4)
-
-**[Watch/download the v0.10.0 highlight MP4 (45 s)](https://github.com/ost527/only-my-mem0ry/releases/download/v0.10.0/only-my-mem0ry-v2-two-ai-handoff-edit.mp4)**.
+**[Download the v0.10.0 highlight MP4 (45 s)](https://github.com/ost527/only-my-mem0ry/releases/download/v0.10.0/only-my-mem0ry-v2-two-ai-handoff-edit.mp4)**.
 Transcripts: [English](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-transcript.en.md) · [한국어](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-transcript.ko.md). Captions: [EN](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit.en.vtt) · [KO](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit.ko.vtt).
 Reproduce/compare: [demo reproduction](docs/demo/REPRODUCING.md) · [benchmark evidence](docs/benchmark.md).
 
@@ -37,6 +48,8 @@ and that the fresh reader used the exact flag, token, and memory ID. In
 practice, a new client can start from a decision another client saved instead
 of making you repeat it. The run used server snapshot `a057eab` and is
 separate from the performance measurements below.
+
+</details>
 
 [Quick start](#quick-start) · [How it helps](#how-it-helps) ·
 [Privacy details](#local-storage-and-client-privacy) ·
@@ -126,7 +139,7 @@ than early v2, and lean is below `main`); a question without an answer now shows
 about three weak matches instead of fewer than one, which costs more tokens (374
 instead of 81 for a `recall_context` text block, on average); tagged search
 remains a browse mode for weak-only questions; and all corpora are
-maintainer-written synthetic data. The demo above is a real earlier `a057eab` run,
+maintainer-written synthetic data. The Codex → Gemini demo used an earlier `a057eab` run,
 separate from this performance measurement.
 
 ---
