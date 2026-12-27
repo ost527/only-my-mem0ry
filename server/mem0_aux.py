@@ -251,6 +251,20 @@ class AuxStore:
         return self._q(sql, args)
 
     # ---- proposals ------------------------------------------------------------------
+    def last_analysis(self, user_id):
+        # Additive, created only on opt-in, including on existing v1 databases.
+        with self.tx() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS consolidation_schedule("
+                       "user_id TEXT PRIMARY KEY, finished REAL NOT NULL)")
+            row = db.execute("SELECT finished FROM consolidation_schedule WHERE user_id=?",
+                             (user_id,)).fetchone()
+            return row[0] if row else None
+
+    def finish_analysis(self, user_id, finished):
+        with self.tx() as db:
+            db.execute("INSERT OR REPLACE INTO consolidation_schedule VALUES (?, ?)",
+                       (user_id, finished))
+
     def upsert_proposal(self, pid, user_id, kind, member_ids, fingerprint, evidence, action,
                         summary, reopen=False) -> dict:
         """Insert a proposal, or refresh the evidence of an identical PENDING one.

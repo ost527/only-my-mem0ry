@@ -265,6 +265,21 @@ def test_as_of_answers_with_then_valid_fact(srv):
         "must be after" in srv.set_validity(new, "2026-07-01", "2026-06-01")
 
 
+def test_as_of_skips_retirement_after_reactivation(srv, monkeypatch):
+    import mem0_store
+
+    uid = "v2_retirement_gap"
+    text = "zeta-bot order limit is 500,000 won"
+    mid = _id(srv.add_memory(text, user_id=uid, valid_from="2024-01-01"))
+    with monkeypatch.context() as clock:
+        clock.setattr(mem0_store, "_now_iso", lambda: "2024-02-01T00:00:00+00:00")
+        srv.set_status(mid, "retired")
+    srv.set_status(mid, "active")
+    assert mid in _ids(srv.recall_context(text, user_id=uid, as_of="2024-01-15"))
+    assert mid not in _ids(srv.recall_context(text, user_id=uid, as_of="2024-03-01"))
+    assert mid in _ids(srv.recall_context(text, user_id=uid))
+
+
 def test_expired_working_memory_leaves_current_recall(srv):
     uid = "v2_working"
     _seed(srv, uid)

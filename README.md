@@ -382,9 +382,11 @@ search ranking.
 - **Pin / unpin.** `pin_memory(memory_id)` adds a memory to core; `unpin_memory(memory_id)`
   removes it. Either way the memory stays stored and searchable; pinned entries
   show 📌 in `search_memories` / `list_memories`.
-- **Bounded by design.** Core is capped at `MEM0_CORE_BUDGET` characters
-  (default 4000). It loads into *every* session, so the cap keeps that core
-  block small — pinning past it is refused until you unpin or shorten.
+- **Pin budget.** New pins must fit `MEM0_CORE_BUDGET` (default 4000 text
+  characters). Every new pin is checked at full length, even if already retired,
+  superseded or expired. After admission only current and future pins reserve
+  space. Editing or restoring a pin can
+  exceed the budget and gives a warning. Unpin or shorten entries to free space.
 - **Activate it once.** Add a line to your persistent rules file so the agent
   reads the mirror at the start of every session:
 
@@ -395,8 +397,8 @@ search ranking.
   ```
 
 Core holds what is true now: a pinned memory that is superseded, retired, expired or
-not valid yet is left out (and takes no budget), and the tool that changed it names
-the id to pin instead. An entry whose validity ends says so (`holds until …`), because
+not valid yet has its text left out. Future pins show their id and start time
+and reserve space. Retired, superseded and expired pins do not reserve space. An entry whose validity ends says so (`holds until …`), because
 the file does not change by itself.
 
 The mirror file is auto-generated (re-synced when core changes and at backend
@@ -574,6 +576,26 @@ everything the others say. If a value differs, or a word is missing, replaced or
 ("is" → "was", "from A to B" → "from B to A", `API_KEY` → `API_KEYS`), the two may be an
 old and a new fact, so the proposal asks which one holds and shows the words that differ.
 
+### Scheduled proposals
+
+Set `MEM0_CONSOLIDATE_MINUTES=1440` in the backend environment for daily analysis
+of `MEM0_DEFAULT_USER`. For a source install, run `MEM0_CONSOLIDATE_MINUTES=1440 ./install.sh`
+to persist it. Use `0` to disable it explicitly because reinstalling keeps settings.
+Changes take effect on backend restart. The default is off. Use whole minutes
+from 1 to 525600. Invalid settings disable scheduling and log a warning.
+
+The backend checks at startup and about every minute while running. The first
+run is immediate. Subsequent runs use the last successful completion in the
+auxiliary database. Idle shutdown still works. Missed runs collapse into one on
+next start. Analysis shares the store lock with interactive requests. Failures
+are logged and retried on the next check. If a crash interrupts the completion
+record, another pass can run but identical proposals reuse their ids.
+
+With the full toolset, call `propose_consolidation(analyze=False)` to list pending
+proposals. The backend log reports counts and skipped checks (including the
+`MEM0_DUP_MAX_DOCS` limit). Only explicit `review_consolidation` approval can
+apply a proposal. Scheduling never merges, retires or deletes memories.
+
 ---
 
 ## File import, batch add, and export
@@ -744,7 +766,7 @@ launchd file limit): it is written to the launchd agent and kept by later runs. 
 | `MEM0_DEFAULT_USER` | `developer_workspace` | default `user_id` |
 | `MEM0_RELATED_TOPK` | `3` | nearest memories `add_memory` shows |
 | `MEM0_SEARCH_TOPK` | `10` | results `search_memories` returns |
-| `MEM0_CORE_BUDGET` | `4000` | max total chars of pinned (core) memories; pinning past it is refused |
+| `MEM0_CORE_BUDGET` | `4000` | character budget for new pins, including space reserved for future pins |
 | `MEM0_CORE_FILE` | `<store parent>/CORE_MEMORY.md` | core mirror file read by persistent rules |
 | `MEM0_META_FILE` | `<store parent>/memory_meta.json` | sidecar: pins, per-memory metadata/usage, archived history |
 | `MEM0_HYBRID_SEARCH` | `1` | hybrid vector+lexical retrieval; `0` = vector only |

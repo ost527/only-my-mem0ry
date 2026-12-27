@@ -56,7 +56,10 @@ def _listening(port: int) -> bool:
 
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
-    tmp = tmp_path_factory.mktemp("e2e")
+    return _backend_env(tmp_path_factory.mktemp("e2e"))
+
+
+def _backend_env(tmp):
     port = _free_port()
     e = dict(os.environ)
     e.update({
@@ -263,3 +266,44 @@ def test_proxy_reuses_one_upstream_session_and_reopens_on_new_boot(backend, env,
         import httpx
         return httpx.get(f"http://127.0.0.1:{env['port']}/health").json()["boot"]
     run(go())
+
+
+def test_schedule_idle_exit_and_restart(tmp_path):
+    import sqlite3
+
+    isolated = _backend_env(tmp_path)
+    settings = isolated["env"]
+    db = tmp_path / "scheduled.sqlite3"
+    settings.update(MEM0_AUX_DB=str(db), MEM0_CONSOLIDATE_MINUTES="0")
+
+    async def seed():
+        async with Client(_url(isolated)) as client:
+            result = await client.call_tool("add_memory", {
+                "text": "Expired scheduled task note", "layer": "working",
+                "valid_from": "2020-01-01", "valid_to": "2020-01-02"})
+            assert "id:" in result.content[0].text
+
+    p = _start(isolated)
+    try:
+        run(seed())
+    finally:
+        _stop(p)
+
+    settings.update(MEM0_CONSOLIDATE_MINUTES="1440", MEM0_IDLE_TIMEOUT="2")
+
+    def scheduled_boot():
+        p = _start(isolated)
+        try:
+            assert p.wait(timeout=45) == 0
+        finally:
+            _stop(p)
+        conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
+        try:
+            proposals = conn.execute("SELECT id, kind, status FROM proposals").fetchall()
+            assert len(proposals) == 1 and proposals[0][1:] == ("retire_expired", "pending")
+            finished, = conn.execute("SELECT finished FROM consolidation_schedule").fetchone()
+            return proposals, finished
+        finally:
+            conn.close()
+
+    assert scheduled_boot() == scheduled_boot()

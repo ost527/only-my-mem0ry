@@ -178,17 +178,23 @@ def _today_start():
 def links_of(meta: dict) -> tuple:
     """The recorded replacements as (by, gaps), for reading many memories at once:
     by[old] = ids that replaced it; gaps[mid] = [(from, to)] while `mid` was replaced
-    by a memory it has replaced again since."""
+    or independently inactive."""
     by, gaps = {}, {}
-    for new_id, entry in (meta.get("supersedes") or {}).items():
-        dated = isinstance(entry, dict)
-        for old in (entry.get("replaces") if dated else entry) or ():
-            by.setdefault(old, []).append(new_id)
-        for mid, spans in ((entry.get("undone") or {}) if dated else {}).items():
+
+    def add_spans(entries):
+        for mid, spans in entries.items():
             for a, b in spans:
                 a, b = _ts(a), _ts(b)
                 if a and b and a < b:
                     gaps.setdefault(mid, []).append((a, b))
+
+    add_spans(meta.get("inactive_spans") or {})
+    for new_id, entry in (meta.get("supersedes") or {}).items():
+        dated = isinstance(entry, dict)
+        for old in (entry.get("replaces") if dated else entry) or ():
+            by.setdefault(old, []).append(new_id)
+        if dated:
+            add_spans(entry.get("undone") or {})
     for spans in gaps.values():
         spans.sort()
     return by, gaps
@@ -343,6 +349,10 @@ def bring_back(mid: str, meta: dict, created: dict) -> list:
     by = links_of(meta)[0].get(mid, [])
     was = (meta.get("status") or {}).get(mid)
     since, now = interval(mid, meta, created)[1], datetime.datetime.now().astimezone()
+    if not by and was in ("retired", "superseded"):
+        stopped = _ts((meta.get("status_ts") or {}).get(mid))
+        if stopped and stopped < now:
+            meta.setdefault("inactive_spans", {}).setdefault(mid, []).append([iso(stopped), iso(now)])
     for new_id in by:
         entry = meta["supersedes"][new_id]
         if not isinstance(entry, dict):                   # hand-edited sidecar
@@ -364,8 +374,15 @@ def overlaps(start, end, window) -> bool:
 
 
 def in_gap(spans, window) -> bool:
-    """Does the whole window fall in a time when the memory was replaced (links_of)?"""
-    return any(a <= window[0] and window[1] <= b for a, b in spans or ())
+    """Do the sorted inactive spans from links_of cover the entire window?"""
+    cursor, end = window
+    for a, b in spans or ():
+        if a > cursor:
+            break
+        cursor = max(cursor, b)
+        if cursor >= end:
+            return True
+    return False
 
 
 def valid_now(mid: str, meta: dict, created: dict, now=None) -> bool:
