@@ -13,13 +13,22 @@ only-my-mem0ry는 하나의 macOS 사용자 계정에서 여러 MCP 클라이언
 
 ### 이렇게 이어집니다
 
+Codex가 일정 화면에 관한 결정을 only-my-mem0ry에 저장합니다. 새 Kiro(Claude)
+세션에 “아까 정한 대로 적용해 줘” 한 줄만 입력하면, Kiro가 그 결정을 불러와
+주간 보드를 만듭니다. 마지막에는 완성된 보드에서 **완료**를 두 번 클릭합니다.
+
+https://github.com/user-attachments/assets/8efba73b-5ef7-4266-a31f-3f0a205a0982
+
+*약 36초 · 무음 화면 녹화 · 한국어 대화와 자막 · 일부 구간은 빠르게 재생하거나 생략했습니다.*
+
+<details>
+<summary>이전 데모 · Codex → Gemini (v0.10.0)</summary>
+
 *가상 프로젝트에서 Codex CLI가 영어로 저장한 배포 조건을 새 Gemini CLI 세션이
 MCP로 찾아 한국어 릴리스 체크리스트에 반영했습니다. 한 Mac에서 검증한 실행을
 줄인 요약입니다.*
 
-[![Codex CLI가 저장한 메모리를 새 Gemini CLI 세션이 찾아내는 45초 하이라이트 포스터](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-poster-small.png)](https://github.com/ost527/only-my-mem0ry/releases/download/v0.10.0/only-my-mem0ry-v2-two-ai-handoff-edit.mp4)
-
-**[v0.10.0 하이라이트 MP4 보기/다운로드(45초)](https://github.com/ost527/only-my-mem0ry/releases/download/v0.10.0/only-my-mem0ry-v2-two-ai-handoff-edit.mp4)**.
+**[v0.10.0 하이라이트 MP4 다운로드(45초)](https://github.com/ost527/only-my-mem0ry/releases/download/v0.10.0/only-my-mem0ry-v2-two-ai-handoff-edit.mp4)**.
 대화록: [한국어](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-transcript.ko.md) · [English](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit-transcript.en.md). 캡션: [KO](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit.ko.vtt) · [EN](docs/demo/only-my-mem0ry-v2-two-ai-handoff-edit.en.vtt).
 재현/비교: [데모 재현](docs/demo/REPRODUCING.md) · [벤치마크 근거](docs/benchmark.md).
 
@@ -36,6 +45,8 @@ MCP로 찾아 한국어 릴리스 체크리스트에 반영했습니다. 한 Mac
 사용자에게 다시 묻지 않고 다른 클라이언트가 저장한 결정에서 시작할 수
 있습니다. 이 실행은 서버 스냅샷 `a057eab` 기준이며 아래 성능 측정과
 별개입니다.
+
+</details>
 
 [빠른 시작](#빠른-시작) · [어떤 문제를 풀어 주나](#어떤-문제를-풀어-주나) ·
 [데이터 경계](#mac에-남는-것과-밖으로-나갈-수-있는-것) ·
@@ -123,7 +134,7 @@ MCP로 찾아 한국어 릴리스 체크리스트에 반영했습니다. 한 Mac
 답이 없는 질문에 보이는 기억은 평균 1개 미만에서 약한 일치 3개쯤으로 늘었고, 그만큼
 토큰도 더 듭니다(`recall_context` 텍스트 블록 평균 81 → 374). 태그 지정 검색은
 답 없는 질문에서도 탐색 모드로 남아 있습니다. 평가 자료는 모두 프로젝트 관리자가
-작성한 합성 데이터입니다. 위 데모는 이 성능 측정과 별개인 실제 `a057eab` 실행입니다.
+작성한 합성 데이터입니다. 이전 Codex → Gemini 데모는 이 성능 측정과 별개인 실제 `a057eab` 실행입니다.
 
 ---
 
