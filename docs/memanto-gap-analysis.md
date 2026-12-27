@@ -21,7 +21,8 @@
 - **적응(ADAPT)할 격차**: `answer`(RAG) → 서버 LLM이 아니라 **클라이언트가 답하게 하는
   프롬프트**로. `daily-summary` → 큐레이션류 프롬프트로.
 - **거부(DECLINE)**: Moorcheh 엔진 교체, 클라우드 백엔드, Ollama/on-prem LLM, 풀
-  인터랙티브 Web UI, REST API.  **보류(DEFER)**: 크로스플랫폼(Linux/Windows), 스케줄러.
+  인터랙티브 Web UI, REST API.  **보류(DEFER)**: 크로스플랫폼(Linux/Windows), 범용 스케줄러.
+  이후 [정리 제안 예약](../README.ko.md#정리-제안-예약)만 백엔드에 추가했습니다.
 - **순서**: v0.5.0(메타데이터+answer) → v0.6.0(버전 히스토리) → v0.7.0(충돌 후보) →
   v0.8.0(파일 인제스트+배치).
 

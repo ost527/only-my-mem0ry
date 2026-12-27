@@ -252,9 +252,55 @@ async def _idle_watchdog() -> None:
         return
 
 
+# The process owns the store writer lock. Serialize due checks across overlapping
+# lifespans too, without holding a SQLite transaction during the analysis.
+_schedule_lock = threading.Lock()
+
+
+def _analysis_interval():
+    try:
+        minutes = int(os.environ.get("MEM0_CONSOLIDATE_MINUTES", "0"))
+        if 0 <= minutes <= 525600:
+            return minutes * 60
+    except ValueError:
+        pass
+    logger.warning("Invalid MEM0_CONSOLIDATE_MINUTES (0..525600), scheduling disabled")
+    return 0
+
+
+def _analysis_tick(period):
+    with _schedule_lock:
+        aux, error = _aux_or_error(retry=True)
+        if error:
+            raise RuntimeError(error)
+        last = aux.last_analysis(DEFAULT_USER)
+        if last is not None and time.time() < last + period:
+            return
+        data = propose_consolidation(user_id=DEFAULT_USER).structured_content
+        if "pending" not in data:
+            raise RuntimeError(data["message"])
+        aux.finish_analysis(DEFAULT_USER, time.time())
+        logger.info("Scheduled consolidation: %s, skipped=%s", data["message"],
+                    data.get("not_analyzed", []))
+
+
+def _analysis_loop(stop, period):
+    while not stop.is_set():
+        try:
+            _analysis_tick(period)
+        except Exception:
+            logger.exception("Scheduled consolidation failed")
+        stop.wait(60)
+
+
 @asynccontextmanager
 async def _lifespan(server):
     task = None
+    period = _analysis_interval()
+    if period:
+        stop = threading.Event()
+        worker = threading.Thread(target=_analysis_loop, args=(stop, period), daemon=True)
+        worker.start()
     if _idle_enabled and IDLE_TIMEOUT > 0:
         _touch()
         task = asyncio.create_task(_idle_watchdog())
@@ -263,6 +309,9 @@ async def _lifespan(server):
     finally:
         if task:
             task.cancel()
+        if period:
+            stop.set()
+            await asyncio.to_thread(worker.join)
         _flush_access_now(5.0)        # usage stats are not lost on a normal shutdown
         c = _corpus_cache.get(DEFAULT_USER)
         if c is not None and _index_cache_dirty:
@@ -1350,23 +1399,26 @@ _gidx = glossary_index(load_user_glossary(os.environ.get("MEM0_GLOSSARY_FILE", "
 _reranker = Reranker()
 _aux = None
 _aux_error = None
+_aux_open_lock = threading.Lock()
 
 
-def _get_aux():
+def _get_aux(*, retry=False):
     """The aux DB (feedback / proposals / relations), opened on first use. When it
     cannot be opened safely the error is remembered and those features report
     themselves unavailable; recall keeps working without them."""
     global _aux, _aux_error
-    if _aux is None and _aux_error is None:
-        _aux, _aux_error = open_aux(AUX_PATH)
-        if _aux_error:
-            logger.warning("aux store unavailable (feedback/proposals/relations off): %s",
-                           _aux_error)
+    if _aux is None:
+        with _aux_open_lock:
+            if _aux is None and (_aux_error is None or retry):
+                _aux, _aux_error = open_aux(AUX_PATH)
+                if _aux_error:
+                    logger.warning("aux store unavailable (feedback/proposals/relations off): %s",
+                                   _aux_error)
     return _aux
 
 
-def _aux_or_error():
-    aux = _get_aux()
+def _aux_or_error(*, retry=False):
+    aux = _get_aux(retry=retry)
     return aux, (None if aux else f"aux store unavailable: {_aux_error}")
 
 
@@ -1694,7 +1746,12 @@ def _visible_row(row, view: dict) -> bool:
     if mode == "current":
         # (a clock that was set back must not hide what was stored just before)
         return st == "active" and overlaps(None if start == born else start, end, view["window"])
-    return overlaps(start, end, view["window"]) and not in_gap(gaps, view["window"])
+    lo, hi = view["window"]
+    if start is not None:
+        lo = max(lo, start)
+    if end is not None:
+        hi = min(hi, end)
+    return lo < hi and not in_gap(gaps, (lo, hi))
 
 
 def _hidden_by(row, view: dict) -> str:
@@ -3329,6 +3386,7 @@ def _state_of(meta: dict, mid: str, created: str) -> dict:
     deletion (_revival reads it)."""
     start, _, _ = interval(mid, meta, {**_created_of(replacers_of(mid, meta)), mid: created})
     state = {"from": _iso_dt(start) or "", "status": meta["status"].get(mid),
+             "inactive_spans": meta["inactive_spans"].get(mid),
              "status_ts": meta["status_ts"].get(mid), "layers": meta["layers"].get(mid),
              "validity": meta["validity"].get(mid), "relations": relations_of(meta, mid),
              "pinned": mid in meta["pinned"]}
@@ -3356,11 +3414,12 @@ def _revival(state: dict) -> dict:
     by = {known[x]: part for x, part in (rel.get("by") or {}).items() if known[x]}
     rel = {k: v for k, v in (
         ("own", own if own.get("replaces") or own.get("undone") else None), ("by", by)) if v}
-    out = {k: state[k] for k in ("status", "status_ts", "layers") if state.get(k)}
+    out = {k: state[k] for k in ("status", "status_ts", "layers", "inactive_spans") if state.get(k)}
     valid = dict(state.get("validity") or {})
-    if state.get("from") and not valid.get("from") and (
-            out.get("status") or valid or rel or out.get("layers") == "working") and not \
-            check_validity(state["from"], valid.get("to", "")):
+    dated = (out.get("status") or out.get("inactive_spans") or valid or rel
+             or out.get("layers") == "working")
+    if state.get("from") and not valid.get("from") and dated and not check_validity(
+            state["from"], valid.get("to", "")):
         valid["from"] = state["from"]           # it is stored anew, but held since then
     out.update({k: v for k, v in (("validity", valid), ("relations", rel)) if v})
     return out

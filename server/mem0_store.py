@@ -210,6 +210,7 @@ _META_KEYS = {
     # recall v2 (absent in older sidecars; missing == derived/default)
     "layers": dict,      # id -> explicit layer (semantic/episodic/...)
     "validity": dict,    # id -> {"from": ..., "to": ...} valid time
+    "inactive_spans": dict,  # id -> intervals before reactivation without a replacement
     "status_ts": dict,   # id -> when its status last changed
 }
 
@@ -341,7 +342,7 @@ def forget_memory(meta: dict, mid: str) -> None:
     """Drop every label of a deleted memory. Its history is intentionally KEPT
     (restore-after-delete)."""
     meta["pinned"] = [i for i in meta["pinned"] if i != mid]
-    for key in ("access", "tags", "types", "provenance", "confidence", "layers", "validity"):
+    for key in ("access", "tags", "types", "provenance", "confidence", "layers", "validity", "inactive_spans"):
         meta[key].pop(mid, None)
     forget_supersede(meta, mid)
 
@@ -695,12 +696,14 @@ def change_status(meta: dict, mid: str, status: str) -> None:
     was, stamp = status_of(meta["status"], mid), meta["status_ts"].get(mid)
     if was == status:
         return
+    linked = False
     if was == "superseded" and stamp:
         for entry in meta["supersedes"].values():
             if isinstance(entry, dict) and mid in (entry.get("replaces") or ()):
+                linked = True
                 entry.setdefault("at", {}).setdefault(mid, stamp)
     meta["status"][mid] = status
-    if was != "retired" or not stamp:
+    if was == "active" or linked or not stamp:
         meta["status_ts"][mid] = _now_iso()
 
 

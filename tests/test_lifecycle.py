@@ -375,3 +375,29 @@ class TestTheTimeAFactStoppedHolding:
         assert meta["supersedes"] == {"b": {"replaces": ["c"]}}
         assert meta["tags"] == {} == meta["status"]
         assert record_supersede(meta, "a", ["d"]) == ["d"]
+
+
+@pytest.mark.parametrize("status", ["retired", "superseded"])
+def test_reactivation_without_replacement_preserves_gap(status):
+    meta = _meta()
+    created = {"a": "2024-01-01"}
+    change_status(meta, "a", status)
+    meta["status_ts"]["a"] = "2024-02-01T00:00:00+00:00"
+    bring_back("a", meta, created)
+    gaps = links_of(meta)[1]["a"]
+    assert not in_gap(gaps, query_window("2024-01-15"))
+    assert in_gap(gaps, query_window("2024-03-01"))
+    assert valid_now("a", meta, created)
+    forget_memory(meta, "a")
+    assert not links_of(meta)[1]
+
+
+def test_standalone_inactive_transitions_keep_first_time(monkeypatch):
+    meta = _meta()
+    meta.pop("inactive_spans")  # existing sidecar
+    monkeypatch.setattr("mem0_store._now_iso", lambda: "2024-02-01T00:00:00+00:00")
+    change_status(meta, "a", "superseded")
+    monkeypatch.setattr("mem0_store._now_iso", lambda: "2024-03-01T00:00:00+00:00")
+    change_status(meta, "a", "retired")
+    bring_back("a", meta, {"a": "2024-01-01"})
+    assert in_gap(links_of(meta)[1]["a"], query_window("2024-02-15"))
