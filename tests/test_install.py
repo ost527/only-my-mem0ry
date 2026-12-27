@@ -24,11 +24,12 @@ class Machine:
             shutil.copy(os.path.join(ROOT, name), self.repo / name)
         shutil.copytree(os.path.join(ROOT, "launchd"), self.repo / "launchd")
         self.controller()
-        self._stub("python3", f'''if [ "$1 $2" = "-m venv" ]; then
+        self._stub("python3", f'''if [[ "$2" == *"_base_executable"* ]]; then echo "$0"; exit; fi
+if [ "$1 $2" = "-m venv" ]; then
   echo venv >> "{self.log}"; mkdir -p "$3/bin"
   printf '#!/bin/bash\\nexit 0\\n' > "$3/bin/python3"; chmod +x "$3/bin/python3"; exit 0
 fi
-exec "{sys.executable}" "$@"''')
+exec "{sys._base_executable}" "$@"''')
         self.plist = self.home / "Library/LaunchAgents" / LABEL
 
     def controller(self):
@@ -500,3 +501,31 @@ def test_uncertain_bootstrap_preserves_previous_install(mac, persistent):
     else:
         assert marker.exists() and mac.plist.read_bytes() == before
         assert (mac.home / "registered").exists()
+
+
+@pytest.mark.parametrize("selection", ["explicit", "activated", "unavailable"])
+def test_upgrade_pins_external_python_before_moving_venv(mac, selection):
+    assert mac.install(MEM0_MCP_PORT="58001", MEM0_CONSOLIDATE_MINUTES="60").returncode == 0
+    before = mac.plist.read_bytes(), mac.log.read_bytes()
+    current = mac.repo / ".venv/bin/python3"
+    base = mac.bin / "base-python"
+    (mac.bin / "python3").rename(base)
+    mac._stub("python3", "exit 9")  # never fall through PATH after moving the venv
+    current.write_text(f"""#!/bin/bash
+if [[ "$2" == *"_base_executable"* ]]; then echo "{base}"; exit 0; fi
+exec "{sys.executable}" "$@"
+""")
+    env = {"PYTHON": str(current)}
+    if selection == "activated":
+        env = {"PATH": f"{current.parent}:{mac.bin}:/usr/bin:/bin"}
+    if selection == "unavailable":
+        base.unlink()
+    result = mac.install(**env)
+    if selection == "unavailable":
+        assert result.returncode and "base Python" in result.stderr
+        assert before == (mac.plist.read_bytes(), mac.log.read_bytes())
+        assert current.exists() and not list(mac.repo.glob(".venv.bak.*"))
+    else:
+        assert result.returncode == 0, result.stderr
+        settings = mac.read()["EnvironmentVariables"]
+        assert (settings["MEM0_MCP_PORT"], settings["MEM0_CONSOLIDATE_MINUTES"]) == ("58001", "60")

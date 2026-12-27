@@ -34,6 +34,21 @@ if [[ -z "$PY_MINOR" ]]; then
   echo "ERROR: install Python 3.13, then run PYTHON=/path/to/python3.13 ./install.sh (supported: 3.10–3.13)." >&2
   exit 1
 fi
+# Pin the base executable before moving .venv can change PATH resolution.
+if ! BASE=$("$PYTHON" -c '
+import sys
+from pathlib import Path
+base = Path(sys._base_executable).resolve(strict=True)
+if base.is_relative_to(Path(sys.argv[1]).resolve()):
+    sys.exit(1)
+print(base)
+' "$REPO/.venv" 2>/dev/null) || [[ "$BASE" != /* ]] ||
+   ! "$BASE" -c 'import sys; sys.exit(sys.prefix != sys.base_prefix or
+        "%d.%d" % sys.version_info[:2] != sys.argv[1])' "$PY_MINOR" 2>/dev/null; then
+  echo "ERROR: cannot verify base Python $PY_MINOR outside .venv. Set PYTHON=/path/to/python3.13 and retry." >&2
+  exit 1
+fi
+PYTHON="$BASE"
 echo "    Python:      $PYTHON ($PY_MINOR)"
 
 # ---- settings: decided (and refused, if the installed plist is unreadable) before any change ----
