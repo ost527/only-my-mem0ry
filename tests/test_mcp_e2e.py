@@ -160,6 +160,7 @@ def test_http_and_proxy_round_trip(env, backend):
     top = run(_seed_and_check_http(env))
     res = run(_via_proxy(env, top))
     json.dumps(res.structured_content)        # plain JSON, no client-side objects
+    assert "Error in standalone SSE writer" not in (env["tmp"] / "backend.log").read_text()
 
 
 async def _order(env, q="rho-recall 임베딩 비교"):

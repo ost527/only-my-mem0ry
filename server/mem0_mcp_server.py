@@ -5306,6 +5306,8 @@ if __name__ == "__main__":
         from mem0_http_guard import LoopbackOnly, is_loopback
         mcp.run(
             transport="http",
+            # No server push. Avoid the SDK standalone GET stream racing session DELETE.
+            stateless_http=True,
             host=host,
             middleware=[AsgiMiddleware(LoopbackOnly)] if is_loopback(host) else [],
             port=int(os.environ.get("MEM0_MCP_PORT", "8765")),

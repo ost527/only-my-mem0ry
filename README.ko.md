@@ -143,7 +143,7 @@ MCP로 찾아 한국어 릴리스 체크리스트에 반영했습니다. 한 Mac
 ### 1. 요구사항
 
 - 사용자별 GUI 세션과 `launchd`가 있는 macOS 12+(설치 스크립트는 macOS 전용)
-- `python3`로 실행 가능한 Python 3.10+ (CI는 3.10–3.13; 더 새로운 버전 설치는 의존성 wheel 제공 여부에 따름)
+- Python 3.10–3.13 (3.13 권장)
 - 첫 설치와 임베딩 모델 최초 다운로드를 위한 디스크/네트워크
 
 서버 측 LLM과 LLM API 키는 필요 없습니다. 미리 빌드된 의존성 wheel을 쓸 수 있는 환경이라면 보통 Xcode도 필요 없습니다.
@@ -155,6 +155,12 @@ git clone https://github.com/ost527/only-my-mem0ry.git
 cd only-my-mem0ry
 ./install.sh
 ```
+
+설치기는 PATH에서 지원되는 `python3`를 먼저 사용하고, 없으면 `python3.13`부터
+`python3.10`까지 차례로 찾습니다. Python 3.15에는 필요한 onnxruntime 패키지가
+없을 수 있습니다. 지원 버전이 없으면 기존 설치를 건드리지 않고 중단합니다.
+Python 3.13 설치 후 `PYTHON=/실제/경로/python3.13 ./install.sh`로 다시 실행하세요.
+`PYTHON`을 지정하면 해당 실행 파일만 검사합니다.
 
 `install.sh`는 가상환경을 만들고 의존성(mem0ai, fastmcp, chromadb,
 sentence-transformers)을 설치하며, 필요할 때만 시작되는 백엔드용 `launchd`
@@ -208,19 +214,42 @@ command 기반 stdio MCP 서버를 지원하는 클라이언트의 설정에 추
 ### 기존 소스 설치 업그레이드
 
 Recall v2는 파괴적 저장소 마이그레이션이 필요 없지만, 주요 업그레이드 전에는 백업하세요.
-백업 중 백엔드가 다시 시작되지 않도록 먼저 MCP 클라이언트를 닫으세요.
+백업 중 백엔드가 다시 시작되지 않도록 먼저 MCP 클라이언트를 닫으세요. 백엔드 종료를 30초 안에 확인하지 못하면 복사 전에 중단합니다.
+설치할 때마다 기존 가상환경을 `.venv.bak.*`에 보관하므로 여유 공간을 확보하세요.
 
 ```bash
-launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server 2>/dev/null || true
+(
+set -e
+agent="gui/$(id -u)/com.only-my-mem0ry.server"
+info=$(launchctl print "$agent")
+pid=$(printf '%s\n' "$info" | awk '$1 == "pid" {print $3; exit}')
+if [ -n "$pid" ]; then
+  launchctl kill TERM "$agent"
+  for i in {1..30}; do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$pid" 2>/dev/null; then echo "Still running"; exit 1; fi
+fi
+info=$(launchctl print "$agent")
+printf '%s\n' "$info" | grep -Eq '^[[:space:]]*state = (not running|exited|waiting)$' || exit 1
 BACKUP="$HOME/.only-my-mem0ry.bak.$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BACKUP" && cp -R -p "$HOME/.only-my-mem0ry/." "$BACKUP/"
+mkdir "$BACKUP"
+cp -R -p "$HOME/.only-my-mem0ry/." "$BACKUP/"
 cd /ABS/PATH/only-my-mem0ry
 git pull --ff-only
 ./install.sh
+)
 ```
 
 `MEM0_CHROMA_PATH`를 다른 곳으로 정했다면 위 기본 경로 대신 그 저장소의 부모 폴더를
 백업하세요. `install.sh`가 선택한 경로와 출처를 출력합니다.
+
+설치가 `Rollback paused`로 중단되면 launchd 상태를 확인할 수 있을 때까지 현재 파일을
+유지하세요. 클라이언트를 닫고 서비스의 plist 경로와 실행 파일이 이 설치와 일치하는지
+확인하세요. 일치하는 에이전트만 중지하고 등록 해제와 프로세스 종료를 모두 확인한 뒤
+새 파일을 옮겨 두세요. 표시된 plist와 가상환경 백업을 원래 경로에 복원하고
+`./install.sh`를 다시 실행하세요. 이름만 같은 다른 서비스는 중지하지 마세요.
 
 `install.sh`는 의존성과 launchd 정의를 새로 고치면서 기존 설정을 이어받습니다. 값마다
 이번에 준 환경변수, 설치된 plist(직접 넣은 변수 포함), 기본값 순으로 고릅니다. 고른 값과
@@ -936,8 +965,22 @@ LLM은 없습니다. 다만 AI 클라이언트 자체는 그 클라이언트에 
 ./uninstall.sh
 ```
 
-launchd 백엔드 에이전트와 예전 메뉴바 토글을 제거합니다. 가상환경, 로그, 벡터와
-사이드카 메타데이터를 포함한 `~/.only-my-mem0ry` 데이터 디렉터리는 유지합니다.
+먼저 MCP 클라이언트를 닫으세요. 스크립트는 launchd에서 백엔드와 예전 토글
+에이전트의 등록 해제를 확인합니다. 확인 실패 시 오류로 종료하며 해당 plist를
+보존합니다. 이미 제거한 경우 다시 실행해도 됩니다. 기억은 유지하고 서버 plist는
+같은 폴더에 `.plist.saved`로 보관합니다. 재설치 시 현재 지정한 환경변수, 설치된
+plist 또는 제거 때 보관한 설정, 기본값 순으로 적용합니다. 포트 변경 시 클라이언트
+설정도 갱신하세요.
+
+**영구 삭제**가 필요하면 먼저 백업한 뒤 `./uninstall.sh --purge`를 실행하고
+`DELETE`를 입력하세요. 기본 저장소 `~/.only-my-mem0ry`의 인식된 데이터와 보관한
+설정만 삭제합니다. 별도 경로, 사용 중인 저장소, 링크, 모르는 파일(내보내기 등)이
+있으면 중단합니다. 중단 시 에이전트가 이미 제거됐을 수 있습니다.
+지원하는 Chroma 스키마, 기본 컬렉션 하나, 앱 보조 DB가 모두 확인된 경우만 삭제합니다.
+검증된 저장소를 전용 임시 폴더로 옮긴 뒤 삭제하므로 정리가 실패하면 출력된 폴더에서
+남은 파일을 확인한 뒤 직접 정리하세요.
+두 방식 모두 클라이언트 설정, 가상환경, 로그, 예전 앱, 별도 백업은 남깁니다.
+클라이언트에서 `only-my-mem0ry` 항목만 직접 지우세요.
 
 ---
 

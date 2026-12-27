@@ -149,7 +149,7 @@ separate from this performance measurement.
 ### 1. Requirements
 
 - macOS 12+ with a per-user GUI session and `launchd` (the installer is macOS-specific)
-- Python 3.10+ available as `python3` (3.10–3.13 in CI; dependency wheels determine newer-version installs)
+- Python 3.10–3.13 (3.13 recommended).
 - Disk/network for the first install and one-time embedding-model download
 
 No server-side LLM or LLM API key is required. Xcode is not normally needed when prebuilt dependency wheels are available.
@@ -161,6 +161,11 @@ git clone https://github.com/ost527/only-my-mem0ry.git
 cd only-my-mem0ry
 ./install.sh
 ```
+
+The installer checks `python3` on PATH first, then `python3.13` down to `python3.10`.
+Python 3.15 may lack an onnxruntime wheel. If no supported interpreter is found,
+the installer stops before changing the installation. Install Python 3.13 and retry
+with `PYTHON=/actual/path/to/python3.13 ./install.sh`. An explicit `PYTHON` disables fallback.
 
 `install.sh` creates a virtualenv, installs dependencies (mem0ai, fastmcp,
 chromadb, sentence-transformers), and registers one **on-demand** `launchd`
@@ -216,19 +221,44 @@ session, use [core memory](#core-memory-loaded-every-session).
 
 Recall v2 does not require a destructive store migration, but back up before a
 major upgrade. Close MCP clients first so the backend does not restart during the
-backup:
+backup. The commands stop before copying if shutdown cannot be confirmed
+within 30 seconds. Allow space for the previous environment in `.venv.bak.*`
+on each install.
 
 ```bash
-launchctl kill TERM gui/$(id -u)/com.only-my-mem0ry.server 2>/dev/null || true
+(
+set -e
+agent="gui/$(id -u)/com.only-my-mem0ry.server"
+info=$(launchctl print "$agent")
+pid=$(printf '%s\n' "$info" | awk '$1 == "pid" {print $3; exit}')
+if [ -n "$pid" ]; then
+  launchctl kill TERM "$agent"
+  for i in {1..30}; do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$pid" 2>/dev/null; then echo "Still running"; exit 1; fi
+fi
+info=$(launchctl print "$agent")
+printf '%s\n' "$info" | grep -Eq '^[[:space:]]*state = (not running|exited|waiting)$' || exit 1
 BACKUP="$HOME/.only-my-mem0ry.bak.$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$BACKUP" && cp -R -p "$HOME/.only-my-mem0ry/." "$BACKUP/"
+mkdir "$BACKUP"
+cp -R -p "$HOME/.only-my-mem0ry/." "$BACKUP/"
 cd /ABS/PATH/only-my-mem0ry
 git pull --ff-only
 ./install.sh
+)
 ```
 
 If `MEM0_CHROMA_PATH` points elsewhere, back up that store's parent directory instead;
 `install.sh` prints the selected path and its source.
+
+If installation stops with `Rollback paused`, leave the current files in place
+until launchd status is available. Close clients and verify that the service's
+plist path and program match this installation. Stop only that agent and confirm
+both unregistration and process exit. Move the new files aside, restore the
+reported plist and venv backups to their original paths, then rerun `./install.sh`.
+Do not stop a different service with the same label.
 
 `install.sh` refreshes dependencies and the launchd definition and keeps your settings:
 each one comes from an environment variable you pass now, else from the installed plist
@@ -971,8 +1001,23 @@ install once: `chmod -R go-rwx ~/.only-my-mem0ry`.
 ./uninstall.sh
 ```
 
-Removes the launchd backend agent (and any legacy menu-bar toggle). Keeps the venv,
-logs, and the whole `~/.only-my-mem0ry` data directory (vectors plus sidecar metadata).
+Close MCP clients first. The script verifies that the backend and legacy toggle agents
+are unregistered. If verification fails it exits with an error and keeps the affected
+plist. Repeating a normal uninstall is safe. Memories stay in place and the server
+plist is retained alongside the original as `.plist.saved`. Reinstall uses explicit
+environment values first, then the installed or saved plist, then defaults.
+Update the client snippet if you change ports.
+
+Before **permanent deletion**, make a backup. Run `./uninstall.sh --purge` and
+type `DELETE`. This deletes recognized data in the default `~/.only-my-mem0ry`
+store and the saved settings. Custom paths, a busy store, links or unknown files
+(including exports) stop the purge. Agents may already have been removed.
+Only a recognized Chroma schema with a single default collection and the app's
+auxiliary database qualifies. The verified store is moved to a private temporary
+directory before deletion. If cleanup fails, inspect the reported directory
+and remove the remaining verified files there manually.
+Both modes leave client settings, virtual environments, logs, the legacy app and
+separate backups intact. Remove only the `only-my-mem0ry` entry in your client.
 
 ---
 

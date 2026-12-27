@@ -23,13 +23,33 @@ class Machine:
         for name in ("install.sh", "requirements.txt"):
             shutil.copy(os.path.join(ROOT, name), self.repo / name)
         shutil.copytree(os.path.join(ROOT, "launchd"), self.repo / "launchd")
-        self._stub("launchctl", f'echo "launchctl $*" >> "{self.log}"')
+        self.controller()
         self._stub("python3", f'''if [ "$1 $2" = "-m venv" ]; then
   echo venv >> "{self.log}"; mkdir -p "$3/bin"
   printf '#!/bin/bash\\nexit 0\\n' > "$3/bin/python3"; chmod +x "$3/bin/python3"; exit 0
 fi
 exec "{sys.executable}" "$@"''')
         self.plist = self.home / "Library/LaunchAgents" / LABEL
+
+    def controller(self):
+        self._stub("launchctl", f"""echo "launchctl $*" >> "{self.log}"
+case "$1" in
+  print)
+    if [[ "$2" == */com.only-my-mem0ry.server && -f "$HOME/registered" ]]; then
+      echo "state = not running"
+      echo "        state = active"
+      echo "path = $(cat "$HOME/registered")"
+      echo "program = {self.repo}/.venv/bin/python3"
+    else
+      echo "Could not find service" >&2; exit 113
+    fi ;;
+  bootout) rm "$HOME/registered" ;;
+  bootstrap)
+    if [ -f "$HOME/fail-once" ]; then
+      rm "$HOME/fail-once"; echo "bootstrap failed" >&2; exit 0
+    fi
+    echo "$3" > "$HOME/registered" ;;
+esac""")
 
     def _stub(self, name, body):
         (self.bin / name).write_text("#!/bin/bash\n" + body + "\n")
@@ -76,7 +96,7 @@ def test_first_install_uses_the_defaults(mac):
     assert d["ProcessType"] == "Standard" and "__" not in str(d)
     assert client(r.stdout) == {"command": f"{mac.repo}/.venv/bin/python3",
                                 "args": [f"{mac.repo}/server/mem0_proxy.py"]}
-    assert not mac.backups() and "launchctl load -w" in mac.log.read_text()
+    assert not mac.backups() and "launchctl bootstrap" in mac.log.read_text()
 
 
 def test_an_old_venv_is_moved_before_the_current_python_recreates_it(mac):
@@ -87,7 +107,7 @@ def test_an_old_venv_is_moved_before_the_current_python_recreates_it(mac):
     r = mac.install()
     assert r.returncode == 0, r.stderr
     backups = list(mac.repo.glob(".venv.bak.*"))
-    assert len(backups) == 1 and "existing Python 3.9 venv moved" in r.stdout
+    assert len(backups) == 1 and "Previous venv moved" in r.stdout
     assert (mac.repo / ".venv" / "bin/python3").exists()
 
 
@@ -187,7 +207,296 @@ def test_a_linked_definition_stays_a_link(mac, tmp_path):
     assert plistlib.loads(real.read_bytes())["EnvironmentVariables"]["MEM0_MCP_PORT"] == "8801"
 
 
-def test_uninstall_does_not_name_kill_unrelated_processes_and_lists_full_state():
-    text = open(os.path.join(ROOT, "uninstall.sh"), encoding="utf-8").read()
-    assert "pkill -f" not in text and "DATA_DIR=" in text and "(memories, metadata" in text
-    assert "plist.bak.*" in text
+def uninstall(mac, *args, answer=""):
+    return subprocess.run(["/bin/bash", os.path.join(ROOT, "uninstall.sh"), *args],
+                          env={"HOME": str(mac.home), "PATH": f"{mac.bin}:/usr/bin:/bin",
+                               "PYTHON": sys.executable}, input=answer, capture_output=True,
+                          text=True, timeout=20)
+
+
+ABSENT = 'echo "Could not find service" >&2; exit 113'
+
+
+def test_python_fallback_and_explicit_choice(mac):
+    (mac.bin / "python3").rename(mac.bin / "python3.13")
+    mac._stub("python3", "echo 3.15")
+    assert mac.install().returncode == 0
+    before = mac.plist.read_bytes()
+    assert mac.install(PYTHON="python3").returncode != 0
+    assert mac.plist.read_bytes() == before
+    assert mac.install(PYTHON="python3.13").returncode == 0
+
+
+@pytest.mark.parametrize("script", ["exit 0", "exit 5", 'if [ "$1" = bootout ]; then exit 5; fi'])
+def test_uninstall_refuses_unknown_or_active_service(mac, script):
+    mac.install()
+    mac._stub("launchctl", script)
+    r = uninstall(mac)
+    assert r.returncode and mac.plist.exists() and "Uninstalled" not in r.stdout
+
+
+def test_reinstall_after_removal(mac):
+    mac.install(MEM0_MCP_PORT="8801", MEM0_CONSOLIDATE_MINUTES="12")
+    for _ in range(2):
+        assert uninstall(mac).returncode == 0 and not mac.plist.exists()
+    mac.controller()
+    assert mac.install(MEM0_CONSOLIDATE_MINUTES="15").returncode == 0
+    env = mac.read()["EnvironmentVariables"]
+    assert (env["MEM0_MCP_PORT"], env["MEM0_CONSOLIDATE_MINUTES"]) == ("8801", "15")
+
+
+def test_purge_confirmation_unknown_files_links_and_lock(mac):
+    import fcntl
+    mac.install()
+    mac._stub("launchctl", ABSENT)
+    data = mac.home / ".only-my-mem0ry"
+    chroma = data / "chroma"
+    chroma.mkdir(parents=True)
+    lock = chroma / ".writer.lock"
+    lock.touch()
+    personal_db(chroma / "chroma.sqlite3")
+    personal = mac.home / "important"
+    personal.write_text("keep")
+    meta = data / "memory_meta.json"
+    meta.symlink_to(personal)
+    assert uninstall(mac, "--purge", answer="no").returncode and mac.plist.exists()
+    assert uninstall(mac, "--purge", answer="DELETE").returncode and meta.is_symlink()
+    meta.unlink()
+    meta.write_text("{}")
+    unknown = data / "personal"
+    unknown.touch()
+    assert uninstall(mac, "--purge", answer="DELETE").returncode and meta.exists()
+    unknown.unlink()
+    with lock.open() as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert uninstall(mac, "--purge", answer="DELETE").returncode and meta.exists()
+    r = uninstall(mac, "--purge", answer="DELETE")
+    assert r.returncode and data.exists() and meta.exists(), r.stderr
+    assert personal.read_text() == "keep"
+
+
+def test_no_supported_python_leaves_install_intact(mac):
+    assert mac.install().returncode == 0
+    before = mac.plist.read_bytes(), mac.log.read_bytes()
+    for name in ("python3", "python3.13", "python3.12", "python3.11", "python3.10"):
+        mac._stub(name, "echo 3.15")
+    result = mac.install()
+    assert result.returncode == 1 and "PYTHON=" in result.stderr
+    assert before == (mac.plist.read_bytes(), mac.log.read_bytes())
+
+
+def test_bootout_verified_before_removal(mac):
+    mac.install()
+    assert (mac.home / "registered").exists()
+    assert uninstall(mac).returncode == 0
+    assert not (mac.home / "registered").exists() and not mac.plist.exists()
+
+
+def test_purge_never_follows_custom_store_or_link(mac):
+    other = mac.home / "other"
+    other.mkdir()
+    keep = other / "personal"
+    keep.write_text("keep")
+    mac.install(MEM0_CHROMA_PATH=str(other))
+    mac._stub("launchctl", ABSENT)
+    assert uninstall(mac, "--purge", answer="DELETE").returncode and mac.plist.exists()
+    mac.edit(lambda d: d["EnvironmentVariables"].pop("MEM0_CHROMA_PATH"))
+    (mac.home / ".only-my-mem0ry").symlink_to(other)
+    assert uninstall(mac, "--purge", answer="DELETE").returncode
+    assert keep.read_text() == "keep"
+
+
+def test_uninstall_never_name_kills_or_discards_backups(mac):
+    mac.install()
+    mac.install()
+    backups = mac.backups()
+    mac._stub("launchctl", ABSENT)
+    r = uninstall(mac)
+    assert r.returncode == 0 and "plist.bak.*" in r.stdout
+    assert backups and backups == mac.backups()
+    for name in ("uninstall.sh", "launchd/uninstall.py"):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            assert "pkill" not in f.read()
+
+
+def personal_db(path):
+    import sqlite3
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE personal(x)")
+    db.close()
+
+
+@pytest.mark.parametrize("stage", ["venv", "pip", "bootstrap"])
+def test_failed_upgrade_restores_runtime(mac, stage):
+    assert mac.install().returncode == 0
+    old = mac.plist.read_bytes()
+    marker = mac.repo / ".venv" / "original"
+    marker.touch()
+    if stage == "bootstrap":
+        (mac.home / "fail-once").touch()
+    else:
+        stub = mac.bin / "python3"
+        text = stub.read_text()
+        if stage == "venv":
+            text = text.replace("echo venv", "exit 7; echo venv")
+        else:
+            text = text.replace("exit 0", "exit 7")
+        stub.write_text(text)
+    r = mac.install(MEM0_MCP_PORT="9912")
+    assert r.returncode and "Done." not in r.stdout
+    assert mac.plist.read_bytes() == old and marker.exists()
+    assert (mac.home / "registered").exists()
+
+
+def test_empty_saved_refused(mac):
+    mac.plist.parent.mkdir(parents=True)
+    mac.plist.with_suffix(".plist.saved").write_bytes(plistlib.dumps({}))
+    assert mac.install().returncode and not mac.log.exists()
+
+
+def test_running_service_without_pid_blocks_removal(mac):
+    assert mac.install().returncode == 0
+    mac._stub("launchctl", 'echo "state = running"')
+    assert uninstall(mac).returncode and mac.plist.exists()
+
+
+def test_real_chroma_purge_rejects_mixed_store(mac):
+    pytest.importorskip("chromadb")
+    import sqlite3
+    from mem0_aux import AuxStore
+
+    assert mac.install().returncode == 0
+    data = mac.home / ".only-my-mem0ry"
+    chroma = data / "chroma"
+    chroma.mkdir(parents=True)
+    (chroma / ".writer.lock").touch()
+    AuxStore(str(data / "memory_aux.sqlite3")).close()
+    subprocess.run([sys.executable, "-c", """
+import chromadb, sys
+client = chromadb.PersistentClient(path=sys.argv[1])
+client.create_collection('mem0').add(ids=['qa'], embeddings=[[1., 0.]])
+client.create_collection('personal')
+""", str(chroma)], check=True, env={**os.environ, "HOME": str(mac.home),
+                                  "ANONYMIZED_TELEMETRY": "False"})
+    db = chroma / "chroma.sqlite3"
+    r = uninstall(mac, "--purge", answer="DELETE")
+    assert r.returncode and "only the default" in r.stderr and db.exists(), r.stderr
+    subprocess.run([sys.executable, "-c", """
+import chromadb, sys
+chromadb.PersistentClient(path=sys.argv[1]).delete_collection('personal')
+""", str(chroma)], check=True, env={**os.environ, "HOME": str(mac.home),
+                                  "ANONYMIZED_TELEMETRY": "False"})
+    personal_db(db)
+    assert uninstall(mac, "--purge", answer="DELETE").returncode and db.exists()
+    conn = sqlite3.connect(db)
+    conn.execute("DROP TABLE personal")
+    conn.close()
+    r = uninstall(mac, "--purge", answer="DELETE")
+    assert r.returncode == 0 and not data.exists(), r.stderr
+
+
+def test_bootout_does_not_mean_process_has_exited(mac):
+    assert mac.install().returncode == 0
+    mac._stub("launchctl", f"""if [ "$1" = bootout ]; then touch "$HOME/stopped"; exit 0; fi
+if [[ "$2" == */com.mem0mcp.toggle || -f "$HOME/stopped" ]]; then {ABSENT}; fi
+echo "state = running"
+echo "path = {mac.plist}"
+echo "program = {mac.repo}/.venv/bin/python3"
+echo "pid = {os.getpid()}" """)
+    r = uninstall(mac)
+    assert r.returncode and "has not exited" in r.stderr and mac.plist.exists()
+
+
+def test_interrupted_purge_quarantines_only_verified_store(mac):
+    assert mac.install().returncode == 0
+    mac._stub("launchctl", ABSENT)
+    data = mac.home / ".only-my-mem0ry"
+    chroma = data / "chroma"
+    chroma.mkdir(parents=True)
+    (chroma / ".writer.lock").touch()
+    (chroma / "chroma.sqlite3").write_bytes(b"SQLite format 3\0")
+    # Isolate the commit/cleanup phase from schema validation, tested above.
+    result = subprocess.run([sys.executable, "-c", """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import uninstall
+uninstall.validate_store = lambda *args: None
+unlink = Path.unlink
+def interrupt(path, *args, **kwargs):
+    if path.name == "chroma.sqlite3":
+        raise OSError("simulated failure")
+    return unlink(path, *args, **kwargs)
+Path.unlink = interrupt
+uninstall.purge()
+""", os.path.join(ROOT, "launchd")], capture_output=True, text=True,
+                            env={"HOME": str(mac.home), "PATH": f"{mac.bin}:/usr/bin:/bin"})
+    assert result.returncode and "Check remaining files in" in result.stderr
+    assert not data.exists()
+    (staged,) = mac.home.glob(".only-my-mem0ry-purge-*/store/chroma/chroma.sqlite3")
+    assert staged.is_file()
+
+
+@pytest.mark.parametrize("saved", [False, True])
+@pytest.mark.parametrize("value", [{}, {"Label": "other"}])
+def test_invalid_agent_label_is_untouched(mac, saved, value):
+    mac.plist.parent.mkdir(parents=True)
+    path = mac.plist.with_suffix(".plist.saved") if saved else mac.plist
+    before = plistlib.dumps(value)
+    path.write_bytes(before)
+    assert mac.install().returncode and not mac.log.exists()
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("args", [(), ("--purge",)])
+@pytest.mark.parametrize("field", ["path", "program"])
+def test_same_label_other_service_is_untouched(mac, args, field):
+    assert mac.install().returncode == 0
+    before = mac.plist.read_bytes()
+    stub = mac.bin / "launchctl"
+    text = stub.read_text()
+    stub.write_text(text.replace(f'echo "{field} = ', f'echo "{field} = /other/'))
+    result = uninstall(mac, *args, answer="DELETE")
+    assert result.returncode and "bootout" not in mac.log.read_text()
+    assert mac.plist.read_bytes() == before and (mac.home / "registered").exists()
+
+
+@pytest.mark.parametrize("persistent", [True, False])
+def test_uncertain_bootstrap_preserves_previous_install(mac, persistent):
+    assert mac.install(MEM0_MCP_PORT="55001", MEM0_CONSOLIDATE_MINUTES="60").returncode == 0
+    before = mac.plist.read_bytes()
+    marker = mac.repo / ".venv" / "original"
+    marker.touch()
+    stub = mac.bin / "launchctl"
+    text = stub.read_text().replace("  bootstrap)", """  bootstrap)
+    if [ ! -e "$HOME/injected" ]; then
+      touch "$HOME/injected" "$HOME/error1" "$HOME/error2"
+    fi""")
+    text = text.replace("  print)", """  print)
+    for f in "$HOME/error1" "$HOME/error2"; do
+      if [ -e "$f" ]; then
+        %s
+        exit 5
+      fi
+    done""" % (":" if persistent else 'rm "$f"'))
+    stub.write_text(text)
+    result = mac.install(MEM0_MCP_PORT="55002", MEM0_CONSOLIDATE_MINUTES="90")
+    assert result.returncode and "Done." not in result.stdout
+    if persistent:
+        (backup,) = mac.repo.glob(".venv.bak.*")
+        assert (backup / "original").exists() and str(backup) in result.stderr
+        assert any(b.read_bytes() == before and str(b) in result.stderr for b in mac.backups())
+        assert mac.log.read_text().count("bootout") == 1
+        env = mac.read()["EnvironmentVariables"]
+        assert (env["MEM0_MCP_PORT"], env["MEM0_CONSOLIDATE_MINUTES"]) == ("55002", "90")
+        assert "Rollback paused" in result.stderr and "PID" in result.stderr
+        # Once the mock service is confirmed absent, follow the recovery instructions.
+        (mac.home / "registered").unlink()
+        (mac.repo / ".venv").rename(mac.repo / "failed-env")
+        backup.rename(mac.repo / ".venv")
+        shutil.copy2(mac.backups()[0], mac.plist)
+        assert marker.exists() and mac.plist.read_bytes() == before
+        assert (mac.repo / ".venv/bin/python3").is_file()
+    else:
+        assert marker.exists() and mac.plist.read_bytes() == before
+        assert (mac.home / "registered").exists()

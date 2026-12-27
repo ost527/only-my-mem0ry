@@ -126,8 +126,20 @@ def not_kept(old: dict, new: dict) -> list:
                   and not (k in LIMITS and v == old.get(LIMITS[0])))
 
 
+def previous(path: str) -> dict:
+    saved = path + ".saved"
+    if os.path.islink(saved):
+        raise Stop(f"Refusing linked settings: {saved}")
+    current = read_installed(path)
+    retained = read_installed(saved)
+    for name, settings_file in ((path, current), (saved, retained)):
+        if os.path.lexists(name) and settings_file.get("Label") != "com.only-my-mem0ry.server":
+            raise Stop(f"Unexpected agent label in {name}. Nothing was changed.")
+    return current or retained
+
+
 def check(repo: str, path: str) -> None:
-    old = read_installed(path)
+    old = previous(path)
     values, source = settings(old, os.environ)
     for k, v in values.items():
         # a variable of another program may be a secret (a token): name it, do not show it
@@ -139,13 +151,14 @@ def check(repo: str, path: str) -> None:
               + "\n          (the backup keeps them; add them again by hand if you need them)")
 
 
-def write(repo: str, path: str) -> None:
-    old = read_installed(path)
+def write(repo: str, path: str) -> str:
+    old = previous(path)
     values, _ = settings(old, os.environ)
     new = render(repo, old, values)
     path = os.path.realpath(path)               # a link into a dotfiles folder stays a link
-    mode = 0o644
-    if old:
+    backup = ""
+    mode = 0o600
+    if old and os.path.exists(path):
         mode = os.stat(path).st_mode & 0o777
         base = backup = path + time.strftime(".bak.%Y%m%d-%H%M%S")
         n = 1
@@ -164,6 +177,7 @@ def write(repo: str, path: str) -> None:
         os.unlink(tmp)
         raise
     print(f"    agent definition:          {path}")
+    return backup
 
 
 def client(repo: str, path: str) -> None:
